@@ -781,10 +781,11 @@ test.it("lde run --json writes programmatically checkable profile data", functio
 	test.equal(data.totalMs, data.total)
 	test.truthy(type(data.vmstates) == "table" and next(data.vmstates) ~= nil,
 		"expected vmstate samples")
-	-- The named hotspot must appear with a positive sample count.
+	-- The named hotspot must appear with a positive sample count. Hotspots are keyed by
+	-- module:line; the function name is the label.
 	local hotspot
 	for _, h in ipairs(data.hotspots) do
-		if h.loc == "hotspot" then hotspot = h end
+		if h.label == "hotspot" then hotspot = h end
 	end
 	test.truthy(hotspot, "expected a 'hotspot' entry in the profile data")
 	test.truthy(hotspot.count > 0)
