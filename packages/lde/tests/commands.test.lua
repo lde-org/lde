@@ -664,15 +664,13 @@ test.it("lde compile names the missing bin entry in its error", function()
 	test.includes(msg, "src/cli.lua")
 end)
 
--- The release target matching the host (nil when none does, e.g. musl hosts).
+-- The release target that is a native build here (nil when none is, e.g. musl hosts). `pairs`
+-- order is unspecified and an APK target shares an Android host's platform/arch/libc, so match
+-- through sea.isHostTarget, which never treats an APK target as native.
 const sea = require("sea")
 const hostTargetName = (function()
-	const host = sea.getHostTarget()
 	for name, target in pairs(sea.targets) do
-		if target.platform == host.platform and target.arch == host.arch
-			and (target.libc or "") == (host.libc or "") then
-			return name
-		end
+		if sea.isHostTarget(target) then return name end
 	end
 	return nil
 end)()
