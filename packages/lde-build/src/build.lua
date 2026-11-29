@@ -243,12 +243,18 @@ end
 
 -- Host methods can't be called across the state boundary with the instance as self.
 local GUEST_SOURCE = [==[
-	local outDir, cacheDir, gccBin, target, features, fetch, write, read, extract, copy, delete, move, exists, scan, sh, cc = ...
+	local outDir, cacheDir, gccBin, target, features, depsList, pkgName, fetch, write, read, extract, copy, delete, move, exists, scan, sh, cc = ...
 	-- Enabled feature flags, newline-joined: only primitives cross the boundary,
 	-- so the host joins the list and the guest splits it back into a set.
 	local featureSet = {}
 	for flag in features:gmatch("[^\n]+") do
 		featureSet[flag] = true
+	end
+	-- alias\tabsolute output dir per direct dependency, also joined by the host.
+	local deps = {}
+	for line in depsList:gmatch("[^\n]+") do
+		local alias, dir = line:match("^(.-)\t(.*)$")
+		if alias then deps[alias] = dir end
 	end
 	local build = {
 		outDir   = outDir,
@@ -282,6 +288,19 @@ local GUEST_SOURCE = [==[
 		---@param name string
 		---@return boolean
 		feature  = function(self, name)       return featureSet[name] == true end,
+		--- Absolute output directory of a direct dependency of the package being
+		--- built -- readable at build time because the scheduler builds every
+		--- dependency before its dependents. Use it to find a sibling package's
+		--- headers or static libraries, e.g. build:dependency("mbedtls-sys").
+		---@param alias string
+		---@return string
+		dependency = function(self, alias)
+			local dir = deps[alias]
+			if not dir then
+				error("lde-build: '" .. tostring(alias) .. "' is not a dependency of " .. pkgName, 0)
+			end
+			return dir
+		end,
 	}
 	package.preload["lde-build"] = function() return build end
 	package.preload["lpm-build"] = function() return build end
@@ -296,12 +315,24 @@ local GUEST_SOURCE = [==[
 ---@param targetFlag? string # clang -target flag prepended to cc invocations when cross-compiling
 ---@param captureLog lde.buildLog.Capture? # non-nil in compact mode: sh/cc output is captured instead of streamed
 ---@param featureFlags string[]? # enabled feature flags, for build:feature(name)
-function Instance.setup(state, outputDir, gccBin, target, targetFlag, captureLog, featureFlags)
+---@param pkgName string? # package being built, for build:dependency() errors
+---@param deps table<string, string>? # alias -> absolute output dir of each direct dependency
+function Instance.setup(state, outputDir, gccBin, target, targetFlag, captureLog, featureFlags, pkgName, deps)
 	const inst = Instance.new(outputDir, gccBin, target, targetFlag, captureLog)
 	table.sort(featureFlags or {})
 	inst:setFeatures(featureFlags or {})
+
+	-- Only primitives cross the state boundary: the host joins the map into
+	-- "alias<TAB>dir" lines and the guest splits it back apart.
+	local depLines = {}
+	for alias, dir in pairs(deps or {}) do
+		depLines[#depLines + 1] = alias .. "\t" .. dir
+	end
+	table.sort(depLines)
+
 	state:load(GUEST_SOURCE, "@lde-build"):call(
 		inst.outDir, inst.cacheDir, inst.gccBin, inst.target, table.concat(featureFlags or {}, "\n"),
+		table.concat(depLines, "\n"), pkgName or "unknown",
 		function(url)          return inst:fetch(url)     end,
 		function(rel, content) inst:write(rel, content)   end,
 		rel -> inst:read(rel),

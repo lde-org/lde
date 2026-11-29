@@ -12,6 +12,16 @@ const timings = require("lde-core.util.timings")
 const lock = require("lde-core.package.install.lock")
 const asyncBuild = require("lde-core.util.async-build")
 
+--- Output directory a dependency is built into, under the installer's modules
+--- dir. The scheduler and the build-script dependency map both use this, so a
+--- build:dependency() path is always the directory the scheduler built.
+---@param modulesDir string
+---@param alias string
+---@return string
+local function depDest(modulesDir, alias)
+	return path.join(modulesDir, alias)
+end
+
 --- Build scheduler for the install build pass.
 ---
 --- Nodes become buildable the moment their content is materialized *and* every
@@ -157,7 +167,7 @@ local function new(ctx)
 		if not ready(node) then return end
 		attempted[alias] = true
 
-		local dest = path.join(ctx.modulesDir, alias)
+		local dest = depDest(ctx.modulesDir, alias)
 
 		-- Git/registry deps are symlinked (or built) into target/, and the
 		-- symlink target encodes the resolved commit. Drop a stale link from a
@@ -285,4 +295,4 @@ local function new(ctx)
 	return scheduler
 end
 
-return { new = new }
+return { new = new, depDest = depDest }

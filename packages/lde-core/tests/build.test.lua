@@ -2021,6 +2021,51 @@ assert(build.outDir == outputDir,
 	test.truthy(ok, err)
 end)
 
+test.it("build script build:dependency returns a dependency's target dir and rejects others", function()
+	const depDir = path.join(tmpBase, "ldebuild-dep")
+	fs.mkdir(depDir)
+	fs.write(path.join(depDir, "lde.json"), json.encode({
+		name = "ldebuild-dep",
+		version = "0.1.0",
+		dependencies = {}
+	}))
+
+	local dir = path.join(tmpBase, "ldebuild-deps")
+	fs.mkdir(dir)
+	fs.mkdir(path.join(dir, "src"))
+	fs.write(path.join(dir, "src", "init.lua"), 'return true')
+	fs.write(path.join(dir, "lde.json"), json.encode({
+		name = "ldebuild-deps",
+		version = "0.1.0",
+		dependencies = {
+			dep = { path = depDir },
+			off = { path = depDir, optional = true },
+		}
+	}))
+
+	fs.write(path.join(dir, "build.lua"), [[
+local build = require("lde-build")
+local dep = build:dependency("dep")
+local modulesDir = os.getenv("LDE_OUTPUT_DIR"):match("^(.*)[/\\][^/\\]+$")
+assert(dep == modulesDir .. "/dep" or dep == modulesDir .. "\\dep",
+	"unexpected dependency dir: " .. dep)
+
+local ok, err = pcall(function() build:dependency("off") end)
+assert(not ok and tostring(err):find("is not a dependency of ldebuild-deps", 1, true), tostring(err))
+
+local ok2, err2 = pcall(function() build:dependency("missing") end)
+assert(not ok2 and tostring(err2):find("is not a dependency of ldebuild-deps", 1, true), tostring(err2))
+
+build:write("deps.txt", dep)
+]])
+
+	local pkg = assert(lde.Package.open(dir))
+	local outputDir = path.join(dir, "target", pkg:getName())
+	local ok, err = pkg:build(outputDir)
+	test.truthy(ok, err)
+	test.equal(fs.read(path.join(outputDir, "deps.txt")), path.join(dir, "target", "dep"))
+end)
+
 test.it("build script lde-build fetch, write, sh, and read methods work", function()
 	local dir = path.join(tmpBase, "ldebuild-methods")
 	fs.mkdir(dir)

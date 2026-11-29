@@ -64,6 +64,18 @@ end
 
 The platform's own flags (`windows`, `linux`, `macos`, `bsd`, `unix`) are always on for the matching platform, and any flag a dependent asked for is on whether or not your manifest declares it — so a flag is allowed to drive nothing but your build script.
 
+### `Build:dependency(alias: string) -> string`
+
+The absolute output directory of a direct dependency of the package being built, i.e. its `target/<alias>` directory. Use it to link a sibling package's headers and static libraries without hardcoding paths or rebuilding its native code. The dependency's build always runs before yours, so its output is complete by the time your script reads it.
+
+```lua
+local mbedtls = build:dependency("mbedtls-sys")
+local include = mbedtls .. "/include"
+local lib = mbedtls .. "/lib"
+```
+
+Errors with `lde-build: '<alias>' is not a dependency of <package>` when the alias is not a direct dependency, including an optional dependency whose feature flag is off.
+
 ### `Build:fetch(url: string) -> string`
 
 Performs an HTTP GET and returns the response body as a string. Errors if the request fails.

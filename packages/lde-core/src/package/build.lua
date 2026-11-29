@@ -11,6 +11,7 @@ const asyncBuild = require("lde-core.util.async-build")
 const buildLog = require("lde-core.util.build-log")
 const childPool = require("lde-core.util.childpool")
 const stamp = require("lde-core.util.stamp")
+const featureFlags = require("lde-core.package.features")
 
 ---@type table<lde.Package, boolean>
 const currentlyBuilding = setmetatable({}, { __mode = "k" })
@@ -69,6 +70,51 @@ local function relink(src, dest)
 	fs.mklink(src, dest)
 end
 
+--- Empties a build output dir before a rebuild. Windows refuses to delete a DLL the running
+--- process has loaded (`lde run -- compile` rebuilding lde's own deps), but it does allow
+--- renaming it, so whatever survives the delete is renamed out of the way with a suffix no
+--- native-extension scan matches; the next rebuild deletes those once nothing holds them.
+---@param dir string
+local function clearOutputDir(dir)
+	fs.rmdir(dir)
+	if not fs.isdir(dir) then return end
+	for rel in fs.scan(dir, "**") do
+		const file = path.join(dir, rel)
+		if not fs.isdir(file) and not rel:match("%.lde%-old$") then
+			const aside = file .. ".lde-old"
+			if fs.exists(aside) then fs.delete(aside) end
+			fs.move(file, fs.exists(aside) and (aside .. "-" .. tostring(os.time())) or aside)
+		end
+	end
+end
+
+--- The direct dependencies a build script may read, as alias -> absolute output
+--- dir. Destinations come from the scheduler's depDest, so build:dependency()
+--- names exactly the directory the scheduler built. Optional deps disabled by
+--- the package's feature flags are left out so build:dependency() raises for
+--- them. Dev deps are included for the root package, whose install creates them;
+--- a dependency's own dev deps are never installed, so they only appear when
+--- something at that path exists.
+---@param package lde.Package
+---@param dest string # the package's own build output dir
+---@return table<string, string>
+local function dependencyDirs(package, dest)
+	const modulesDir = path.dirname(dest)
+	const depDest = require("lde-core.package.install.scheduler").depDest
+	const enabled = featureFlags.enabledDependencies(featureFlags.of(package), package:getFeatures())
+
+	---@type table<string, string>
+	const dirs = {}
+	for alias, info in pairs(package:getDependencies()) do
+		if not info.optional or enabled[alias] then dirs[alias] = depDest(modulesDir, alias) end
+	end
+	for alias, info in pairs(package:getDevDependencies()) do
+		const dir = depDest(modulesDir, alias)
+		if (not info.optional or enabled[alias]) and fs.exists(dir) then dirs[alias] = dir end
+	end
+	return dirs
+end
+
 ---@param package lde.Package
 ---@param destinationPath string?
 ---@param opts { async: boolean? }? # async: return the deferred native builder (install scheduler only)
@@ -124,7 +170,7 @@ local function buildPackage(package, destinationPath, opts)
 			-- its output dir only when it actually rebuilds: deleting it here made
 			-- every concurrent build wipe a tree another process was loading, which
 			-- surfaced as "invalid ELF header" or a vanished native module.
-			if package.buildfn == nil and fs.isdir(dest) then fs.rmdir(dest) end
+			if package.buildfn == nil and fs.isdir(dest) then clearOutputDir(dest) end
 
 			-- Key by target too: a cross compile after a native build in the same process must not skip the rebuild.
 			const buildKey = dest .. "\n" .. lde.global.getTargetKey()
@@ -145,6 +191,7 @@ local function buildPackage(package, destinationPath, opts)
 			end
 
 			-- A build.lua runs synchronously through os.execute and blocks the host LuaJIT; during the install build pass run it in a subprocess so independent native builds overlap (rockspec buildfn keeps its own async-gcc path).
+			const buildDeps = dependencyDirs(package, dest)
 			if asyncBuild.isActive() and package.buildfn == nil and fs.exists(package:getBuildScriptPath()) then
 				local ldeBin = os.getenv("LDE_BIN") or assert(env.execPath(), "no executable path")
 
@@ -166,6 +213,9 @@ local function buildPackage(package, destinationPath, opts)
 						env = {
 							LDE_VERBOSE = lde.isVerbose ? "1" : nil,
 							LDE_FEATURES = json.encode(package:getFeatures()),
+							-- Same map the in-process path hands over: the worker reopens the
+							-- package and builds it fresh, so it cannot see this instance.
+							LDE_DEPS = json.encode(buildDeps),
 						},
 					})
 				if not child then ---@cast child -nil
@@ -204,7 +254,7 @@ local function buildPackage(package, destinationPath, opts)
 					end,
 				}
 			else
-				local ok, err, asyncFinalizer = package:runBuildScript(dest, capture)
+				local ok, err, asyncFinalizer = package:runBuildScript(dest, capture, buildDeps)
 				if not ok and not asyncFinalizer then
 					if p then p:fail("Building " .. package:getName()) end
 					local msg = "Build script failed for package '" .. package:getName() .. "': " .. lde.error.message(err)

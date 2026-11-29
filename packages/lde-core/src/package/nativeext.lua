@@ -31,8 +31,9 @@ end
 
 --- Walks a package's module dir for native libraries, skipping the same
 --- entries a bundle skips: the top-level `tests` dir unless the package is
---- named tests, dot entries (lde's markers and build scripts' caches), and
---- paths a feature flag excludes.
+--- named tests, dot entries (lde's markers and build scripts' caches), CMake
+--- build trees (a build script's intermediates, e.g. curl/build/lib/libcurl.dll,
+--- next to the library it actually installed), and paths a feature flag excludes.
 ---@param modulesDir string
 ---@param opts { exts: string[], rootName: string, excludesFor: fun(alias: string): string[]? }
 function nativeext.scan(modulesDir, opts)
@@ -62,9 +63,23 @@ function nativeext.scan(modulesDir, opts)
 		local entryPath = path.join(modulesDir, entry.name)
 		if fs.isdir(entryPath) then
 			local excludes = opts.excludesFor(entry.name)
+			---@type table<string, boolean>
+			local isBuildTree = {}
+			---@param relativeDir string
+			---@return boolean
+			local function inBuildTree(relativeDir)
+				if relativeDir == "." or relativeDir == "" then return false end
+				local cached = isBuildTree[relativeDir]
+				if cached == nil then
+					cached = fs.exists(path.join(entryPath, relativeDir, "CMakeCache.txt"))
+						or inBuildTree(path.dirname(relativeDir))
+					isBuildTree[relativeDir] = cached
+				end
+				return cached
+			end
 			for relativePath in fs.scan(entryPath, "**") do
 				local ext = matchExt(relativePath)
-				if ext and not features.isExcluded(relativePath, excludes) then
+				if ext and not features.isExcluded(relativePath, excludes) and not inBuildTree(path.dirname(relativePath)) then
 					const relativeName = relativePath:gsub("%." .. ext .. "$", ""):gsub(path.separator, "/")
 					local name, cpath
 					if relativeName == "" then

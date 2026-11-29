@@ -110,7 +110,8 @@ end
 ---@param pkg lde.Package
 ---@param outputDir string
 ---@param captureLog lde.buildLog.Capture? # non-nil in compact mode: guest print + sh/cc output is captured (hidden) instead of streamed
-local function defaultBuildFn(pkg, outputDir, captureLog)
+---@param deps table<string, string>? # alias -> absolute output dir of each direct dependency
+local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 	-- Need cwd to exist for createprocess to successfully execute
 	fs.mkdirAll(outputDir)
 
@@ -185,7 +186,7 @@ local function defaultBuildFn(pkg, outputDir, captureLog)
 	-- Inject lde-build instance into the guest state: build:cc() gets the
 	-- cross compiler, build.target reports the triple being built for, and
 	-- build:feature(name) reports which feature flags are on for this package.
-	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures())
+	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures(), pkg:getName(), deps)
 
 	local cwd = pkg:getDir()
 	const oldCwd = env.cwd()
@@ -210,11 +211,19 @@ end
 
 ---@param outputDir string
 ---@param captureLog lde.buildLog.Capture? # non-nil in compact mode: build output is captured (hidden) and dumped to a temp file on failure
+---@param deps table<string, string>? # alias -> absolute output dir of each direct dependency; nil reads LDE_DEPS (the __build-pkg worker)
 ---@return boolean? ok
 ---@return string? err
 ---@return lde.install.DeferredBuild? deferred # non-nil when the build spawned async native compiles
-function Package:runBuildScript(outputDir, captureLog)
-	return (self.buildfn or defaultBuildFn)(self, outputDir, captureLog)
+function Package:runBuildScript(outputDir, captureLog, deps)
+	if deps == nil then
+		local encoded = env.var("LDE_DEPS")
+		if encoded ~= nil and encoded ~= "" then
+			local ok, decoded = pcall(json.decode, encoded)
+			if ok and type(decoded) == "table" then deps = decoded end
+		end
+	end
+	return (self.buildfn or defaultBuildFn)(self, outputDir, captureLog, deps)
 end
 
 ---@param dir string?
