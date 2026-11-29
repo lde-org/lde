@@ -23,6 +23,30 @@ const alreadyBuilt = {}
 const STAMP_FILE = ".lde-build-stamp"
 local STAMP_VERSION = 2 -- ldesym1: dev modules link liblde_stub.a
 
+-- Bumped whenever a build.lua run by the `__build-pkg` worker must behave differently, so a
+-- parent never hands a build to an older binary's worker (see workerSpeaksProtocol).
+local WORKER_PROTOCOL = "2"
+
+---@type table<string, boolean>
+const workerProtocolOk = {}
+
+--- Whether `ldeBin`'s `__build-pkg` worker runs build scripts the way this lde-core does. The
+--- worker executes the binary's own lde-core/lde-build, which is older than this code when a
+--- nightly runs lde from source (`lde run -- compile`): such a worker would build dev modules
+--- without the stub and without build:dependency, and the stamp written here would then vouch
+--- for that output. Probed once per binary.
+---@param ldeBin string
+---@return boolean
+local function workerSpeaksProtocol(ldeBin)
+	local known = workerProtocolOk[ldeBin]
+	if known == nil then
+		const code, stdout = process.exec(ldeBin, { "__build-protocol" }, { stdout = "pipe", stderr = "pipe" })
+		known = code == 0 and (stdout or ""):match("^%s*(%S+)") == WORKER_PROTOCOL
+		workerProtocolOk[ldeBin] = known
+	end
+	return known
+end
+
 ---@param package lde.Package
 ---@return table<string, string> relative path -> absolute path
 local function collectInputFiles(package)
@@ -192,8 +216,9 @@ local function buildPackage(package, destinationPath, opts)
 
 			-- A build.lua runs synchronously through os.execute and blocks the host LuaJIT; during the install build pass run it in a subprocess so independent native builds overlap (rockspec buildfn keeps its own async-gcc path).
 			const buildDeps = dependencyDirs(package, dest)
-			if asyncBuild.isActive() and package.buildfn == nil and fs.exists(package:getBuildScriptPath()) then
-				local ldeBin = os.getenv("LDE_BIN") or assert(env.execPath(), "no executable path")
+			const ldeBin = os.getenv("LDE_BIN") or env.execPath()
+			if asyncBuild.isActive() and package.buildfn == nil and fs.exists(package:getBuildScriptPath())
+				and ldeBin and workerSpeaksProtocol(ldeBin) then
 
 				-- CreateProcess (Windows) fails when the cwd doesn't exist, and this is usually the first build: create the output dir up front so the spawn succeeds everywhere.
 				if not fs.isdir(dest) then fs.mkdir(dest) end
@@ -334,6 +359,7 @@ end
 ---@class lde.packageBuild
 ---@field build fun(package: lde.Package, destinationPath: string?, opts: { async: boolean? }?): boolean?, lde.install.DeferredBuild?
 ---@field isStale fun(package: lde.Package, destinationPath: string): boolean
+---@field WORKER_PROTOCOL string # what `lde __build-protocol` prints; see workerSpeaksProtocol
 
 ---@type lde.packageBuild
-return { build = buildPackage, isStale = isStale }
+return { build = buildPackage, isStale = isStale, WORKER_PROTOCOL = WORKER_PROTOCOL }

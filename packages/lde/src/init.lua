@@ -189,6 +189,15 @@ local ok, boundaryErr = xpcall(function()
 		return
 	end
 
+	-- Lets a parent check that this binary's __build-pkg worker builds the way its own lde-core
+	-- expects (dev modules link the LuaJIT fork's stub, build:dependency exists). A binary
+	-- older than the parent's code, like the nightly running `lde run -- compile` from source,
+	-- doesn't know this command, so the parent builds in-process instead.
+	if commandName == "__build-protocol" then
+		print(require("lde-core.package.build").WORKER_PROTOCOL)
+		return
+	end
+
 	-- Runs build.lua in a subprocess so the install scheduler can overlap native
 	-- builds (see lde-core/package/build.lua).
 	if commandName == "__build-pkg" then
