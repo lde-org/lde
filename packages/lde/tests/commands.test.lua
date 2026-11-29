@@ -831,7 +831,10 @@ test.it("lde run --memgraph writes the HTML memory graph", function()
 		local function grow(n)
 			for i = 1, n do keep[#keep + 1] = { i } end
 		end
-		for _ = 1, 300 do grow(2000) end
+		-- A fixed CPU time rather than a fixed count, so a fast runner still takes enough
+		-- 1ms samples inside grow for it to appear in the graph.
+		local stopAt = os.clock() + 0.2
+		while os.clock() < stopAt do grow(2000) end
 	]])
 
 	local ok, out = cli({ "run", "--memgraph", "mem.html" }, dir)

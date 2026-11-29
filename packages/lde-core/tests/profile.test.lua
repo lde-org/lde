@@ -293,7 +293,11 @@ test.it("memprof reports a growing main-chunk local as a leak suspect", function
 			for i = 1, n do s = s + i end
 			return s
 		end
-		for round = 1, 400 do
+		-- Runs for a fixed CPU time, not a fixed count: snapshots are due at 10, 20, 40...
+		-- profiled ms, and a fast runner finished a fixed count before the second one.
+		local round, stopAt = 0, os.clock() + 0.3
+		while os.clock() < stopAt do
+			round = round + 1
 			store[#store + 1] = string.rep("x", 1024) .. round
 			work(1000000)
 		end
