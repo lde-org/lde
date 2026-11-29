@@ -129,6 +129,22 @@ local function makePackage(name)
 	return dir
 end
 
+-- Replace a watched file's content without the empty-file window fs.write
+-- leaves: its O_TRUNC is a change event on its own, which a loop calling
+-- package.hot.poll() picks up at once. On a slow runner the write can land
+-- after the driver's settle, so the reload loads an empty module and spends a
+-- run on it. Writing over the old bytes signals only once they are in place,
+-- so the new content must be at least as long as the old (no truncation).
+---@param p string
+---@param content string
+local function rewrite(p, content)
+	const f = assert(io.open(p, "r+b"))
+	assert(#content >= assert(f:seek("end")), "rewrite cannot shrink " .. p)
+	f:seek("set")
+	f:write(content)
+	f:close()
+end
+
 -- Entry that logs "<version> runs=<n>" (n = _G.runs, which survives reloads
 -- in --hot mode but resets in --watch mode) to the log file given as arg[1].
 ---@param modname string
@@ -188,7 +204,7 @@ end
 			"--hot must run without a debug hook and with the JIT on: " ..
 				tostring(fs.read(logFile)))
 
-		fs.write(path.join(dir, "src", "utilmod.lua"), 'return "v2"')
+		rewrite(path.join(dir, "src", "utilmod.lua"), 'return "v2"')
 
 		test.truthy(waitForLog(logFile, "run v2 runs=2", 15_000),
 			"package.hot.poll() did not trigger a reload")
@@ -227,7 +243,7 @@ end
 	local output = plain(withChild({ "run", "--hot", "--", logFile }, dir, function()
 		test.truthy(waitForLog(logFile, "run v1 runs=1", 15000), "initial run missing from log")
 
-		fs.write(path.join(dir, "src", "utilmod.lua"), 'return "version-2"')
+		rewrite(path.join(dir, "src", "utilmod.lua"), 'return "version-2"')
 
 		test.truthy(waitForLog(logFile, "run version-2 runs=2", 15000),
 			"hot reload did not pick up the changed module")
@@ -236,7 +252,7 @@ end
 		-- reports the package name (the entry chunk has no require() path to be
 		-- named by). This is the session's last reload, so nothing later can
 		-- flush a banner that was left sitting in the buffer.
-		fs.write(path.join(dir, "src", "init.lua"), makePollEntry("entry-2"))
+		rewrite(path.join(dir, "src", "init.lua"), makePollEntry("entry-2"))
 
 		test.truthy(waitForLog(logFile, "entry-2 version-2 runs=3", 15000),
 			"hot reload did not re-run the changed entry point")
@@ -294,14 +310,14 @@ end
 		-- cannot do that by dropping modules inside the state the error left
 		-- behind (native.lua would re-declare its type and fail).
 		fs.write(failMarker, "")
-		fs.write(path.join(dir, "src", "init.lua"), makeEntry("run2"))
+		rewrite(path.join(dir, "src", "init.lua"), makeEntry("run2"))
 		test.truthy(waitForLog(logFile, "run2 native-v1 runs=2", 15000),
 			"the entry did not re-run into the failure: " .. (fs.read(logFile) or ""))
 
 		-- Fix the cause and change the FFI module: the app must come back in a
 		-- rebuilt state, which shows in the counter restarting at 1.
 		fs.delete(failMarker)
-		fs.write(path.join(dir, "src", "native.lua"), [==[
+		rewrite(path.join(dir, "src", "native.lua"), [==[
 local ffi = require("ffi")
 ffi.cdef[[ typedef struct { int marker; } pkg_hot_error_probe; ]]
 return "native-v2"
