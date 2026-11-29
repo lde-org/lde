@@ -11,7 +11,7 @@ local tmpBase = path.join(env.tmpdir(), "lde-optionaldeps-tests")
 fs.rmdir(tmpBase)
 fs.mkdir(tmpBase)
 
-const platforms = { "linux-dep", "windows-dep", "macos-dep" }
+const platforms = { "linux-dep", "windows-dep", "macos-dep", "bsd-dep" }
 for _, name in ipairs(platforms) do
 	local dir = path.join(tmpBase, name)
 	fs.mkdir(dir)
@@ -29,15 +29,17 @@ fs.write(path.join(appDir, "lde.json"), json.encode({
 		["linux-dep"]   = { path = "../linux-dep",   optional = true },
 		["windows-dep"] = { path = "../windows-dep", optional = true },
 		["macos-dep"]   = { path = "../macos-dep",   optional = true },
+		["bsd-dep"]     = { path = "../bsd-dep",     optional = true },
 	},
 	features = {
 		linux   = { "linux-dep" },
 		windows = { "windows-dep" },
 		macos   = { "macos-dep" },
+		bsd     = { "bsd-dep" },
 	}
 }))
 
-const osDep = { Linux = "linux-dep", Windows = "windows-dep", OSX = "macos-dep" }
+const osDep = { Linux = "linux-dep", Windows = "windows-dep", OSX = "macos-dep", BSD = "bsd-dep" }
 
 test.it("optional deps: only the current platform dep is installed", function()
 	local app = lde.Package.open(appDir) ---@cast app -nil
@@ -96,11 +98,13 @@ fs.write(path.join(middleDir, "lde.json"), json.encode({
 		["linux-dep"]   = { path = "../linux-dep",   optional = true },
 		["windows-dep"] = { path = "../windows-dep", optional = true },
 		["macos-dep"]   = { path = "../macos-dep",   optional = true },
+		["bsd-dep"]     = { path = "../bsd-dep",     optional = true },
 	},
 	features = {
 		linux   = { "linux-dep" },
 		windows = { "windows-dep" },
 		macos   = { "macos-dep" },
+		bsd     = { "bsd-dep" },
 	}
 }))
 
@@ -150,12 +154,14 @@ fs.write(path.join(backendsDir, "lde.json"), json.encode({
 		["linux-dep"]   = { path = "../linux-dep",   optional = true },
 		["windows-dep"] = { path = "../windows-dep", optional = true },
 		["macos-dep"]   = { path = "../macos-dep",   optional = true },
+		["bsd-dep"]     = { path = "../bsd-dep",     optional = true },
 		["android-dep"] = { path = "../android-dep", optional = true },
 	},
 	features = {
 		linux   = { "linux-dep" },
 		windows = { "windows-dep" },
 		macos   = { "macos-dep" },
+		bsd     = { "bsd-dep" },
 		android = { "android-dep" },
 	}
 }))
