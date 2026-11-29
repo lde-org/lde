@@ -21,7 +21,7 @@ const alreadyBuilt = {}
 
 -- Stamp of every build input (size/mtime/rapidhash of src/, lde.json, build.lua) letting the build script be skipped when none changed; the compile target is part of the stamp, so switching --target rebuilds.
 const STAMP_FILE = ".lde-build-stamp"
-local STAMP_VERSION = 1
+local STAMP_VERSION = 2 -- ldesym1: dev modules link liblde_stub.a
 
 ---@param package lde.Package
 ---@return table<string, string> relative path -> absolute path

@@ -186,7 +186,13 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 	-- Inject lde-build instance into the guest state: build:cc() gets the
 	-- cross compiler, build.target reports the triple being built for, and
 	-- build:feature(name) reports which feature flags are on for this package.
-	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures(), pkg:getName(), deps)
+	-- Lazy: a pure-Lua build script never resolves (or downloads) a LuaJIT dist;
+	-- the first shared link does.
+	local function stubLib()
+		local sea = require("sea")
+		return path.join(sea.getLuajitPath(ccBin, global.getTarget()), "lib", "liblde_stub.a")
+	end
+	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures(), stubLib, pkg:getName(), deps)
 
 	local cwd = pkg:getDir()
 	const oldCwd = env.cwd()

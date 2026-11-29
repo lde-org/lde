@@ -29,7 +29,7 @@ function cmake.run(ctx)
 		"-DLUA_BUILD_TYPE=System",
 		"-DWITH_LUA_ENGINE=LuaJIT",
 		"-DLUAJIT_INCLUDE_DIR=" .. path.join(ctx.luajitPath, "include"),
-		"-DLUAJIT_LIBRARIES=" .. path.join(ctx.luajitPath, "lib", "libluajit.a"),
+		"-DLUAJIT_LIBRARIES=" .. path.join(ctx.luajitPath, "lib", "liblde_stub.a"),
 		"-DCMAKE_INSTALL_PREFIX=" .. installDir
 	}
 	for k, v in pairs(ctx.spec.build.variables or ctx.spec.build.build_variables or {}) do

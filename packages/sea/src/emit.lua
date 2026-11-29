@@ -51,6 +51,193 @@ extern const unsigned char SYM_end[];
 	return (template:gsub("SYM", || -> sym):gsub("PATH", || -> asmPath))
 end
 
+--- Every name a Lua program may call `ffi.load` with for a library embedded or
+--- statically linked from the package tree: its dotted module name, the leaf
+--- name, the bare name without a `lib` prefix, and the platform's file names.
+---@param name string
+---@return string[]
+local function ffiAliases(name)
+	const aliases = { name }
+	const leaf = name:match("[^.]+$") or name -- e.g. "libcurl"
+	const bare = leaf:match("^lib(.+)$") or leaf -- e.g. "curl"
+	aliases[#aliases + 1] = leaf
+	aliases[#aliases + 1] = leaf .. ".so"
+	aliases[#aliases + 1] = leaf .. ".dylib"
+	aliases[#aliases + 1] = leaf .. ".dll"
+	aliases[#aliases + 1] = bare
+	return aliases
+end
+emit.ffiAliases = ffiAliases
+
+--- A C string literal holding `s`, for embedding generated Lua source in the C
+--- launcher. Escapes the characters `string.format("%q", ...)` leaves C-hostile.
+---@param s string
+---@return string
+function emit.cString(s)
+	return '"' .. s:gsub(".", CEscapes) .. '"'
+end
+
+--- One `ffi.load` remap: a library name and either the extracted file holding it,
+--- or `static` when it was linked into the image and resolves through `ffi.C`.
+---@class sea.emit.FfiShimEntry
+---@field alias string
+---@field file string?
+---@field static boolean?
+
+--- The Lua chunk that remaps `ffi.load`: embedded libraries go to their extracted
+--- file, statically linked ones to the default handle. Empty when there is
+--- nothing to remap.
+---@param entries sea.emit.FfiShimEntry[]
+---@return string
+function emit.ffiShimSource(entries)
+	if #entries == 0 then return "" end
+
+	const mapEntries = {}
+	for _, entry in ipairs(entries) do
+		mapEntries[#mapEntries + 1] = entry.static
+			and string.format('["%s"]=true', entry.alias)
+			or string.format('["%s"]="%s"', entry.alias, entry.file)
+	end
+
+	return util.dedent(string.format([[
+			do
+				local _ffi = require("ffi")
+				local _map = {%s}
+				local _tmpdir
+				for _, v in pairs(_map) do
+					if v ~= true then
+						if _ffi.os == "Windows" then
+							_tmpdir = os.getenv("TEMP") or os.getenv("TMP") or "C:\\Windows\\Temp"
+						else
+							_tmpdir = os.getenv("TMPDIR") or "/tmp"
+						end
+						_tmpdir = _tmpdir:gsub("[\\\\/]+$", "")
+						break
+					end
+				end
+				if _tmpdir then
+					for k, v in pairs(_map) do
+						if v ~= true then _map[k] = _tmpdir .. "/" .. v end
+					end
+				end
+				local _orig = _ffi.load
+				_ffi.load = function(name, ...)
+					local remap = _map[name] or _map[name:match("[^/\\\\]+$")]
+					-- A statically linked library lives in the process image; the
+					-- default handle resolves its exported symbols without a file.
+					if remap == true then return _ffi.C end
+					return _orig(remap or name, ...)
+				end
+			end
+		]], table.concat(mapEntries, ", ")))
+end
+
+---@class sea.emit.StaticModules
+---@field decls string # `extern luaopen_*` declarations
+---@field preloads string # `package.preload` registrations; the table is at the stack top
+
+--- C modules linked into the image: their `luaopen_*` is registered in
+--- `package.preload` directly, so `require` reaches it without dlopen.
+---@param artifacts lde.staticlib.Artifact[]
+---@return sea.emit.StaticModules
+function emit.staticModulePreloads(artifacts)
+	const decls, preloads = {}, {}
+	for _, artifact in ipairs(artifacts) do
+		if artifact.module then
+			decls[#decls + 1] = string.format("extern int %s(lua_State*);", artifact.module)
+			preloads[#preloads + 1] = string.format(
+				'\tlua_pushcfunction(L, %s);\n\tlua_setfield(L, -2, "%s");',
+				artifact.module, string.gsub(artifact.name, ".", CEscapes))
+		end
+	end
+	return { decls = table.concat(decls, "\n"), preloads = table.concat(preloads, "\n") }
+end
+
+---@class sea.emit.StaticSymbols
+---@field includes string # extra #include the declarations need
+---@field decls string # symbol externs, `lde_sym_entry` tables and `lde_register_syms()`
+---@field register string # call registering the tables; empty when there are none
+---@field aliases string[] # `ffi.load` names the artifacts answer to
+
+--- Every statically linked artifact's export table is registered in the LuaJIT
+--- fork's symbol registry, which `ffi.C` consults. `ffi.load("lpeg")` therefore
+--- resolves through the default handle, and a C module's `luaopen_*` is
+--- reachable as `ffi.C.luaopen_*` as well. The registration function also
+--- points `lj_clib_resolver` at `lde_sym`, so `ffi.C` finds LuaJIT's own API in
+--- an executable that exports no lua_* symbols. It must run before the first
+--- `lua_State` is created.
+---@param artifacts lde.staticlib.Artifact[]
+---@return sea.emit.StaticSymbols
+function emit.staticSymbols(artifacts)
+	const aliases = {}
+	---@type table<string, "func" | "data">
+	const kinds = {}
+	---@type table<string, boolean>
+	const moduleSymbols = {}
+	for _, artifact in ipairs(artifacts) do
+		for _, alias in ipairs(ffiAliases(artifact.name)) do
+			aliases[#aliases + 1] = alias
+		end
+		if artifact.module then moduleSymbols[artifact.module] = true end
+		for _, sym in ipairs(artifact.symbols) do
+			-- Several artifacts can export the same name; one declaration serves
+			-- all tables, and a function declaration is the safe choice.
+			if kinds[sym.name] ~= "func" then kinds[sym.name] = sym.kind end
+		end
+	end
+
+	const declNames = {}
+	for name in pairs(kinds) do
+		-- staticModulePreloads declares `luaopen_*` with the lua_State signature
+		-- its registration needs; a second extern here would conflict.
+		if not moduleSymbols[name] then declNames[#declNames + 1] = name end
+	end
+	table.sort(declNames)
+	const symDecls = {}
+	for _, name in ipairs(declNames) do
+		symDecls[#symDecls + 1] = kinds[name] == "func"
+			and string.format("extern void %s(void);", name)
+			or string.format("extern char %s[];", name)
+	end
+
+	const symTables, symRegistrations = {}, {}
+	for index, artifact in ipairs(artifacts) do
+		const symbols = artifact.symbols
+		if #symbols > 0 then
+			const id = "lde_syms_" .. index
+			const entries = {}
+			for _, sym in ipairs(symbols) do
+				entries[#entries + 1] = string.format('\t{ "%s", (void *)%s },', sym.name, sym.name)
+			end
+			symTables[#symTables + 1] = string.format(
+				"static const lde_sym_entry %s_entries[] = {\n%s\n};\n"
+					.. "static lde_sym_table %s_table = { %s_entries, %d, NULL };",
+				id, table.concat(entries, "\n"), id, id, #symbols)
+			symRegistrations[#symRegistrations + 1] = string.format("\tlde_sym_register(&%s_table);", id)
+		end
+	end
+
+	const decls = table.concat(symDecls, "\n") .. "\n"
+		.. table.concat(symTables, "\n") .. [[
+
+static void lde_register_syms(void) {
+	static int done;
+	if (done) return;
+	done = 1;
+	lj_clib_resolver = lde_sym;
+]] .. table.concat(symRegistrations, "\n") .. [[
+
+}
+]]
+
+	return {
+		includes = "#include \"lde_sym.h\"\n",
+		decls = decls,
+		register = "lde_register_syms();",
+		aliases = aliases,
+	}
+end
+
 ---@class sea.emit.Parts
 ---@field includes string # extra #includes the declarations need
 ---@field decls string # file-scope declarations: embedded blobs, module table, loader helpers
@@ -58,6 +245,9 @@ end
 ---@field shim string # statements run right after luaL_openlibs (ffi.load remap); `return 1` on failure
 ---@field preloads string # statements registering every module in package.preload, which must be at the stack top
 ---@field main string # main module name, C-escaped
+---@field shimRun string? # statements that install the ffi.load remap in a state
+---@field syms string? # statement registering static FFI symbol tables (before any lua_State)
+---@field registersAll boolean? # whether preloads registers every module itself
 
 --- The launcher pieces shared by the executable (emit.buildSource) and the
 --- shared library (sea.glue) entry points.
@@ -66,8 +256,9 @@ end
 ---@param sharedLibs { name: string, content: string }[]
 ---@param platform string # "linux" | "windows" | "macos" | "freebsd"
 ---@param salt string? # mixed into extracted library names, so two binaries never share one copy of a native module
+---@param staticLink sea.StaticLink? # native code linked into the image, not embedded
 ---@return sea.emit.Parts
-function emit.buildParts(main, source, sharedLibs, platform, salt)
+function emit.buildParts(main, source, sharedLibs, platform, salt, staticLink)
 	const libExt = platform == "windows" and "dll" or "so"
 
 	-- For each shared library, emit a uint8_t array and the write+preload logic.
@@ -78,27 +269,15 @@ function emit.buildParts(main, source, sharedLibs, platform, salt)
 	local libDecls = {}    -- top-level C declarations (arrays + path strings)
 	local libStartup = {}  -- code that runs before lua_State is created
 	local libPreloads = {} -- package.preload registrations
-	local ffiShimEntries = {} -- name -> extracted path, for ffi.load shim
+	local ffiShimEntries = {} -- name -> extracted path (string) or ffi.C marker (true)
 
 	for _, lib in ipairs(sharedLibs or {}) do
 		local id                            = safeIdent(lib.name)
 		local hash                          = util.hash(lib.content .. (salt or ""))
 		const libFileName                   = string.format("lde-lib-%s-%s.%s", lib.name, hash, libExt)
-		ffiShimEntries[#ffiShimEntries + 1] = string.format('["%s"]="%s"', lib.name, libFileName)
-		-- alias as libcurl, libcurl.so/libcurl.dylib, and curl
-		local leaf                          = lib.name:match("[^.]+$")  -- e.g. "libcurl"
-		local bare                          = leaf:match("^lib(.+)$") or leaf -- e.g. "curl"
-		ffiShimEntries[#ffiShimEntries + 1] = string.format('["%s"]="%s"', leaf, libFileName)
-		if platform == "windows" then
-			ffiShimEntries[#ffiShimEntries + 1] = string.format('["%s.dll"]="%s"', leaf, libFileName)
-		else
-			-- Runtime code may load the library by either a LuaJIT-style .so name
-			-- or a platform .dylib name (e.g. git2-sys calls
-			-- ffi.load("libgit2.dylib") on macOS); map both to the embedded copy.
-			ffiShimEntries[#ffiShimEntries + 1] = string.format('["%s.so"]="%s"', leaf, libFileName)
-			ffiShimEntries[#ffiShimEntries + 1] = string.format('["%s.dylib"]="%s"', leaf, libFileName)
+		for _, alias in ipairs(ffiAliases(lib.name)) do
+			ffiShimEntries[#ffiShimEntries + 1] = { alias = alias, file = libFileName }
 		end
-		ffiShimEntries[#ffiShimEntries + 1] = string.format('["%s"]="%s"', bare, libFileName)
 
 		-- Embed the library as a raw blob via an .incbin assembler directive
 		-- instead of a C byte-array literal: a 1MB .so would otherwise become
@@ -150,7 +329,19 @@ function emit.buildParts(main, source, sharedLibs, platform, salt)
 	end
 
 	const hasLibs        = #sharedLibs > 0
-	const libDeclsStr    = table.concat(libDecls, "\n")
+
+	-- Native code linked into the image: C modules are registered directly, and
+	-- every artifact's exports are registered for the default handle, so
+	-- ffi.load resolves them without a temp file or dlopen.
+	const staticArtifacts = staticLink?.artifacts or {}
+	const staticParts   = emit.staticModulePreloads(staticArtifacts)
+	const syms = emit.staticSymbols(staticArtifacts)
+	for _, alias in ipairs(syms.aliases) do
+		ffiShimEntries[#ffiShimEntries + 1] = { alias = alias, static = true }
+	end
+	const registerSyms = syms.decls
+
+	const libDeclsStr    = table.concat(libDecls, "\n") .. "\n" .. staticParts.decls
 	const libTmpDirInit  = not hasLibs ? "" : [[
 char lde_tmpdir[4096];
 {
@@ -170,31 +361,9 @@ char lde_tmpdir[4096];
 }
 ]]
 	const libStartupStr  = libTmpDirInit .. table.concat(libStartup, "\n")
-	const libPreloadsStr = table.concat(libPreloads, "\n")
+	const libPreloadsStr = table.concat(libPreloads, "\n") .. staticParts.preloads
 
-	local ffiShim = ""
-	if #ffiShimEntries > 0 then
-		ffiShim = util.dedent(string.format([[
-			do
-				local _ffi = require("ffi")
-				local _tmpdir
-				if _ffi.os == "Windows" then
-					_tmpdir = os.getenv("TEMP") or os.getenv("TMP") or "C:\\Windows\\Temp"
-				else
-					_tmpdir = os.getenv("TMPDIR") or "/tmp"
-				end
-				_tmpdir = _tmpdir:gsub("[\\\\/]+$", "")
-				local _names = {%s}
-				local _map = {}
-				for k, v in pairs(_names) do _map[k] = _tmpdir .. "/" .. v end
-				local _orig = _ffi.load
-				_ffi.load = function(name, ...)
-					local remap = _map[name] or _map[name:match("[^/\\\\]+$")]
-					return _orig(remap or name, ...)
-				end
-			end
-		]], table.concat(ffiShimEntries, ", ")))
-	end
+	const ffiShim = emit.ffiShimSource(ffiShimEntries)
 
 	-- Remaps ffi.load to the embedded shared libs. Kept as its own chunk
 	-- (instead of being prepended to the bundle) so it works for both source
@@ -360,7 +529,7 @@ static int lde_module_loader(lua_State* L) {
 		}
 	end
 
-	const extraIncludes = {}
+	const extraIncludes = { syms.includes }
 	if hasLibs then
 		extraIncludes[#extraIncludes + 1] = "#include <stdint.h>\n#include <string.h>\n#include <stdlib.h>\n"
 	end
@@ -407,10 +576,11 @@ static int lde_loadlib_loader(lua_State* L) {
 
 	return {
 		includes = stdintInclude,
-		decls = libDeclsStr .. bundleDecls .. loaderHelper .. "\n" .. loadlibHelper,
+		decls = libDeclsStr .. registerSyms .. bundleDecls .. loaderHelper .. "\n" .. loadlibHelper,
 		startup = libStartupStr,
 		shim = shimStartup,
 		shimRun = shimRun,
+		syms = syms.register,
 		preloads = table.concat(filePreloads, "\n\t") .. table.concat(preloadSetup, "\n\t") .. mainLoad
 			.. "\n\t" .. libPreloadsStr,
 		-- Whether `preloads` registers every module itself (a raw bundle), or only the main chunk,
@@ -424,8 +594,9 @@ end
 ---@param source string|{ name: string, modules: { name: string, code: string }[] } # see emit.buildParts
 ---@param sharedLibs { name: string, content: string }[]
 ---@param platform string # "linux" | "windows" | "macos" | "freebsd"
-function emit.buildSource(main, source, sharedLibs, platform)
-	const parts = emit.buildParts(main, source, sharedLibs, platform)
+---@param staticLink sea.StaticLink? # native code linked into the image
+function emit.buildSource(main, source, sharedLibs, platform, staticLink)
+	const parts = emit.buildParts(main, source, sharedLibs, platform, nil, staticLink)
 
 	return parts.includes .. [[
 #include <stdio.h>
@@ -449,7 +620,7 @@ int traceback(lua_State* L) {
  * its modules when it runs, in the mode where it stops there. Returns nonzero with the error on
  * the stack when the remap fails. */
 static int lde_register(lua_State* L, int whole) {
-	]] .. parts.shimRun .. [[
+	]] .. (parts.shimRun or "") .. [[
 
 	lua_getglobal(L, "package");
 	lua_getfield(L, -1, "preload");
@@ -479,11 +650,13 @@ __declspec(dllexport)
 __attribute__((visibility("default")))
 #endif
 void lde_preload(lua_State* L) {
+	]] .. (parts.syms or "") .. [[
 	if (lde_register(L, 1) != 0) lua_pop(L, 1);
 }
 
 int main(int argc, char** argv) {
-]] .. parts.startup .. [[
+	]] .. (parts.syms or "") .. [[
+	]] .. parts.startup .. [[
 
 	lua_State* L = luaL_newstate();
 	luaL_openlibs(L);

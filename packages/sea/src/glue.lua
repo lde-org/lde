@@ -276,7 +276,8 @@ static inline int lde_prepare(lua_State* L, int index, int nargs) {
 }
 
 static int lde_init(void) {
-]] .. parts.startup .. [[
+	]] .. parts.syms .. [[
+	]] .. parts.startup .. [[
 
 	lua_State* L = luaL_newstate();
 	if (L == NULL) {

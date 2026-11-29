@@ -1,6 +1,7 @@
 const sea = require("sea")
 const fs = require("fs")
 const path = require("path")
+const ansi = require("ansi")
 
 const features = require("lde-core.package.features")
 
@@ -48,8 +49,9 @@ local function compilePackage(package, targetName, opts)
 		if target and target.kind == "apk" then
 			const bundleHandle = timings.active()
 				? timings.start("bundle " .. package:getName(), "bundle") : nil
-			-- Native libraries are not embedded in the bundle: Android only maps code from the
-			-- APK's native library directory, so compileAPK ships them there itself.
+			-- Native libraries are not embedded in the bundle: they are linked into
+			-- libmain.so (an artifact with no recoverable objects still ships in the
+			-- APK's native library directory), so compileAPK handles them itself.
 			local bundle = bundlePackage(package, { native = false })
 			if bundleHandle then timings.finish(bundleHandle) end
 			if type(bundle) ~= "string" then
@@ -69,16 +71,36 @@ local function compilePackage(package, targetName, opts)
 				libs[#libs + 1] = path.join(package:getDir(), lib)
 			end
 
-			---@type { name: string, path: string }[]
-			local modules = {}
-			for _, file in ipairs(nativeext.scan(package:getModulesDir(), {
+			---@type lde.nativeext.File[]
+			local nativeFiles = nativeext.scan(package:getModulesDir(), {
 				exts = nativeExts,
 				rootName = package:getName(),
 				excludesFor = features.resolverFor(package),
-			})) do
-				---@cast file lde.nativeext.File
-				modules[#modules + 1] = { name = file.name, path = file.path }
+			})
+
+			-- Link the dependency tree's native code into libmain.so, exactly as the
+			-- executable path does. An artifact with no recoverable objects keeps the
+			-- old lib/<abi> copy; report it instead of silently dropping code.
+			const staticlib = require("lde-core.package.staticlib")
+			const collected = staticlib.collect(package, nativeFiles)
+			for _, fallback in ipairs(collected.fellBack) do
+				ansi.warning("Native library '%s' cannot be statically linked (%s); it is shipped in the APK and loaded at runtime",
+					fallback.name, fallback.reason)
 			end
+
+			local modulePaths = {}
+			for _, file in ipairs(nativeFiles) do modulePaths[file.name] = file.path end
+			---@type { name: string, path: string }[]
+			local modules = {}
+			for _, fallback in ipairs(collected.fellBack) do
+				modules[#modules + 1] = { name = fallback.name, path = assert(modulePaths[fallback.name]) }
+			end
+
+			const staticLink = {
+				objects = collected.objects,
+				libs = collected.libs,
+				artifacts = collected.artifacts,
+			}
 
 			local apk = sea.compileAPK(package:getName(), source, lde.global.getCCBin(), target.name, {
 				packageName = packageName,
@@ -92,6 +114,7 @@ local function compilePackage(package, targetName, opts)
 				dex = androidConfig.dex and path.join(package:getDir(), androidConfig.dex) or nil,
 				services = androidConfig.services,
 				modules = modules,
+				staticLink = staticLink,
 			})
 			if seaHandle then timings.finish(seaHandle) end
 			return apk
@@ -153,24 +176,49 @@ local function compilePackage(package, targetName, opts)
 		end
 
 		local sharedLibs = {}
+		---@type sea.StaticLink?
+		local staticLink = nil
 
 		-- Same feature globs as the Lua half of the bundle, so a feature can drop a native backend as well as the Lua driving it.
-		for _, file in ipairs(nativeext.scan(package:getModulesDir(), {
+		const nativeFiles = nativeext.scan(package:getModulesDir(), {
 			exts = nativeExts,
 			rootName = package:getName(),
 			excludesFor = features.resolverFor(package),
-		})) do
-			---@cast file lde.nativeext.File
-			local content = fs.read(file.path)
-			if not content then lde.error.raise("Could not read file: " .. file.path) end
-			table.insert(sharedLibs, { name = file.name, content = content })
+		})
+
+		if isShared then
+			-- A shared library exports a C ABI to its host; its native modules keep the
+			-- extract-and-load design (their lua_* must resolve to this library's own
+			-- LuaJIT, which the POSIX link does per image).
+			for _, file in ipairs(nativeFiles) do
+				---@cast file lde.nativeext.File
+				local content = fs.read(file.path)
+				if not content then lde.error.raise("Could not read file: " .. file.path) end
+				table.insert(sharedLibs, { name = file.name, content = content })
+			end
+		else
+			-- Executable: link native code into the image so it needs no temp file
+			-- and no dlopen. Anything without recoverable objects keeps the old
+			-- embed+extract path, reported instead of silently dropping code.
+			const staticlib = require("lde-core.package.staticlib")
+			const collected = staticlib.collect(package, nativeFiles)
+			for _, fallback in ipairs(collected.fellBack) do
+				ansi.warning("Native library '%s' cannot be statically linked (%s); it is embedded and extracted at runtime",
+					fallback.name, fallback.reason)
+			end
+			staticLink = {
+				objects = collected.objects,
+				libs = collected.libs,
+				artifacts = collected.artifacts,
+			}
+			sharedLibs = collected.shared
 		end
 
 		-- sea.compile raises plain strings, surfaced as clean user-facing errors below, not "lde crashed".
 		const seaHandle = timings.active() ? timings.start("sea compile", "compile") : nil
 		const executable = isShared
 			? sea.compileShared(mainName, source, sharedLibs, exports, lde.global.getCCBin(), targetName)
-			: sea.compile(mainName, source, sharedLibs, lde.global.getCCBin(), targetName)
+			: sea.compile(mainName, source, sharedLibs, lde.global.getCCBin(), targetName, { staticLink = staticLink })
 		if seaHandle then timings.finish(seaHandle) end
 		return executable
 	end)

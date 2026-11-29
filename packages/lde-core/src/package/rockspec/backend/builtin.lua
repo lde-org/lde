@@ -12,6 +12,58 @@ const declared = require("lde-core.package.rockspec.declared")
 
 const builtin = {}
 
+--- Compiles each native module's sources to object files beside the shared
+--- library, with the same include/define flags, and records them so
+--- `lde compile` can link the module into the executable instead of embedding
+--- the `.so`. Best effort: a failure leaves the artifact on the embed path,
+--- which the compile reports.
+---@param ctx lde.rockspec.BuildContext
+---@param records { modname: string, destAbs: string, src: lde.rockspec.NativeModuleSpec }[]
+local function writeStaticObjects(ctx, records)
+	const staticlib = require("lde-core.package.staticlib")
+	const ccBin = lde.global.getCCBin()
+	for _, rec in ipairs(records) do
+		local dir = path.dirname(rec.destAbs)
+		const objDir = path.join(dir, staticlib.META_DIR, "obj", (rec.modname:gsub("[^%w]", "_")))
+		if not fs.isdir(objDir) then fs.mkdirAll(objDir) end
+
+		const objectCtx = {
+			packageDir = ctx.dir,
+			modulesDir = ctx.modulesDir,
+			luajitPath = ctx.luajitPath,
+			destAbs = rec.destAbs,
+			jitOS = jit.os,
+			makePath = ctx.makePath,
+			targetFlag = lde.global.getTargetFlag(),
+			extVars = ctx.extVars,
+		}
+
+		local objects, failed = {}, nil
+		for _, sourceName in ipairs(rec.src.sources) do
+			const source = path.join(ctx.dir, sourceName)
+			const object = path.join(objDir, (path.basename(source):gsub("%.[cC]$", ".o"):gsub("%.[cS]$", ".o")))
+			objects[#objects + 1] = object
+			if not fs.exists(object) then
+				const code, _, stderr = process.exec(ccBin,
+					native.gccObjectArgs(rec.src, objectCtx, source, object),
+					{ env = ctx.toolchainEnv(), stdout = "pipe", stderr = "pipe" })
+				if code ~= 0 then
+					failed = stderr or ("exited with code " .. tostring(code))
+					break
+				end
+			end
+		end
+
+		if not failed then
+			staticlib.writeMeta(dir, path.basename(rec.destAbs), {
+				objects = objects,
+				libs = native.linkLibArgs(rec.src, objectCtx),
+				libdirs = {},
+			})
+		end
+	end
+end
+
 ---@param ctx lde.rockspec.BuildContext
 ---@return boolean?, string?, lde.install.DeferredBuild?
 function builtin.run(ctx)
@@ -20,6 +72,8 @@ function builtin.run(ctx)
 
 	---@type { child: process.Child?, modname: string, code: number? }[]
 	const nativeChildren = {}
+	---@type { modname: string, destAbs: string, src: lde.rockspec.NativeModuleSpec }[]
+	const staticRecords = {}
 	for modname, src in pairs(ctx.nativeModules) do
 		-- LuaJIT uses .so on macOS too (its default cpath is ?.so), and rockspec
 		-- build systems like luke hardcode .so in their install phase.
@@ -27,6 +81,7 @@ function builtin.run(ctx)
 		local destAbs = path.join(ctx.modulesDir, modname:gsub("%.", path.separator) .. "." .. ext)
 		const destDir = path.dirname(destAbs)
 		if not fs.isdir(destDir) then fs.mkdirAll(destDir) end
+		staticRecords[#staticRecords + 1] = { modname = modname, destAbs = destAbs, src = src }
 
 		lde.global.ensureMingw()
 		const gccArgs = native.gccArgs(src, {
@@ -85,6 +140,8 @@ function builtin.run(ctx)
 		ok2, err2 = declared.installFiles(ctx.installLibFiles, ctx.modulesDir, ctx.dir, true)
 		if not ok2 then return nil, err2 end
 		declared.copyDirectories(ctx.spec.build.copy_directories or {}, ctx.modulesDir, ctx.dir)
+
+		if #staticRecords > 0 then writeStaticObjects(ctx, staticRecords) end
 
 		fs.write(ctx.stampFile, ctx.buildStamp)
 		return true

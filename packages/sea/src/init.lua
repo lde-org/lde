@@ -15,6 +15,15 @@ const glue = require("sea.glue")
 const sea = {}
 package.loaded[(...)] = sea
 
+--- Native code linked into the executable instead of embedded and extracted.
+---@class sea.StaticLink
+---@field objects string[] # object files named on the link line (always included)
+---@field libs string[] # libraries the native code needs (-l..., paths)
+---@field artifacts { name: string, symbols: { name: string, kind: "func" | "data" }[], module: string? }[] # static artifacts: all exports registered, luaopen_* preloaded when present
+
+---@class sea.CompileOptions
+---@field staticLink sea.StaticLink?
+
 sea.targets = seaTarget.targets
 sea.getTarget = seaTarget.getTarget
 sea.getHostTarget = seaTarget.getHostTarget
@@ -83,7 +92,8 @@ end
 ---@param compiler string?
 ---@param targetName string?
 ---@param exports sea.Export[]? # non-nil: link a shared library exporting these instead of an executable
-local function build(main, source, sharedLibs, compiler, targetName, exports)
+---@param opts sea.CompileOptions? # staticLink: native objects/libs linked into the image instead of embedded
+local function build(main, source, sharedLibs, compiler, targetName, exports, opts)
 	-- Private to this process: a fixed name means two concurrent compiles (parallel
 	-- test shards, two terminals) link into the same file, and the loser's caller
 	-- picks up the winner's binary.
@@ -120,11 +130,20 @@ local function build(main, source, sharedLibs, compiler, targetName, exports)
 	local platform = target?.platform
 		or (jit.os == "Windows" and "windows" or jit.os == "OSX" and "macos" or jit.os == "BSD" and "freebsd" or "linux")
 	local code = exports ? glue.buildSource(main, source, sharedLibs, platform, exports)
-		: emit.buildSource(main, source, sharedLibs, platform)
+		: emit.buildSource(main, source, sharedLibs, platform, opts?.staticLink)
 
 	local ljPath = seaTarget.getLuajitPath(compiler, target)
 	local includePath = path.join(ljPath, "include")
 	local libPath = path.join(ljPath, "lib")
+
+	-- The launcher registers the symbol registry (and points LuaJIT's ffi.C
+	-- hook at it) before the first lua_State; without liblde.a the link would
+	-- fail on lde_sym. Fail here naming the dist that needs rebuilding instead
+	-- of surfacing a linker error.
+	local ldeLib = path.join(libPath, "liblde.a")
+	if not fs.exists(ldeLib) then
+		error("LuaJIT dist " .. ljPath .. " has no lib/liblde.a; rebuild it from the fork's lde directory")
+	end
 
 	local args = {
 		"-I" .. includePath,
@@ -153,6 +172,45 @@ local function build(main, source, sharedLibs, compiler, targetName, exports)
 		end
 	end
 
+	-- Native code linked into the image: object files are named on the link line
+	-- and always included (no archive member is left out because only Lua code
+	-- refers to it), so an FFI library's symbols are present for ffi.C.
+	const staticLink = opts?.staticLink
+	const staticObjects = staticLink?.objects or {}
+	const staticLibs = staticLink?.libs or {}
+
+	-- CreateProcess caps a command line near 32K: a dependency with one object
+	-- per source (curl, libgit2) overflows it. clang takes @file with one
+	-- quoted argument per line, so the bulk moves there on Windows.
+	local responseFile
+	if platform == "windows" and (#staticObjects > 0 or #staticLibs > 0) then
+		const size = #table.concat(args, " ") + #table.concat(staticObjects, " ")
+			+ #table.concat(staticLibs, " ") + 256
+		if size > 30000 then
+			-- Forward slashes: response-file tokenization treats `\` as an escape.
+			const lines = {}
+			for _, object in ipairs(staticObjects) do
+				lines[#lines + 1] = '"' .. object:gsub("\\", "/") .. '"'
+			end
+			for _, lib in ipairs(staticLibs) do
+				lines[#lines + 1] = '"' .. lib:gsub("\\", "/") .. '"'
+			end
+			const path_ = outPath .. ".rsp"
+			if fs.write(path_, table.concat(lines, "\n") .. "\n") then responseFile = path_ end
+		end
+	end
+	if responseFile then
+		args[#args + 1] = "@" .. responseFile
+	else
+		for _, object in ipairs(staticObjects) do
+			args[#args + 1] = object
+		end
+	end
+
+	-- The symbol registry is its own archive: the generated launcher references
+	-- lde_sym, and its built-in API table references the LuaJIT API below.
+	args[#args + 1] = ldeLib
+
 	if platform == "windows" then
 		-- Wrap libluajit.a in --whole-archive: link in ALL of its object
 		-- files, not just the ones lde itself references. Symbols only ever
@@ -164,6 +222,15 @@ local function build(main, source, sharedLibs, compiler, targetName, exports)
 		args[#args + 1] = "-Wl,--no-whole-archive"
 	else
 		args[#args + 1] = path.join(libPath, "libluajit.a")
+	end
+
+	-- Libraries the statically linked native code itself needs (OpenSSL for
+	-- curl/libgit2, a platform's system libs, ...), exactly as its shared link
+	-- used them. A response file already carries them.
+	if not responseFile then
+		for _, lib in ipairs(staticLibs) do
+			args[#args + 1] = lib
+		end
 	end
 
 	if platform == "linux" then
@@ -185,13 +252,20 @@ local function build(main, source, sharedLibs, compiler, targetName, exports)
 			args[#args + 1] = "-Wl,--export-all-symbols"
 		end
 	elseif platform == "linux" or platform == "freebsd" then
-		args[#args + 1] = "-Wl,--export-dynamic" -- expose lua symbols for lua dependencies
+		-- The only symbol this executable exports: the LuaJIT fork's registry.
+		-- lua-sys, dev modules and static FFI libraries resolve lde's API and
+		-- their own symbols through it, so no lua_*/third-party name enters the
+		-- process's global scope and a host Lua/curl loaded later binds to
+		-- itself.
+		args[#args + 1] = "-Wl,--export-dynamic-symbol=lde_sym"
 	elseif platform == "macos" then
-		args[#args + 1] = "-Wl,-export_dynamic" -- expose lua symbols for lua dependencies
+		args[#args + 1] = "-Wl,-export_dynamic"
 	elseif platform == "windows" then
-		-- Export lua symbols so C modules can resolve them from the process
-		-- image (GetModuleHandle(NULL) + GetProcAddress), matching the
-		-- --export-dynamic behavior on Linux/macOS.
+		-- Export symbols so C code can resolve them from the process image
+		-- (GetModuleHandle(NULL) + GetProcAddress), matching the
+		-- --export-dynamic behavior on Linux/macOS. PE has no ELF-style global
+		-- symbol scope: an imported lua_* binds to its named DLL, never to this
+		-- EXE, so exporting lua_* cannot interpose on a host Lua.
 		args[#args + 1] = "-Wl,--export-all-symbols"
 	end
 	local execEnv
@@ -200,6 +274,7 @@ local function build(main, source, sharedLibs, compiler, targetName, exports)
 		execEnv = { PATH = path.dirname(compiler) .. ";" .. (env.var("PATH") or "") }
 	end
 	local code, stdout, stderr = process.exec(compiler, args, { stdin = code, env = execEnv })
+	if responseFile then fs.delete(responseFile) end
 	if code ~= 0 or string.find(stderr or "", "is not recognized as an internal", 1, true) then
 		local err = (stderr and stderr ~= "" and stderr) or (stdout and stdout ~= "" and stdout) or ""
 		-- A clang that still links libgcc (no compiler-rt builtins for the
@@ -231,8 +306,9 @@ end
 ---@param sharedLibs? { name: string, content: string }[]
 ---@param compiler? string # path to compiler binary; defaults to SEA_CC env var, a clang on PATH, then gcc
 ---@param targetName? string # release target (e.g. "windows-x86-64") to cross-compile for; nil or a host-matching target = native build
-function sea.compile(main, source, sharedLibs, compiler, targetName)
-	return build(main, source, sharedLibs, compiler, targetName, nil)
+---@param opts? sea.CompileOptions # staticLink: objects/libraries to link into the image (no temp extraction)
+function sea.compile(main, source, sharedLibs, compiler, targetName, opts)
+	return build(main, source, sharedLibs, compiler, targetName, nil, opts)
 end
 
 --- Link a shared library (.so/.dll/.dylib) whose exported C symbols call the

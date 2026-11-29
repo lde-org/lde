@@ -26,7 +26,10 @@ function vars.standard(modulesDir, luajitPath, makePath)
 	return {
 		LUA_INCDIR  = makePath(path.join(luajitPath, "include")),
 		LUA_LIBDIR  = makePath(path.join(luajitPath, "lib")),
-		LUALIB      = "libluajit.a",
+		-- Dev modules link the fork's trampoline archive, not a LuaJIT copy:
+		-- lua_* resolve through the process's lde_sym registry.
+		LUALIB      = "liblde_stub.a",
+		LUA_LIBFILE = makePath(path.join(luajitPath, "lib", "liblde_stub.a")),
 		-- Rocks that auto-detect the Lua toolchain (cqueues' luapath) scan
 		-- CPPFLAGS for -I dirs; without it they pick up system Lua headers and
 		-- link against APIs LuaJIT does not export.

@@ -222,7 +222,7 @@ local function openRockspec(dir, rockspecPath)
 	-- path (the monorepo runner starts one per package), so the same rock got two
 	-- different stamps and every process rebuilt it under the last one's reader.
 	-- Bump this when the build output layout or the backend semantics change.
-	const BUILD_STAMP_VERSION = 2
+	const BUILD_STAMP_VERSION = 3 -- ldesym1: dev modules link liblde_stub.a
 	local sourceHash = {} ---@type string[]
 	---@param rel string # package-relative path of a file or directory
 	local function stampSource(rel)

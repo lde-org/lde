@@ -22,6 +22,7 @@ const process = require("process")
 ---@field targetFlag string? # clang -target flag when cross-compiling, nil when native
 ---@field captureLog lde.buildLog.Capture? # non-nil: capture build:sh/build:cc output instead of streaming it
 ---@field features table<string, boolean> # enabled feature flags, keyed by flag name
+---@field stubLib (string|fun():string)? # LuaJIT fork's liblde_stub.a; resolved lazily on the first shared link
 const Instance = {}
 Instance.__index = Instance
 
@@ -30,7 +31,8 @@ Instance.__index = Instance
 ---@param target? string # triple reported by build:target()/build.target
 ---@param targetFlag? string # clang -target flag to prepend to every cc invocation
 ---@param captureLog lde.buildLog.Capture? # non-nil in compact mode: build output is captured (hidden) and dumped to a temp file on failure
-function Instance.new(outDir, gccBin, target, targetFlag, captureLog)
+---@param stubLib (string|fun():string)? # liblde_stub.a of the LuaJIT dist for the build target
+function Instance.new(outDir, gccBin, target, targetFlag, captureLog, stubLib)
 	return setmetatable({
 		outDir = outDir,
 		-- Beside the output dir rather than in it: a rebuild clears the output dir, and what a build
@@ -41,6 +43,7 @@ function Instance.new(outDir, gccBin, target, targetFlag, captureLog)
 		target = target or "unknown",
 		targetFlag = targetFlag,
 		captureLog = captureLog,
+		stubLib = stubLib,
 		features = {},
 	}, Instance)
 end
@@ -215,6 +218,91 @@ function Instance:sh(cmd)
 	assert(code == 0, "failed to execute " .. cmd)
 end
 
+--- Flags that take the following token as their value, so a bare value is not
+--- mistaken for a source file or dropped.
+local CC_VALUE_FLAGS = {
+	["-I"] = true, ["-D"] = true, ["-U"] = true, ["-isystem"] = true,
+	["-include"] = true, ["-iquote"] = true, ["-x"] = true, ["-target"] = true,
+}
+
+--- After a successful shared-library link, compile each source once more to an
+--- object and record them, so `lde compile` links the module into the
+--- executable instead of embedding the shared library. This is the only place
+--- a build script's flags are known, so the object is built here.
+---@param execArgs string[] # the exact compiler arguments the link used
+---@param execEnv table<string, string>?
+local function writeStaticObjects(self, execArgs, execEnv)
+	local outPath, isShared = nil, false
+	---@type string[]
+	local sources, compile, libs = {}, {}, {}
+	local i = 1
+	while i <= #execArgs do
+		const a = execArgs[i]
+		if a == "-o" then
+			outPath = execArgs[i + 1]
+			i = i + 2
+		elseif a == "-shared" or a == "-dynamiclib" then
+			isShared = true
+			i = i + 1
+		elseif a == "-c" then
+			-- Already an object build: nothing links, nothing to record.
+			return
+		elseif a == "-undefined" or a == "-install_name" then
+			i = i + 2
+		elseif a:match("^%-Wl,") then
+			i = i + 1
+		elseif a:match("^%-l") or a:match("^%-L") then
+			libs[#libs + 1] = a
+			i = i + 1
+		elseif CC_VALUE_FLAGS[a] then
+			compile[#compile + 1] = a
+			compile[#compile + 1] = execArgs[i + 1]
+			i = i + 2
+		elseif a:match("%.[cC]$") or a:match("%.cc$") or a:match("%.cpp$") or a:match("%.cxx$")
+			or a:match("%.S$") or a:match("%.m$") or a:match("%.mm$") then
+			sources[#sources + 1] = a
+			i = i + 1
+		elseif a:sub(1, 1) == "-" then
+			compile[#compile + 1] = a
+			i = i + 1
+		else
+			i = i + 1
+		end
+	end
+
+	if not isShared or not outPath or #sources == 0 then return end
+	const outAbs = path.isAbsolute(outPath) and outPath or path.join(self.outDir, outPath)
+	const artifactDir = path.dirname(outAbs)
+	const artifact = path.basename(outAbs)
+	const objDir = path.join(artifactDir, ".lde-static", "obj", (artifact:gsub("[^%w]", "_")))
+	if not fs.isdir(objDir) then fs.mkdirAll(objDir) end
+
+	local objects = {}
+	for _, source in ipairs(sources) do
+		const object = path.join(objDir,
+			((path.basename(source):gsub("%.[%w]+$", ".o"))))
+		objects[#objects + 1] = object
+		const cargs = {}
+		for _, flag in ipairs(compile) do cargs[#cargs + 1] = flag end
+		cargs[#cargs + 1] = "-c"
+		cargs[#cargs + 1] = source
+		cargs[#cargs + 1] = "-o"
+		cargs[#cargs + 1] = object
+		const code = process.exec(self.gccBin, cargs, { cwd = self.outDir, env = execEnv })
+		if code ~= 0 then return end -- best effort: the compile reports the embed fallback
+	end
+
+	-- Same line format lde-core's staticlib reads (it cannot be required here:
+	-- lde-build is a dependency of lde-core, not the other way around).
+	local lines = { "v1", "artifact " .. artifact }
+	for _, object in ipairs(objects) do lines[#lines + 1] = "object " .. object end
+	for _, lib in ipairs(libs) do lines[#lines + 1] = "lib " .. lib end
+	const metaDir = path.join(artifactDir, ".lde-static")
+	if not fs.isdir(metaDir) then fs.mkdirAll(metaDir) end
+	assert(fs.write(path.join(metaDir, (artifact:gsub("[\\/]", "_")) .. ".meta"),
+		table.concat(lines, "\n") .. "\n"), "failed to write static-link metadata for " .. artifact)
+end
+
 --- Compile with clang, prepending the cross-compile -target flag and (on Windows) the mingw bin dir to PATH.
 ---@param args string[] # compiler arguments, e.g. {"-c", "foo.c", "-o", "foo.o"}
 function Instance:cc(args)
@@ -232,12 +320,35 @@ function Instance:cc(args)
 			execEnv = { PATH = mingwBinDir .. ";" .. curPath }
 		end
 	end
+	-- A dev module (.so/.dylib/.dll) that calls lua_* links the fork's hidden
+	-- trampolines instead of a LuaJIT copy: the calls go through the process's
+	-- lde_sym registry, keeping one runtime. Static object builds (the compile
+	-- path) never get the stub.
+	if self.stubLib then
+		local isShared = false
+		for _, arg in ipairs(execArgs) do
+			if arg == "-shared" or arg == "-dynamiclib" then isShared = true break end
+		end
+		if isShared then
+			local stub = self.stubLib
+			if type(stub) == "function" then
+				stub = stub()
+				self.stubLib = stub
+			end
+			local hasStub = false
+			for _, arg in ipairs(execArgs) do
+				if arg:find("liblde_stub.a", 1, true) then hasStub = true break end
+			end
+			if not hasStub then execArgs[#execArgs + 1] = stub end
+		end
+	end
 	local code, stdout, stderr = process.exec(bin, execArgs, {
 		cwd = self.outDir,
 		env = execEnv,
 	})
 	if self.captureLog then self.captureLog:append(stdout or "", stderr or "") end
 	assert(code == 0, "cc failed: " .. (stderr or stdout or ""))
+	writeStaticObjects(self, execArgs, execEnv)
 	return stdout or "", stderr or ""
 end
 
@@ -315,10 +426,11 @@ local GUEST_SOURCE = [==[
 ---@param targetFlag? string # clang -target flag prepended to cc invocations when cross-compiling
 ---@param captureLog lde.buildLog.Capture? # non-nil in compact mode: sh/cc output is captured instead of streamed
 ---@param featureFlags string[]? # enabled feature flags, for build:feature(name)
+---@param stubLib (string|fun():string)? # liblde_stub.a for the build target
 ---@param pkgName string? # package being built, for build:dependency() errors
 ---@param deps table<string, string>? # alias -> absolute output dir of each direct dependency
-function Instance.setup(state, outputDir, gccBin, target, targetFlag, captureLog, featureFlags, pkgName, deps)
-	const inst = Instance.new(outputDir, gccBin, target, targetFlag, captureLog)
+function Instance.setup(state, outputDir, gccBin, target, targetFlag, captureLog, featureFlags, stubLib, pkgName, deps)
+	const inst = Instance.new(outputDir, gccBin, target, targetFlag, captureLog, stubLib)
 	table.sort(featureFlags or {})
 	inst:setFeatures(featureFlags or {})
 

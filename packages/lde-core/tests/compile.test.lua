@@ -1,6 +1,7 @@
 const test = require("lde-test")
 
 const lde = require("lde-core")
+const dylibExports = require("lde-core.util.dylib-exports")
 const fs = require("fs")
 const env = require("env")
 local path = require("path")
@@ -521,4 +522,287 @@ test.it("compile: sea targets match the LuaJIT dist release assets", function()
 	-- Unknown targets are rejected with the valid list.
 	local _, err = sea.getTarget("x86_64-pc-linux-gnu")
 	test.includes(tostring(err or ""), "expected one of")
+end)
+
+--- Move the compiled binary beside the package and make it executable.
+---@param app lde.Package
+---@param name string
+---@return string
+local function compileBeside(app, name)
+	const binTmp = app:compile()
+	local binPath = path.join(app:getDir(), name)
+	if jit.os == "Windows" then binPath = binPath .. ".exe" end
+	fs.move(binTmp, binPath)
+	if jit.os ~= "Windows" then fs.chmod(binPath, tonumber("755", 8)) end
+	return binPath
+end
+
+test.it("compile: a native C module is linked into the binary and nothing is extracted to tmp", function()
+	const rockDir = path.join(tmpBase, "linkmod-rock")
+	fs.mkdir(rockDir)
+	fs.mkdir(path.join(rockDir, "csrc"))
+	fs.write(path.join(rockDir, "csrc", "linkmod.c"), [[
+#include <stddef.h>
+typedef struct lua_State lua_State;
+typedef int (*lua_CFunction)(lua_State *L);
+extern void lua_pushinteger(lua_State *L, ptrdiff_t n);
+extern void lua_createtable(lua_State *L, int narr, int nrec);
+extern void lua_setfield(lua_State *L, int idx, const char *k);
+extern void lua_pushcclosure(lua_State *L, lua_CFunction fn, int n);
+static int five(lua_State *L) { lua_pushinteger(L, 5); return 1; }
+int luaopen_linkmod(lua_State *L) {
+	lua_createtable(L, 0, 1);
+	lua_pushcclosure(L, five, 0);
+	lua_setfield(L, -2, "five");
+	return 1;
+}
+]])
+	fs.write(path.join(rockDir, "linkmod-1.0.0-1.rockspec"), [[
+		package = "linkmod"
+		version = "1.0.0-1"
+		source = { url = "git://example.com/linkmod" }
+		build = { type = "builtin", modules = { linkmod = "csrc/linkmod.c" } }
+	]])
+
+	const appDir = path.join(tmpBase, "linkmod-app")
+	fs.mkdir(appDir)
+	fs.mkdir(path.join(appDir, "src"))
+	fs.write(path.join(appDir, "src", "init.lua"),
+		'local m = require("linkmod"); print("five=" .. m.five())')
+	fs.write(path.join(appDir, "lde.json"), json.encode({
+		name = "linkmod-app",
+		version = "0.1.0",
+		dependencies = { linkmod = { path = "../linkmod-rock" } },
+	}))
+
+	const app = lde.Package.open(appDir) ---@cast app -nil
+	app:build()
+	app:installDependencies()
+	const binPath = compileBeside(app, "linkmod-app")
+
+	-- An unwritable/nonexistent temp dir proves the module is not extracted there.
+	const savedTmpdir = env.var("TMPDIR")
+	env.set("TMPDIR", path.join(tmpBase, "does-not-exist", "tmp"))
+	const code, stdout, stderr = process.exec(binPath, {})
+	env.set("TMPDIR", savedTmpdir)
+
+	test.truthy(code == 0, "binary failed: " .. tostring(stderr))
+	test.includes(stdout or "", "five=5", "module output: " .. tostring(stdout))
+
+	-- The old path embedded a file per library and its deterministic temp name.
+	const binary = fs.read(binPath) or ""
+	test.falsy(binary:find("lde-lib-linkmod", 1, true), "the module must not be embedded for extraction")
+end)
+
+test.it("compile: a build.lua FFI library is linked into the binary and ffi.load finds it", function()
+	const depDir = path.join(tmpBase, "demolib")
+	fs.mkdir(depDir)
+	fs.mkdir(path.join(depDir, "src"))
+	fs.write(path.join(depDir, "src", "demo.c"), [[
+int demo_double(int n) { return n * 2; }
+]])
+	fs.write(path.join(depDir, "build.lua"), [[
+local build = require("lde-build")
+local out = assert(os.getenv("LDE_OUTPUT_DIR"))
+local ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+local args = { "-shared", "-O2", "-I", out, "-o", out .. "/libdemo." .. ext, out .. "/demo.c" }
+if jit.os ~= "Windows" and jit.os ~= "OSX" then
+	table.insert(args, 1, "-fPIC")
+end
+build:cc(args)
+]])
+	fs.write(path.join(depDir, "lde.json"), json.encode({
+		name = "demolib", version = "0.1.0", dependencies = {},
+	}))
+
+	const appDir = path.join(tmpBase, "demolib-app")
+	fs.mkdir(appDir)
+	fs.mkdir(path.join(appDir, "src"))
+	fs.write(path.join(appDir, "src", "init.lua"), [[
+local ffi = require("ffi")
+ffi.cdef("int demo_double(int);")
+local lib = ffi.load("libdemo")
+print("double=" .. lib.demo_double(21))
+print("image=" .. tostring(lib == ffi.C))
+]])
+	fs.write(path.join(appDir, "lde.json"), json.encode({
+		name = "demolib-app", version = "0.1.0",
+		dependencies = { demolib = { path = "../demolib" } },
+	}))
+
+	const app = lde.Package.open(appDir) ---@cast app -nil
+	app:build()
+	app:installDependencies()
+	const binPath = compileBeside(app, "demolib-app")
+
+	const savedTmpdir = env.var("TMPDIR")
+	env.set("TMPDIR", path.join(tmpBase, "does-not-exist", "tmp2"))
+	const code, stdout, stderr = process.exec(binPath, {})
+	env.set("TMPDIR", savedTmpdir)
+
+	test.truthy(code == 0, "binary failed: " .. tostring(stderr))
+	test.includes(stdout or "", "double=42", "ffi call: " .. tostring(stdout))
+	test.includes(stdout or "", "image=true", "ffi.load must resolve to the process image")
+end)
+
+test.it("compile: a build.lua C module is registered for require and ffi.load", function()
+	const depDir = path.join(tmpBase, "buildmod")
+	fs.mkdir(depDir)
+	fs.mkdir(path.join(depDir, "src"))
+	fs.write(path.join(depDir, "src", "buildmod.c"), [[
+#include <stddef.h>
+typedef struct lua_State lua_State;
+typedef int (*lua_CFunction)(lua_State *L);
+extern void lua_pushinteger(lua_State *L, ptrdiff_t n);
+extern void lua_createtable(lua_State *L, int narr, int nrec);
+extern void lua_setfield(lua_State *L, int idx, const char *k);
+extern void lua_pushcclosure(lua_State *L, lua_CFunction fn, int n);
+#ifdef _WIN32
+#define BUILD_EXPORT __declspec(dllexport)
+#else
+#define BUILD_EXPORT
+#endif
+BUILD_EXPORT int buildmod_marker = 9;
+static int seven(lua_State *L) { lua_pushinteger(L, 7); return 1; }
+BUILD_EXPORT int luaopen_buildmod_bridge(lua_State *L) {
+	lua_createtable(L, 0, 1);
+	lua_pushcclosure(L, seven, 0);
+	lua_setfield(L, -2, "seven");
+	return 1;
+}
+]])
+	fs.write(path.join(depDir, "build.lua"), [[
+local build = require("lde-build")
+local out = assert(os.getenv("LDE_OUTPUT_DIR"))
+local ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+local args = { "-shared", "-O2", "-I", out, "-o", out .. "/bridge." .. ext, out .. "/buildmod.c" }
+if jit.os ~= "Windows" and jit.os ~= "OSX" then
+	table.insert(args, 1, "-fPIC")
+end
+build:cc(args)
+]])
+	fs.write(path.join(depDir, "lde.json"), json.encode({
+		name = "buildmod", version = "0.1.0", dependencies = {},
+	}))
+
+	const appDir = path.join(tmpBase, "buildmod-app")
+	fs.mkdir(appDir)
+	fs.mkdir(path.join(appDir, "src"))
+	fs.write(path.join(appDir, "src", "init.lua"), [[
+local m = require("buildmod.bridge")
+print("seven=" .. m.seven())
+local ffi = require("ffi")
+ffi.cdef("extern int buildmod_marker;")
+ffi.cdef("int luaopen_buildmod_bridge(void *L);")
+local lib = ffi.load("buildmod.bridge")
+print("image=" .. tostring(lib == ffi.C))
+print("marker=" .. tostring(lib.buildmod_marker))
+print("open=" .. tostring(tostring(lib.luaopen_buildmod_bridge):find("0x", 1, true) ~= nil))
+]])
+	fs.write(path.join(appDir, "lde.json"), json.encode({
+		name = "buildmod-app", version = "0.1.0",
+		dependencies = { buildmod = { path = "../buildmod" } },
+	}))
+
+	const app = lde.Package.open(appDir) ---@cast app -nil
+	app:build()
+	app:installDependencies()
+	const binPath = compileBeside(app, "buildmod-app")
+
+	const savedTmpdir = env.var("TMPDIR")
+	env.set("TMPDIR", path.join(tmpBase, "does-not-exist", "tmp4"))
+	const code, stdout, stderr = process.exec(binPath, {})
+	env.set("TMPDIR", savedTmpdir)
+
+	test.truthy(code == 0, "binary failed: " .. tostring(stderr))
+	const out = stdout or ""
+	test.includes(out, "seven=7", "require must reach the static C module: " .. out)
+	test.includes(out, "image=true", "ffi.load must resolve to the process image: " .. out)
+	test.includes(out, "marker=9", "data exports must resolve through ffi.C: " .. out)
+	test.includes(out, "open=true", "luaopen_* must be reachable through ffi.C: " .. out)
+end)
+
+
+--- Locate a system Lua shared library for the host-coexistence test. The
+--- plain API of ELF liblua 5.4 is used (luaL_newstate and friends are real
+--- functions; lua_pcall/tonumber are macros, so the test uses the real *x/*k
+--- forms).
+---@return string?
+local function findHostLua()
+	if jit.os ~= "Linux" then return nil end
+	const candidates = {
+		"/usr/lib64/liblua-5.4.so",
+		"/lib64/liblua-5.4.so",
+		"/usr/lib/liblua-5.4.so",
+		"/usr/lib/x86_64-linux-gnu/liblua5.4.so.0",
+		"/usr/lib/x86_64-linux-gnu/liblua5.4.so",
+		"/usr/lib/aarch64-linux-gnu/liblua5.4.so.0",
+	}
+	for _, candidate in ipairs(candidates) do
+		if fs.exists(candidate) then return candidate end
+	end
+	return nil
+end
+
+test.skipIf(findHostLua() == nil)("compile: the executable's LuaJIT and a host Lua coexist in one process", function()
+	const hostLib = assert(findHostLua()) ---@cast hostLib -nil
+	const dir = makeApp("hostlua-app")
+	fs.write(path.join(dir, "src", "init.lua"), [[
+local ffi = require("ffi")
+-- lde's own runtime first: it must keep working while the host Lua is loaded.
+local lua = require("lua-sys")
+print("own=" .. tostring(lua.new():eval("1+2")))
+
+ffi.cdef[==[
+	typedef struct lua_State lua_State;
+	lua_State* luaL_newstate(void);
+	void luaL_openlibs(lua_State*);
+	int luaL_loadstring(lua_State*, const char*);
+	int lua_pcallk(lua_State* L, int nargs, int nresults, int errfunc, void* ctx, void* k);
+	const char* lua_tolstring(lua_State*, int, size_t*);
+	void lua_close(lua_State*);
+]==]
+local host = ffi.load(os.getenv("LDE_HOST_LUA"))
+local L = host.luaL_newstate()
+assert(L ~= nil, "host luaL_newstate")
+host.luaL_openlibs(L)
+assert(host.luaL_loadstring(L, "return 6*7") == 0, "host chunk must load")
+assert(host.lua_pcallk(L, 0, 1, 0, nil, nil) == 0, "host chunk must run")
+print("host=" .. ffi.string(host.lua_tolstring(L, -1, nil)))
+host.lua_close(L)
+
+print("own2=" .. tostring(lua.new():eval("20+22")))
+]])
+	-- The app needs lua-sys from the registry, like a real project that embeds
+	-- it; the test tree has it installed for the repo's own packages.
+	fs.write(path.join(dir, "lde.json"), json.encode({
+		name = "hostlua-app",
+		version = "0.1.0",
+		dependencies = { ["lua-sys"] = { version = "^0.1.7" } },
+	}))
+	const app = lde.Package.open(dir) ---@cast app -nil
+	app:build()
+	app:installDependencies()
+	const binPath = compileBeside(app, "hostlua-app")
+
+	const savedTmpdir, savedHost = env.var("TMPDIR"), env.var("LDE_HOST_LUA")
+	env.set("TMPDIR", path.join(tmpBase, "does-not-exist", "tmp3"))
+	env.set("LDE_HOST_LUA", hostLib)
+	const code, stdout, stderr = process.exec(binPath, {})
+	env.set("TMPDIR", savedTmpdir)
+	env.set("LDE_HOST_LUA", savedHost)
+
+	test.truthy(code == 0, "binary failed: " .. tostring(stderr))
+	const out = stdout or ""
+	test.includes(out, "own=3", out)
+	test.includes(out, "host=42", "host Lua must run its own chunk: " .. out)
+	test.includes(out, "own2=42", "the executable's LuaJIT must still work: " .. out)
+
+	-- The executable exports the registry entry point, not its Lua API.
+	const exported, exportErr = dylibExports.exports(binPath)
+	test.truthy(exported, "the compiled binary needs a readable export table: " .. tostring(exportErr))
+	for name in pairs(exported or {}) do
+		test.falsy(name:find("^lua_") or name:find("^luaL_"), "lua_* must not be exported: " .. name)
+	end
+	test.truthy(exported and exported.lde_sym ~= nil, "lde_sym must be exported")
 end)

@@ -134,6 +134,26 @@ local function shouldUseFPIC(ctx)
 	return hostOS ~= "Windows" and not isWindowsBuild(ctx)
 end
 
+--- Placeholder-aware incdir/libdir resolution shared by the link and object
+--- argument builders.
+---@param entries string[]
+---@param flag string
+---@param dir string # package dir relative entries resolve against
+---@param dirVars table<string, string>
+---@param makePath fun(path: string): string
+---@return string[]
+local function dirArgs(entries, flag, dir, dirVars, makePath)
+	const out = {}
+	for _, entry in ipairs(entries) do
+		const resolved = (entry:gsub("%$%(([%w_]+)%)", function(k) return dirVars[k] or "" end))
+		if resolved ~= "" and not resolved:find("$", 1, true) then
+			const dirPath = path.isAbsolute(resolved) ? resolved : path.join(dir, resolved)
+			out[#out + 1] = flag .. makePath(dirPath)
+		end
+	end
+	return out
+end
+
 --- Pure: builds the compiler argument list for one native module from its
 --- normalized spec, so flag construction is unit-testable without a toolchain.
 ---@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
@@ -184,33 +204,96 @@ function native.gccArgs(src, ctx)
 		for k, v in pairs(ctx.extVars) do dirVars[k] = v end
 	end
 
-	---@param entries string[]
-	---@param flag string
-	local function addDirs(entries, flag)
-		for _, entry in ipairs(entries) do
-			local resolved = (entry:gsub("%$%(([%w_]+)%)", function(k) return dirVars[k] or "" end))
-			if resolved ~= "" and not resolved:find("$", 1, true) then
-				const dirPath = path.isAbsolute(resolved) ? resolved : path.join(dir, resolved)
-				args[#args + 1] = flag .. makePath(dirPath)
-			end
-		end
-	end
-
 	const incdirs = src.incdirs or {} ---@cast incdirs string[]
-	addDirs(incdirs, "-I")
+	for _, flag in ipairs(dirArgs(incdirs, "-I", dir, dirVars, makePath)) do args[#args + 1] = flag end
 	for _, s in ipairs(srcFiles) do args[#args + 1] = s end
+	-- Dev modules bind lua_* through the fork's hidden trampolines (ldesym1):
+	-- one shared LuaJIT in the process, no exported API, no per-DLL copy on
+	-- Windows.
+	args[#args + 1] = path.join(ljPath, "lib", "liblde_stub.a")
 	args[#args + 1] = "-o"
 	args[#args + 1] = ctx.destAbs
 	args[#args + 1] = "-L" .. path.join(ljPath, "lib")
 	const libdirs = src.libdirs or {} ---@cast libdirs string[]
-	addDirs(libdirs, "-L")
-	if jitOS == "Windows" then args[#args + 1] = "-lluajit" end
+	for _, flag in ipairs(dirArgs(libdirs, "-L", dir, dirVars, makePath)) do args[#args + 1] = flag end
 	if jitOS == "OSX" then
 		args[#args + 1] = "-undefined"; args[#args + 1] = "dynamic_lookup"
 	end
 	const libraries = src.libraries or {} ---@cast libraries string[]
 	for _, l in ipairs(libraries) do args[#args + 1] = "-l" .. l end
 	return args
+end
+
+---@param ctx lde.rockspec.NativeGccContext
+---@return table<string, string>
+local function rockspecDirVars(ctx)
+	const ljPath = ctx.luajitPath
+	const dirVars = {
+		LUA_INCDIR = path.join(ljPath, "include"),
+		LUA_LIBDIR = path.join(ljPath, "lib"),
+		PREFIX = ctx.modulesDir,
+		LUADIR = ctx.modulesDir,
+		LIBDIR = ctx.modulesDir,
+	}
+	if ctx.extVars then
+		for k, v in pairs(ctx.extVars) do dirVars[k] = v end
+	end
+	return dirVars
+end
+
+--- `cc -c` arguments for one source of a native module: the same include,
+--- define and target flags as the shared link, without anything link-only.
+--- Used to produce relocatable objects that `lde compile` links into the
+--- executable. The dev `.so` keeps being built separately.
+---@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
+---@param ctx lde.rockspec.NativeGccContext
+---@param source string # absolute source path
+---@param objectPath string # absolute object path
+---@return string[]
+function native.gccObjectArgs(src, ctx, source, objectPath)
+	const jitOS = ctx.jitOS or jit.os
+	const ljPath = ctx.luajitPath
+	const dir = ctx.packageDir
+	const makePath = ctx.makePath or function(p) return p end
+
+	local args = {}
+	if ctx.targetFlag then
+		args[#args + 1] = ctx.targetFlag
+	end
+	args[#args + 1] = "-c"
+	if shouldUseFPIC(ctx) then
+		args[#args + 1] = "-fPIC"
+	end
+	args[#args + 1] = "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3"
+	args[#args + 1] = "-DLUA_VERSION_NUM=501"
+	args[#args + 1] = "-I" .. path.join(ljPath, "include")
+	for _, d in ipairs(src.defines or {}) do args[#args + 1] = "-D" .. d end
+	if jitOS == "Windows" then
+		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_R=0"
+		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_S=1"
+	end
+	const dirVars = rockspecDirVars(ctx)
+	for _, flag in ipairs(dirArgs(src.incdirs or {}, "-I", dir, dirVars, makePath)) do args[#args + 1] = flag end
+	args[#args + 1] = source
+	args[#args + 1] = "-o"
+	args[#args + 1] = objectPath
+	return args
+end
+
+--- Library tokens a statically linked native module needs at the final link:
+--- the rockspec's `libdirs`/`libraries`. LuaJIT is not included: the executable
+--- already links its own.
+---@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
+---@param ctx lde.rockspec.NativeGccContext
+---@return string[]
+function native.linkLibArgs(src, ctx)
+	const dir = ctx.packageDir
+	const makePath = ctx.makePath or function(p) return p end
+	const dirVars = rockspecDirVars(ctx)
+	const out = {}
+	for _, flag in ipairs(dirArgs(src.libdirs or {}, "-L", dir, dirVars, makePath)) do out[#out + 1] = flag end
+	for _, l in ipairs(src.libraries or {}) do out[#out + 1] = "-l" .. l end
+	return out
 end
 
 return native
