@@ -12,16 +12,14 @@ local tmpBase = path.join(env.tmpdir(), "lde-compile-tests")
 fs.rmdir(tmpBase)
 fs.mkdir(tmpBase)
 
---- The release target matching the host (nil when none does — e.g. a musl
---- host or an arch lde doesn't ship).
+--- The release target name that is a native build for this host (nil for an unknown
+--- host or an arch lde doesn't ship). `pairs` order is unspecified, and on Android an
+--- APK target shares the host's platform/arch/libc but is never native, so match through
+--- sea.isHostTarget, which rejects APK targets.
 ---@return string?
 local function hostTargetName()
-	const host = sea.getHostTarget()
 	for name, target in pairs(sea.targets) do
-		if target.platform == host.platform and target.arch == host.arch
-			and (target.libc or "") == (host.libc or "") then
-			return name
-		end
+		if sea.isHostTarget(target) then return name end
 	end
 	return nil
 end
