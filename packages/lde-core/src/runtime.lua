@@ -15,11 +15,12 @@ local PROFILER_MS_PER_SAMPLE = 1
 
 const relativize = memprofReport.relativize
 
----@param counts   table<string, number>  stack → sample count
+---@param counts   table<string, number>  module:line (or C function name) → sample count
 ---@param vmstates table<string, number>  vmstate char → sample count
 ---@param total    number
 ---@param cwd      string?
-local function printProfileReport(counts, vmstates, total, cwd)
+---@param labels   table<string, string>?  module:line → function name label
+local function printProfileReport(counts, vmstates, total, cwd, labels)
 	---@param s string
 	local function wln(s) io.write(s .. "\n") end
 
@@ -81,10 +82,12 @@ local function printProfileReport(counts, vmstates, total, cwd)
 		local e     = sorted[i]
 		const pct   = e.count / total * 100
 		const color = i == 1 ? "red" : i <= 3 ? "yellow" : "white"
+		const label = labels and labels[e.loc]
 		wln("  "
 			.. ansi.colorize(color, string.format("%5.1f%%", pct))
 			.. "  " .. ansi.colorize("gray", string.format("%-7s", fmtTime(e.count * PROFILER_MS_PER_SAMPLE)))
-			.. "  " .. relativize(e.loc, cwd))
+			.. "  " .. relativize(e.loc, cwd)
+			.. (label and ("  " .. ansi.colorize("gray", label)) or ""))
 	end
 
 	io.write("\n")
@@ -99,32 +102,58 @@ const SKIP_FRAMES = {
 	["chunk"]      = true,
 }
 
--- Each sampled frame is "name@/full/path.lua:line": the function and the line running in it. Without a derivable name LuaJIT writes the function's file:firstline as the name.
+-- Each sampled frame is "name@/full/path.lua:line": 'p' keeps the full path, 'f' writes the
+-- function name and 'l' the module:line that is running. Without a derivable name LuaJIT writes
+-- the function's file:firstline in place of the name.
+--
+-- Hotspots are grouped by the module:line ('l'), not the name: two modules can each have a
+-- function of the same name, and a name is taken from the caller's call-site bytecode, which a
+-- trace's stale PC can point at the wrong call. The name is only a label on the group.
+--
+-- Line mode ("li") is what makes the 'l' current rather than the function's entry line; see
+-- startProfiler.
 const STACK_FORMAT = "pf@l;"
 
---- The CPU profile groups by function: the name without its location, and a bare file name for nameless functions ("init.lua:0" → "init.lua").
+--- The flamegraph groups by function name: the name without its location, and a bare file name
+--- for nameless functions ("init.lua:0" → "init.lua").
 ---@param frame string
 local function frameName(frame)
 	const name = frame:match("^(.-)@") or frame
 	return ((name:match("[^/\\]+$") or name):gsub(":%d+$", ""))
 end
 
+--- The module:line a frame was running, when it has Lua source; a C frame only has an address
+--- and returns nil so the hotspot falls back to its function name.
+---@param frame string
+---@return string?
+local function frameLocation(frame)
+	const location = frame:match("@(.+)$")
+	if location and location:match(":%d+$") then return location end
+	return nil
+end
+
 ---@param state lua.State
 ---@param collectMemory boolean?
----@return fun(): table, table, table, number, lde.MemoryProfile?
+---@return fun(): table, table, table, number, lde.MemoryProfile?, table<string, string>
 ---@return fun()
 local function startProfiler(state, collectMemory)
 	const L = assert(state.L, "state is closed")
 	local counts   = {}
 	local vmstates = {}
 	local stacks   = {}
+	local labels   = {}
 	local total    = 0
 
 	---@type lde.MemoryProfile?
 	const memory = collectMemory and Memory.new(state, PROFILER_MS_PER_SAMPLE) or nil
 
-	-- Line mode adds a profiler check per source line of compiled code, so memory growth is charged to the line that ran; function mode is cheaper and enough for the CPU profile.
-	const mode = (collectMemory and "li" or "fi") .. PROFILER_MS_PER_SAMPLE
+	-- CPU profiles use line mode ("li") too, so a sample carries the source line that was running
+	-- rather than the line of the function's entry: function mode ("fi") delivers at function
+	-- boundaries, where a one-line function is indistinguishable from its caller and the name can
+	-- come from a stale call site. The cost is a profiler check on every source line of compiled
+	-- code: a profiled run is noticeably slower and its frame timings are not a benchmark. Memory
+	-- profiling already pays this for allocation attribution.
+	const mode = "li" .. PROFILER_MS_PER_SAMPLE
 
 	---@type fun(data: ffi.cdata*, thread: lua.raw.State, samples: integer, vmstate: integer)
 	const onSample = function(_, thread, samples, vmstateCode)
@@ -144,16 +173,29 @@ local function startProfiler(state, collectMemory)
 		if isGC or stack == "" then return end
 
 		const names = {}
-		local key
+		local key, label
 		for frame in stack:gmatch("[^;]+") do
 			const name = frameName(frame)
 			if name ~= "" and name ~= "?" then
 				names[#names + 1] = name
-				if not key and not SKIP_FRAMES[name] then key = name end
+				if not key and not SKIP_FRAMES[name] then
+					const location = frameLocation(frame)
+					if location then
+						key = location
+						-- "file.lua:firstline" is a synthesised stand-in, not a function name.
+						const rawName = frame:match("^(.-)@")
+						if rawName and rawName ~= "" and not rawName:find(":%d+$") then
+							label = rawName
+						end
+					else
+						key = name -- a C function: no module:line, group by its name
+					end
+				end
 			end
 		end
 		if #names == 0 then return end
 		key = key or names[1]
+		if label and not labels[key] then labels[key] = label end
 		const nameStack = table.concat(names, ";")
 		stacks[nameStack] = (stacks[nameStack] or 0) + samples
 		counts[key] = (counts[key] or 0) + samples
@@ -163,7 +205,7 @@ local function startProfiler(state, collectMemory)
 	return function()
 		raw.jit_profile_stop(L)
 		if memory then memory:finish(total * PROFILER_MS_PER_SAMPLE) end
-		return counts, vmstates, stacks, total, memory
+		return counts, vmstates, stacks, total, memory, labels
 	end, function()
 		if memory then memory:arm() end
 	end
@@ -171,17 +213,18 @@ end
 
 --- Written as JSON so tools/tests can consume it programmatically (the text report and HTML flamegraph are human-facing).
 ---@param filePath string
----@param counts table<string, number> # function -> sample count
+---@param counts table<string, number> # module:line (or C function name) -> sample count
 ---@param vmstates table<string, number> # vmstate char -> sample count
 ---@param stacks table<string, number> # folded stack -> sample count
 ---@param total number
 ---@param memory lde.MemoryProfile?
+---@param labels table<string, string>? # module:line -> function name label
 ---@return boolean? ok
 ---@return string? err
-local function writeProfileJson(filePath, counts, vmstates, stacks, total, memory)
+local function writeProfileJson(filePath, counts, vmstates, stacks, total, memory, labels)
 	local hotspots = {}
 	for loc, count in pairs(counts) do
-		hotspots[#hotspots + 1] = { loc = loc, count = count }
+		hotspots[#hotspots + 1] = { loc = loc, count = count, label = labels and labels[loc] }
 	end
 	table.sort(hotspots, |a, b| -> a.count > b.count)
 
@@ -360,13 +403,13 @@ local function executeSource(source, chunkName, opts)
 	local ok, a, b, c, d, e, f = pcall(chunk.eval, chunk, unpack(args))
 
 	if stopProfiler then
-		local counts, vmstates, stacks, total, memory = stopProfiler()
+		local counts, vmstates, stacks, total, memory, labels = stopProfiler()
 		-- Artifacts are always written (the caller requested them), but the report/status lines are suppressed while lde.isQuiet (the test runner sets it so library calls under `lde test` don't spam the suite).
 		const isQuiet = lde.isQuiet
 		const cwd = opts.cwd or env.cwd()
 		const title = chunkName and chunkName:match("[^/\\\\]+$")
 		if not isQuiet and opts.profile then
-			printProfileReport(counts, vmstates, total, cwd)
+			printProfileReport(counts, vmstates, total, cwd, labels)
 		end
 		if not isQuiet and opts.memprof and memory then
 			memprofReport.print(memory, cwd)
@@ -396,7 +439,7 @@ local function executeSource(source, chunkName, opts)
 		end
 		const profileJson = opts.profileJson
 		if profileJson then
-			const jOk, jErr = writeProfileJson(profileJson --[[@as string]], counts, vmstates, stacks, total, memory)
+			const jOk, jErr = writeProfileJson(profileJson --[[@as string]], counts, vmstates, stacks, total, memory, labels)
 			if not isQuiet then
 				if jOk then
 					ansi.printf("{cyan}Profile JSON written to %s", opts.profileJson)

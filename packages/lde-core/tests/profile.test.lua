@@ -221,10 +221,11 @@ test.it("executeFile with profileJson writes decodable profile data", function()
 	test.truthy(type(data.stacks) == "table" and next(data.stacks) ~= nil)
 	local work
 	for _, h in ipairs(data.hotspots) do
-		if h.loc == "work" then work = h end
+		if h.label == "work" then work = h end
 	end
 	test.truthy(work, "expected a 'work' hotspot")
 	test.truthy(work.count > 0)
+	test.truthy(work.loc:match(":%d+$"), "expected the hotspot keyed by module:line")
 end)
 
 test.it("executeFile with memprof records retained memory and allocation sites", function()
