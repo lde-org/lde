@@ -303,6 +303,43 @@ test.it("lde test fails when no tests are found", function()
 	fs.rmdir(tmpDir)
 end)
 
+test.it("lde test at a root leaves packages inside a suite's tests/ to that suite", function()
+	-- A suite's fixture can be a package with a `tests/` directory of its own, one a resolver
+	-- reads `tests/x.lua` through. It is the enclosing suite's data, not a package of the root.
+	local tmpDir = path.join(env.tmpdir(), "lde-test-fixture-packages")
+	fs.rmdir(tmpDir)
+	local real = path.join(tmpDir, "real")
+	fs.mkdirAll(path.join(real, "src"))
+	fs.mkdirAll(path.join(real, "tests"))
+	fs.write(path.join(real, "lde.json"), json.encode({ name = "real", version = "0.1.0" }))
+	fs.write(path.join(real, "src", "init.lua"), "return true")
+	fs.write(path.join(real, "tests", "a.test.lua"), 'local test = require("lde-test")\ntest.it("passes", function() end)')
+	local data = path.join(real, "tests", "fixtures", "data-pkg")
+	fs.mkdirAll(path.join(data, "tests"))
+	fs.write(path.join(data, "lde.json"), json.encode({ name = "data-pkg", version = "0.1.0" }))
+	fs.write(path.join(data, "tests", "x.lua"), "return 1")
+	-- A second real package makes the root run spawn one process per package.
+	local other = path.join(tmpDir, "other")
+	fs.mkdirAll(path.join(other, "tests"))
+	fs.write(path.join(other, "lde.json"), json.encode({ name = "other", version = "0.1.0" }))
+	fs.write(path.join(other, "tests", "b.test.lua"), 'local test = require("lde-test")\ntest.it("passes", function() end)')
+
+	local ok, out = ldecli({ "test", "--jobs", "4" }, tmpDir)
+	test.truthy(ok, "the root run passes: " .. tostring(out))
+	test.includes(out or "", "Running tests from 2 packages")
+	test.falsy((out or ""):find("No tests found", 1, true), "a fixture is not a package: " .. tostring(out))
+
+	-- A real package whose tests/ is empty is still one: the run names it, and an empty
+	-- suite stays visible instead of being mistaken for a fixture.
+	local empty = path.join(tmpDir, "empty")
+	fs.mkdirAll(path.join(empty, "tests"))
+	fs.write(path.join(empty, "lde.json"), json.encode({ name = "empty", version = "0.1.0" }))
+	ok, out = ldecli({ "test", "--jobs", "1" }, tmpDir)
+	test.includes(out or "", "Running tests from 3 packages")
+
+	fs.rmdir(tmpDir)
+end)
+
 test.it("--tree overrides the global lde directory", function()
 	local tmpTree = path.join(env.tmpdir(), "lde-tree-test")
 	fs.rmdir(tmpTree)

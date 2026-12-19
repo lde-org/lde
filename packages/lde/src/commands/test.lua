@@ -405,11 +405,29 @@ local function test(args)
 		local totalFailures = 0
 		local totalSkipped = 0
 
+		--- Whether a manifest sits inside another package's `tests/` directory. That is a fixture
+		--- the enclosing suite reads, test data rather than a package: running it as one fails a
+		--- suite that has no business being run, or runs test files written to be read.
+		---@param relativePath string the manifest, relative to the root
+		---@return boolean
+		local function isFixture(relativePath)
+			local segments = {}
+			for segment in relativePath:gmatch("[^/\\]+") do segments[#segments + 1] = segment end
+			for index = 2, #segments - 1 do
+				if segments[index] == "tests" then
+					const owner = path.join(cwd, table.concat(segments, path.separator, 1, index - 1))
+					if fs.exists(path.join(owner, "lde.json")) then return true end
+				end
+			end
+			return false
+		end
+
 		local packages = {}
 		local coverageReports = {} ---@type lde.CoverageReport[]
 		for relativePath in fs.scan(cwd, "**" .. path.separator .. "lde.json") do
 			-- Hidden dirs (.git, .fuzz, ...) anywhere in the path are VCS internals or scratch, not packages.
 			if relativePath:match("^%.[^/\\\\]*[/\\\\]") or relativePath:match("[/\\\\]%.[^/\\\\]*[/\\\\]") then goto continue end
+			if isFixture(relativePath) then goto continue end
 			local configPath = path.join(cwd, relativePath)
 			local pkgDir = path.dirname(configPath)
 			if not fs.isdir(path.join(pkgDir, "tests")) then goto continue end
@@ -423,6 +441,7 @@ local function test(args)
 		-- Rockspec packages whose test spec lives in the rockspec; skip ones with lde.json (handled above).
 		for relativePath in fs.scan(cwd, "**" .. path.separator .. "*.rockspec") do
 			if relativePath:match("^%.[^/\\\\]*[/\\\\]") or relativePath:match("[/\\\\]%.[^/\\\\]*[/\\\\]") then goto continue end
+			if isFixture(relativePath) then goto continue end
 			local configPath = path.join(cwd, relativePath)
 			local pkgDir = path.dirname(configPath)
 			if fs.exists(path.join(pkgDir, "lde.json")) then goto continue end
