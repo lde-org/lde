@@ -304,6 +304,8 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	local ok, err = pcall(resolve.resolveDependencies, dependencies, ctx)
 	if not ok then
 		download.abort()
+		-- Builds start during the walk, so a failure there can leave workers running.
+		ctx.build.abort()
 		-- Clear the live progress line; the error boundary prints the message.
 		if progress then progress:clear() end
 		lde.error.raise(err)
@@ -320,7 +322,12 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 
 	-- Finish the build pass: drain any spawned compiles and build whatever the
 	-- pipeline didn't get to (cached/path deps that never downloaded).
-	ctx.build.finish()
+	const finished, finishErr = pcall(ctx.build.finish)
+	if not finished then
+		ctx.build.abort()
+		if progress then progress:clear() end
+		lde.error.raise(finishErr)
+	end
 
 	if not fs.exists(modulesDir) then fs.mkdir(modulesDir) end
 

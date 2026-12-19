@@ -419,6 +419,59 @@ f:close()
 	test.equal(count(), "xxy", "dep build.lua must re-run when the dep's build.lua changed")
 end)
 
+test.it("installDependencies releases every build lock when one dependency's build fails", function()
+	makePackageWithSrc("settle-fail-dep", { ["init.lua"] = "return 1" })
+	fs.write(path.join(tmpBase, "settle-fail-dep", "build.lua"), 'error("settle-fail-dep refuses to build")\n')
+	-- Still building when the other one fails: the install must not leave it running and locked.
+	makePackageWithSrc("settle-slow-dep", { ["init.lua"] = "return 2" })
+	fs.write(path.join(tmpBase, "settle-slow-dep", "build.lua"), [[
+local stop = os.clock() + 1
+while os.clock() < stop do end
+]])
+	local mainDir = path.join(tmpBase, "settle-main")
+	fs.mkdir(mainDir)
+	fs.mkdir(path.join(mainDir, "src"))
+	fs.write(path.join(mainDir, "src", "init.lua"), "return true")
+	fs.write(path.join(mainDir, "lde.json"), json.encode({
+		name = "settle-main",
+		version = "0.1.0",
+		dependencies = {
+			["settle-fail-dep"] = { path = "../settle-fail-dep" },
+			["settle-slow-dep"] = { path = "../settle-slow-dep" },
+		}
+	}))
+	local pkg = assert(lde.Package.open(mainDir))
+
+	local ok, err = pcall(pkg.installDependencies, pkg)
+	test.falsy(ok, "the failing build fails the install")
+	test.includes(tostring(err), "settle-fail-dep")
+
+	-- A lock left here is held by this very process: the next install in it (the source fallback
+	-- of `lde x`) waited on it for two minutes before treating it as stale.
+	local held = {}
+	for entry in assert(fs.readdir(path.join(mainDir, "target"))) do
+		if entry.name:find(".lde-lock", 1, true) then held[#held + 1] = entry.name end
+	end
+	test.equal(#held, 0, "locks left behind: " .. table.concat(held, ", "))
+end)
+
+test.it("a build.lua cc call names a compiler that could not run", function()
+	makePackageWithSrc("nocc-dep", { ["init.lua"] = "return 1" })
+	fs.write(path.join(tmpBase, "nocc-dep", "build.lua"), [[
+local build = require("lde-build")
+build:cc({ "-c", "missing.c", "-o", "missing.o" })
+]])
+	local pkg = makeAppWithDep("nocc-main", "nocc-dep")
+
+	const previous = env.var("SEA_CC")
+	env.set("SEA_CC", "lde-test-no-such-compiler")
+	local ok, err = pcall(pkg.installDependencies, pkg)
+	env.set("SEA_CC", previous)
+
+	test.falsy(ok)
+	test.includes(tostring(err), "could not run the C compiler `lde-test-no-such-compiler`")
+end)
+
 test.it("installDependencies fast path detects a stale path dep build (src change invalidates the cache)", function()
 	local depDir = makeBuildScriptDep("install-stale-dep", "install-stale-count.txt")
 	local pkg = makeAppWithDep("install-stale-main", "install-stale-dep")

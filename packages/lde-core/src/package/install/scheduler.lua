@@ -129,6 +129,23 @@ local function new(ctx)
 		return true
 	end
 
+	--- Wait out every other build still in flight and release its lock. A failure ends the install,
+	--- but these workers are still writing into their output directories, and their locks belong to
+	--- this process: left held, the next install in the same process (the source fallback of
+	--- `lde x`, say) waits on its own lock until it goes stale.
+	local function settlePending()
+		while #pending > 0 do
+			const job = table.remove(pending, 1)
+			while job.build.poll() == nil do
+				lock.touch(job.build.lock)
+				sleep(20)
+			end
+			-- Its own result does not matter now: the first failure is the one reported.
+			pcall(job.build.finalize)
+			building[job.alias] = nil
+		end
+	end
+
 	--- Run a deferred finalizer once its spawned compiles finished.
 	---@param job { alias: string, build: lde.install.DeferredBuild, handle: timings.Handle? }
 	local function finalizeJob(job)
@@ -287,6 +304,13 @@ local function new(ctx)
 			end
 		end
 		pumpQueue()
+		asyncBuild.finish()
+	end
+
+	--- End the build pass after a failure: settles the builds still in flight so none outlives the
+	--- install holding its lock. Safe to call when nothing is pending.
+	function scheduler.abort()
+		settlePending()
 		asyncBuild.finish()
 	end
 

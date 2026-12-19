@@ -347,7 +347,17 @@ function Instance:cc(args)
 		env = execEnv,
 	})
 	if self.captureLog then self.captureLog:append(stdout or "", stderr or "") end
-	assert(code == 0, "cc failed: " .. (stderr or stdout or ""))
+	if code ~= 0 then
+		const output = (stderr or "") .. (stdout or "")
+		-- A compiler that ran and failed always says why; silence means it never started. On a
+		-- system without one (a bare NixOS shell, a fresh container) that was an empty
+		-- "cc failed:".
+		if output:match("^%s*$") then
+			error("cc failed: could not run the C compiler `" .. bin .. "`. Install gcc or clang, "
+				.. "or set SEA_CC to the compiler to use.", 0)
+		end
+		error("cc failed: " .. output, 0)
+	end
 	writeStaticObjects(self, execArgs, execEnv)
 	return stdout or "", stderr or ""
 end
