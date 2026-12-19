@@ -349,12 +349,14 @@ function Instance:cc(args)
 	if self.captureLog then self.captureLog:append(stdout or "", stderr or "") end
 	if code ~= 0 then
 		const output = (stderr or "") .. (stdout or "")
-		-- A compiler that ran and failed always says why; silence means it never started. On a
-		-- system without one (a bare NixOS shell, a fresh container) that was an empty
-		-- "cc failed:".
-		if output:match("^%s*$") then
-			error("cc failed: could not run the C compiler `" .. bin .. "`. Install gcc or clang, "
-				.. "or set SEA_CC to the compiler to use.", 0)
+		-- The compiler never started: Windows fails the spawn itself (no exit code, the reason in
+		-- stderr), while POSIX forks and the child exits without a word. A compiler that ran and
+		-- failed always says why. On a system without one (a bare NixOS shell, a fresh container)
+		-- this was an empty "cc failed:".
+		if code == nil or output:match("^%s*$") then
+			const reason = (code == nil and output ~= "") ? (" (" .. output .. ")") : ""
+			error("cc failed: could not run the C compiler `" .. bin .. "`" .. reason
+				.. ". Install gcc or clang, or set SEA_CC to the compiler to use.", 0)
 		end
 		error("cc failed: " .. output, 0)
 	end
