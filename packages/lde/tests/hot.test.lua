@@ -288,8 +288,16 @@ _G.runs = (_G.runs or 0) + 1
 local f = assert(io.open(arg[1], "a"))
 f:write("%s " .. native .. " runs=" .. _G.runs .. "\n")
 f:close()
--- arg[2] is a marker the test owns: while it exists, every run fails.
-if io.open(arg[2]) then error("app boom") end
+-- arg[2] is a marker the test owns: while it exists, every run fails. The run says so in the
+-- log once it has decided, so the test only removes the marker after the check, not during it.
+local marker = io.open(arg[2])
+if marker then
+	marker:close()
+	local failing = assert(io.open(arg[1], "a"))
+	failing:write("failing runs=" .. _G.runs .. "\n")
+	failing:close()
+	error("app boom")
+end
 while true do
 	package.hot.poll()
 end
@@ -311,7 +319,7 @@ end
 		-- behind (native.lua would re-declare its type and fail).
 		fs.write(failMarker, "")
 		rewrite(path.join(dir, "src", "init.lua"), makeEntry("run2"))
-		test.truthy(waitForLog(logFile, "run2 native-v1 runs=2", 15000),
+		test.truthy(waitForLog(logFile, "failing runs=2", 15000),
 			"the entry did not re-run into the failure: " .. (fs.read(logFile) or ""))
 
 		-- Fix the cause and change the FFI module: the app must come back in a
