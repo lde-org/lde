@@ -9,6 +9,6 @@
 		"lua-sys": { "version": "^0.1.2" }
 	},
 	"devDependencies": {
-		"curl-sys": { "path": "../../../curl-sys" }
+		"curl-sys": { "version": "0.1" }
 	}
 }
