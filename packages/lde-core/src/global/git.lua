@@ -44,14 +44,13 @@ local function buildTarballUrl(url, ref, hostType)
 		-- GitHub and Codeberg (Forgejo/Gitea) both serve /archive/<ref>.tar.gz
 		return base .. "/archive/" .. ref .. ".tar.gz"
 	elseif hostType == "gitlab" then
-		local repoName = base:match("/([^/]+)$")
+		local repoName = base:match("/([^/]+)$") or base
 		return base .. "/-/archive/" .. ref .. "/" .. repoName .. "-" .. ref .. ".tar.gz"
 	elseif hostType == "bitbucket" then
 		return base .. "/get/" .. ref .. ".tar.gz"
 	end
 
 	lde.error.raise("Unknown host type: " .. hostType)
-	error("unreachable", 0)
 end
 
 --- Downloads and extracts a git tarball for a recognized host into repoDir.
@@ -423,7 +422,8 @@ end
 ---@param url string
 ---@return string
 function M.repoNameFromUrl(url)
-	return url:match("([^/]+)%.git$") or url:match("([^/]+)$")
+	const trimmed = url:gsub("/+$", "")
+	return trimmed:match("([^/]+)%.git$") or trimmed:match("([^/]+)$") or trimmed
 end
 
 --- Opens the git repository enclosing `dir`, walking up its parent directories.
@@ -477,6 +477,14 @@ end
 ---@return lde.Package? pkg
 ---@return string? err
 function M.findNamedPackageIn(dir, name)
+	-- Most path runs name a package at the root of the directory they pass. Check it first:
+	-- the recursive scan also opens every fixture manifest below it.
+	if fs.exists(path.join(dir, "lde.json")) then
+		local pkg = lde.Package.open(dir)
+		if pkg and pkg:getName() == name then
+			return pkg, nil
+		end
+	end
 	for config in fs.scan(dir, "**" .. path.separator .. "lde.json") do
 		const parentDir = path.join(dir, path.dirname(config))
 		local pkg = lde.Package.open(parentDir)

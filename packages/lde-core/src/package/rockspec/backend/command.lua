@@ -89,7 +89,7 @@ function command.run(ctx)
 		end
 		local code, _, stderr = process.exec(bin, argv, { cwd = ctx.dir, env = cmdEnv })
 		if code ~= 0 then
-			local msg = (stderr ~= "" and stderr) or ("exited with code " .. code)
+			local msg = (stderr ~= "" and stderr) or ("exited with code " .. tostring(code))
 			return nil, msg
 		end
 		return true

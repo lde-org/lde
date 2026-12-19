@@ -82,7 +82,6 @@ end
 --- Version pinned in the lockfile entry for this package (from the .src.rock URL).
 ---@param lockContent string
 ---@param name string
----@return string?
 local function lockVersion(lockContent, name)
 	local ok, lock = pcall(json.decode, lockContent)
 	if not ok or type(lock) ~= "table" then return nil end

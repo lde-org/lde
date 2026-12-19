@@ -190,7 +190,7 @@ The entry point of your package, relative to the package root. Defaults to `src/
 ```
 
 > [!TIP]
-> Teal and Moonscript entry points are supported and compiled before running.
+> Teal entry points are supported and compiled before running.
 
 ## `engine`
 

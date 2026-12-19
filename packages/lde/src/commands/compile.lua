@@ -53,7 +53,7 @@ local function compile(args)
 		outFile = path.join(pkg:getDir(), pkg:getName())
 		if isAPK then
 			outFile = outFile .. ".apk"
-		elseif isCross then
+		elseif isCross and targetName then
 			outFile = outFile .. "-" .. targetName
 		end
 	end
@@ -82,13 +82,13 @@ local function compile(args)
 	local staged = outFile .. ".tmp"
 	local ok, moveErr = fs.move(executable, staged)
 	if not ok then
-		lde.error.raise("Failed to move executable: " .. moveErr)
+		lde.error.raise("Failed to move executable: " .. (moveErr or "unknown error"))
 	end
 
 	const finalOk, finalErr = fs.move(staged, outFile)
 	if not finalOk then
 		fs.delete(staged)
-		lde.error.raise("Failed to move executable: " .. finalErr)
+		lde.error.raise("Failed to move executable: " .. (finalErr or "unknown error"))
 	end
 
 	if isAPK then

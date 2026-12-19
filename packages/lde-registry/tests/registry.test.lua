@@ -83,6 +83,7 @@ test.it("lookup reads a flat portfile", function()
 	test.falsy(err)
 	test.truthy(portfile, "portfile must be returned") ---@cast portfile lde.Portfile
 	test.equal(portfile.name, "foo")
+	test.truthy(portfile.versions, "versions must be present")
 	test.equal(portfile.versions["1.0.0"], "abc")
 end)
 

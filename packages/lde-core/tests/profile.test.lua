@@ -262,10 +262,12 @@ test.it("executeFile with memprof records retained memory and allocation sites",
 	local mem = data.memory --[[@as lde.MemoryProfile]]
 	test.truthy(mem, "memory section missing from profile JSON")
 	test.equal(mem.intervalMs, 1)
-	test.truthy(mem.retained > 2000000,
-		"expected the retained strings + ffi.new cdata to survive, got " .. tostring(mem.retained))
-	test.truthy(mem.peak >= mem.retained)
-	test.truthy(mem.final >= mem.baseline)
+	local retained = assert(mem.retained, "retained bytes missing from profile JSON")
+	local final = assert(mem.final, "final bytes missing from profile JSON")
+	test.truthy(retained > 2000000,
+		"expected the retained strings + ffi.new cdata to survive, got " .. tostring(retained))
+	test.truthy(mem.peak >= retained)
+	test.truthy(final >= mem.baseline)
 	test.truthy(type(mem.stacks) == "table")
 end)
 

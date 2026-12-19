@@ -91,8 +91,8 @@ end
 local function jsonDecode(b)
 	local c = 0; local function d(e)
 		local f, g, m = b:find("^%s*", c)
-		if f then c = g + 1 end; f, g, m = b:find(e, c)
-		if f then
+		if f and g then c = g + 1 end; f, g, m = b:find(e, c)
+		if f and g then
 			c = g + 1; return m or true
 		end
 	end; local h, i; local function j()
@@ -116,10 +116,13 @@ end
 local args = { ... }
 local function pop() return table.remove(args, 1) end
 
----@alias minilde.dep
---- | { path: string }
---- | { git: string, commit?: string, branch?: string }
---- | { version: string, name?: string } # registry: name defaults to the dep key, version is a semver constraint
+---@class minilde.dep
+---@field path string? # local package directory
+---@field git string? # git repository URL
+---@field commit string?
+---@field branch string?
+---@field version string? # registry: name defaults to the dep key, version is a semver constraint
+---@field name string?
 
 local tmpBase = os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"
 local tmpLDEDir = join(tmpBase, "lde")
@@ -157,12 +160,13 @@ local function parseVersion(v)
 	return 0, 0, 0, nil
 end
 
----@param a integer[]
----@param b integer[]
+---@param a (number?)[]
+---@param b (number?)[]
 ---@return integer # negative when a is older than b
 local function compareTuple(a, b)
 	for i = 1, 3 do
-		if a[i] ~= b[i] then return a[i] - b[i] end
+		const ai, bi = a[i] or 0, b[i] or 0
+		if ai ~= bi then return ai - bi end
 	end
 	return 0
 end
@@ -338,7 +342,6 @@ end
 --- resolves to the luajit binary, which can't take a script argument, so the
 --- spawn must go through a script that re-invokes luajit with this file first.
 --- Returns the launcher path, or nil when it couldn't be written.
----@return string?
 local function ensureLauncher()
 	local dir = scriptPath:match("^(.*)[/\\][^/\\]*$") or "."
 	local launcher = join(dir, isWindows and "minilde.cmd" or "minilde.sh")
@@ -383,6 +386,7 @@ local function runBuildScript(packagePath, outputDir)
 
 	---@format disable-next
 	do
+		---@param url string
 		function build:fetch(url)
 			return assert(httpGet(url), "failed to fetch " .. url)
 		end
@@ -451,7 +455,7 @@ local function buildPackage(packagePath, targetDir, alias)
 			local portfileUrl = registryUrl .. packageName .. ".json"
 			local portfile = assert(jsonDecode(assert(httpGet(portfileUrl), "failed to fetch " .. portfileUrl)), "invalid portfile for " .. packageName)
 			local _, commit = resolveVersion(portfile.versions or {}, dep.version)
-			assert(commit, "no version of '" .. packageName .. "' satisfies: " .. dep.version)
+			assert(commit, "no version of '" .. packageName .. "' satisfies: " .. (dep.version or ""))
 
 			local gitUrl = assert(portfile.git, "portfile for '" .. packageName .. "' has no git URL")
 			buildPackage(fetchGitRepo(name, gitUrl, commit), targetDir, name)

@@ -41,6 +41,6 @@ In the future, one could be implemented similar to what existing Lua runtimes li
 
 ### Other Features
 
-Some nice features not necessarily a part of the runtime, but relevant, are profiler additions, watch mode, hot reloading and support for alternative languages like Teal and Moonscript.
+Some nice features not necessarily a part of the runtime, but relevant, are profiler additions, watch mode, hot reloading and support for Teal.
 
 You can read more in the features list on the sidebar.

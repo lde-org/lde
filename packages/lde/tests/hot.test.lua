@@ -102,7 +102,7 @@ local function withChild(args, cwd, fn, capture)
 	return output
 end
 
---- Runs the fixture once so the language compiler (Teal/Moonscript, fetched and
+--- Runs the fixture once so the language compiler (Teal, fetched and
 --- compiled on first use) is cached before the timed section below: on a slow
 --- runner the cold fetch alone can outlast the log wait and look like a missed
 --- reload. Output goes to a throwaway log so the test's own log stays empty.
@@ -381,7 +381,7 @@ log("run " .. util .. " runs=" .. _G.runs)
 
 	withChild({ "run", "--hot", "--", logFile }, dir, function()
 		test.truthy(waitForLog(logFile, "run v1 runs=1", 15000), "initial run missing from log")
-		test.falsy(fs.read(logFile):find("accepted", 1, true), "nothing must be accepted before a change")
+		test.falsy((fs.read(logFile) or ""):find("accepted", 1, true), "nothing must be accepted before a change")
 
 		-- Different size, so the rebuild stamp's mtime/size fast path can't mask it.
 		fs.write(path.join(dir, "src", "utilmod.lua"), 'return "version-2"')
@@ -505,7 +505,7 @@ test.it("passes", function() end)
 	end)
 end)
 
--- Teal/Moonscript sources compile to .lua under target/, so a src/*.tl change
+-- Teal sources compile to .lua under target/, so a src/*.tl change
 -- must invalidate the compiled module (and a broken compile must not wedge the
 -- hot loop — the next fix must be picked up).
 const TEAL_V1 = [[
@@ -561,30 +561,5 @@ test.it("lde run --hot recovers after a Teal syntax error is fixed", function()
 		fs.write(path.join(dir, "src", "init.tl"), TEAL_FIXED)
 
 		test.truthy(waitForLog(logFile, "teal fixed", 30000), "hot reload did not recover after the syntax error was fixed")
-	end, true)
-end)
-
-test.it("lde run --hot reloads a Moonscript entry", function()
-	local dir = makePackage("pkg-moon-hot")
-	fs.write(path.join(dir, "src", "init.moon"), [==[
-f = assert(io.open(arg[1], "a"))
-f\write("moon v1\n")
-f\close()
-]==])
-
-	local logFile = path.join(tmpBase, "pkg-moon-hot.log")
-	fs.write(logFile, "")
-	warmCompiler(dir)
-
-	withChild({ "run", "--hot", "--", logFile }, dir, function()
-		test.truthy(waitForLog(logFile, "moon v1", 30000), "initial Moonscript run missing from log")
-
-		fs.write(path.join(dir, "src", "init.moon"), [==[
-f = assert(io.open(arg[1], "a"))
-f\write("moon v2\n")
-f\close()
-]==])
-
-		test.truthy(waitForLog(logFile, "moon v2", 30000), "Moonscript hot reload did not pick up the change")
 	end, true)
 end)

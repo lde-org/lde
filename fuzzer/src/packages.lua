@@ -20,7 +20,6 @@ local function randomName(rng)
 end
 
 ---@param rng fuzz.Rng
----@return any
 local function randomJunk(rng)
 	return rng.value({
 		function() return rng.token(10) end,
@@ -185,7 +184,7 @@ local function generateSrc(rng, dir)
 			rel = path.join(rng.token(8), rng.token(8) .. ".lua")
 			fs.mkdirAll(path.join(srcDir, path.dirname(rel)))
 		else
-			-- No .tl/.moon: compiling those triggers a compiler download (network),
+			-- No .tl: compiling it triggers a compiler download (network),
 			-- which would break the fuzzer's hermetic guarantees.
 			rel = rng.token(8) .. rng.pick({ ".lua", ".txt", ".md", ".json", ".so", ".dll" })
 		end
@@ -277,6 +276,7 @@ local function run(bin, rng, count, ctx, record)
 
 		local args = randomCommandArgs(rng, ctx)
 		local timeoutMs = (args[1] == "compile" or args[1] == "bundle") and 60000 or 15000
+		---@type { kind: "cmd", args: string[], dir: string, timeoutMs: integer, note: string }
 		local case = { kind = "cmd", args = args, dir = caseDir, timeoutMs = timeoutMs, note = "package" }
 		local res, outcome, ms = runner.runCase(bin, case, caseDir)
 		record(case, caseDir, res, outcome, ms)

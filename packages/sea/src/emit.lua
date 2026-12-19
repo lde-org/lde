@@ -136,9 +136,14 @@ end
 ---@field decls string # `extern luaopen_*` declarations
 ---@field preloads string # `package.preload` registrations; the table is at the stack top
 
+---@class sea.emit.Artifact
+---@field name string # module name, as the native scan names it
+---@field symbols { name: string, kind: "func" | "data" }[] # every export, sorted by name
+---@field module string? # `luaopen_*` symbol when the artifact is a C module
+
 --- C modules linked into the image: their `luaopen_*` is registered in
 --- `package.preload` directly, so `require` reaches it without dlopen.
----@param artifacts lde.staticlib.Artifact[]
+---@param artifacts sea.emit.Artifact[]
 ---@return sea.emit.StaticModules
 function emit.staticModulePreloads(artifacts)
 	const decls, preloads = {}, {}
@@ -166,9 +171,10 @@ end
 --- points `lj_clib_resolver` at `lde_sym`, so `ffi.C` finds LuaJIT's own API in
 --- an executable that exports no lua_* symbols. It must run before the first
 --- `lua_State` is created.
----@param artifacts lde.staticlib.Artifact[]
+---@param artifacts sea.emit.Artifact[]
+---@param withPreload boolean? the generated C defines `lde_preload` (an executable, not a shared library)
 ---@return sea.emit.StaticSymbols
-function emit.staticSymbols(artifacts)
+function emit.staticSymbols(artifacts, withPreload)
 	const aliases = {}
 	---@type table<string, "func" | "data">
 	const kinds = {}
@@ -217,6 +223,17 @@ function emit.staticSymbols(artifacts)
 		end
 	end
 
+	if withPreload then
+		-- A worker thread's Lua state loads the program's bundled modules through `lde_preload`.
+		-- Registering it in the same table `ffi.C` consults makes it reachable from a state that
+		-- was not the one the program started in.
+		symDecls[#symDecls + 1] = "extern void lde_preload(lua_State*);"
+		symTables[#symTables + 1] = "static const lde_sym_entry lde_preload_entries[] = {\n"
+			.. "\t{ \"lde_preload\", (void *)lde_preload },\n};\n"
+			.. "static lde_sym_table lde_preload_table = { lde_preload_entries, 1, NULL };"
+		symRegistrations[#symRegistrations + 1] = "\tlde_sym_register(&lde_preload_table);"
+	end
+
 	const decls = table.concat(symDecls, "\n") .. "\n"
 		.. table.concat(symTables, "\n") .. [[
 
@@ -246,19 +263,19 @@ end
 ---@field preloads string # statements registering every module in package.preload, which must be at the stack top
 ---@field main string # main module name, C-escaped
 ---@field shimRun string? # statements that install the ffi.load remap in a state
----@field syms string? # statement registering static FFI symbol tables (before any lua_State)
+---@field syms string # statement registering static FFI symbol tables (before any lua_State)
 ---@field registersAll boolean? # whether preloads registers every module itself
 
 --- The launcher pieces shared by the executable (emit.buildSource) and the
 --- shared library (sea.glue) entry points.
 ---@param main string # name used as the chunk label
----@param source string|{ name: string, modules: { name: string, code: string }[] } # bundled lua: source string, LuaJIT bytecode string, or a raw bytecode table (bundlePackage { raw = true })
+---@param source string|{ name: string, modules: { name: string, code: string, aliases: string[]? }[] } # bundled lua: source string, LuaJIT bytecode string, or a raw bytecode table (bundlePackage { raw = true })
 ---@param sharedLibs { name: string, content: string }[]
 ---@param platform string # "linux" | "windows" | "macos" | "freebsd"
 ---@param salt string? # mixed into extracted library names, so two binaries never share one copy of a native module
 ---@param staticLink sea.StaticLink? # native code linked into the image, not embedded
 ---@return sea.emit.Parts
-function emit.buildParts(main, source, sharedLibs, platform, salt, staticLink)
+function emit.buildParts(main, source, sharedLibs, platform, salt, staticLink, withPreload)
 	const libExt = platform == "windows" and "dll" or "so"
 
 	-- For each shared library, emit a uint8_t array and the write+preload logic.
@@ -335,7 +352,7 @@ function emit.buildParts(main, source, sharedLibs, platform, salt, staticLink)
 	-- ffi.load resolves them without a temp file or dlopen.
 	const staticArtifacts = staticLink?.artifacts or {}
 	const staticParts   = emit.staticModulePreloads(staticArtifacts)
-	const syms = emit.staticSymbols(staticArtifacts)
+	const syms = emit.staticSymbols(staticArtifacts, withPreload)
 	for _, alias in ipairs(syms.aliases) do
 		ffiShimEntries[#ffiShimEntries + 1] = { alias = alias, static = true }
 	end
@@ -591,12 +608,12 @@ static int lde_loadlib_loader(lua_State* L) {
 end
 
 ---@param main string # name used as the chunk label
----@param source string|{ name: string, modules: { name: string, code: string }[] } # see emit.buildParts
+---@param source string|{ name: string, modules: { name: string, code: string, aliases: string[]? }[] } # see emit.buildParts
 ---@param sharedLibs { name: string, content: string }[]
 ---@param platform string # "linux" | "windows" | "macos" | "freebsd"
 ---@param staticLink sea.StaticLink? # native code linked into the image
 function emit.buildSource(main, source, sharedLibs, platform, staticLink)
-	const parts = emit.buildParts(main, source, sharedLibs, platform, nil, staticLink)
+	const parts = emit.buildParts(main, source, sharedLibs, platform, nil, staticLink, true)
 
 	return parts.includes .. [[
 #include <stdio.h>

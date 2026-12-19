@@ -66,7 +66,6 @@ function nativeext.scan(modulesDir, opts)
 			---@type table<string, boolean>
 			local isBuildTree = {}
 			---@param relativeDir string
-			---@return boolean
 			local function inBuildTree(relativeDir)
 				if relativeDir == "." or relativeDir == "" then return false end
 				local cached = isBuildTree[relativeDir]

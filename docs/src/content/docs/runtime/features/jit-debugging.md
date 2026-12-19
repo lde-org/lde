@@ -24,4 +24,4 @@ When your program terminates, it will give you a complete overview of all of the
 ![JIT End](/docs-assets/jit-end.avif)
 
 > [!TIP]
-> Did I mention this also works with teal and moonscript?
+> Did I mention this also works with teal?

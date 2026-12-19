@@ -182,7 +182,6 @@ function plan.preflight(opts)
 end
 
 ---@param name string
----@return string
 local function safeSegment(name)
 	return (name:gsub("[/\\]", "-"):gsub("[^%w%-%._]", "-"):gsub("%-+", "-"))
 end

@@ -17,7 +17,6 @@ const asyncBuild = require("lde-core.util.async-build")
 --- build:dependency() path is always the directory the scheduler built.
 ---@param modulesDir string
 ---@param alias string
----@return string
 local function depDest(modulesDir, alias)
 	return path.join(modulesDir, alias)
 end
@@ -61,8 +60,8 @@ local function new(ctx)
 	const building = {}  -- alias -> a build is in flight (row shown on the progress region)
 
 	-- Forward declarations: the functions below reference each other.
-	local pumpQueue
-	local attemptBuild
+	local pumpQueue ---@type fun()
+	local attemptBuild ---@type fun(node: lde.install.Node)
 
 	--- How many of a dependency's transitive closure (itself included) are
 	--- built so far, and its total size. Shown on that dependency's progress
@@ -207,7 +206,7 @@ local function new(ctx)
 		const buildHandle = timings.active() ? timings.start("build " .. alias, "build") : nil
 		local hasBuilt, deferred = pkg:build(dest, { async = true })
 		if deferred then
-			pending[#pending + 1] = { alias = alias, build = deferred, handle = buildHandle, lock = deferred.lock }
+			pending[#pending + 1] = { alias = alias, build = deferred, handle = buildHandle }
 		else
 			if buildHandle then timings.finish(buildHandle) end
 			done[alias] = true
@@ -279,7 +278,7 @@ local function new(ctx)
 			if not hasProgressed then
 				-- Heartbeat the held build locks so a waiter does not steal them
 				-- while a long native compile is still running.
-				for _, job in ipairs(pending) do lock.touch(job.lock) end
+				for _, job in ipairs(pending) do lock.touch(job.build.lock) end
 				sleep(20)
 				-- Refresh the progress region while spawned build workers run:
 				-- per-row elapsed counters animate and each row's built/total

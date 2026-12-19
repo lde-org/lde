@@ -15,7 +15,7 @@ const DEFAULT_REGISTRY = "https://github.com/lde-org/registry"
 ---@return string? err
 local function hashArchive(url)
 	local file = os.tmpname()
-	local ok, err = curl.download(url, file, { timeout = 120 })
+	local ok, err = curl.download(url, file, { url = url, timeout = 120 })
 	if not ok then
 		fs.delete(file)
 		return nil, nil, "Could not download " .. url .. ": " .. (err or "unknown error")

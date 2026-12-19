@@ -64,7 +64,7 @@ end
 ---@param targetName string
 local function fakeDistCache(targetName)
 	local target = assert(sea.getTarget(targetName))
-	local distName = table.concat({ "libluajit", target.platform, target.arch, target.libc }, "-")
+	local distName = table.concat({ "libluajit", target.platform, target.arch, target.libc or "" }, "-")
 	local distDir = path.join(sea.getLuajitCacheDir(), distName)
 	if fs.exists(path.join(distDir, "include", "lua.h")) then
 		return nil

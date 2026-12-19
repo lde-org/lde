@@ -276,6 +276,15 @@ function ansi.clearScreen()
 	io.flush()
 end
 
+-- Erase the current line and leave the cursor at its start, so the next write
+-- replaces rather than appends to a live status line. TTY-only: the escape
+-- bytes would corrupt redirected output.
+function ansi.clearLine()
+	if not ansi.isTTY then return end
+	io.write("\r" .. ESC .. "2K")
+	io.flush()
+end
+
 -- Monotonic wall-clock timestamp in seconds (Windows QPC / clock_gettime).
 ---@return number
 function ansi.now()

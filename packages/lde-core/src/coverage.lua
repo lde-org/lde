@@ -25,7 +25,7 @@ end
 
 --- `info.source` is "@<chunk path>" — the path require resolved from the guest's package.path, i.e. the package's built output under target/<name>.
 ---@param event string
----@param info  { source: string, currentline: number }
+---@param info  { source: string?, currentline: number }
 function Coverage:hook(event, info)
 	if event ~= "line" then return end
 	local src = info.source
@@ -52,7 +52,6 @@ end
 --- Skips non-executable lines using a lexer that tracks long-bracket state (strings/comments) across lines, so string-literal-heavy modules aren't penalized with lines that can never be covered.
 ---@param src string
 ---@param out table<number, true>? # receives the executable line numbers
----@return number
 local function countExecutableLines(src, out)
 	local n = 0
 	local lineNo = 0
@@ -62,11 +61,9 @@ local function countExecutableLines(src, out)
 	local level ---@type number?
 
 	---@param i number
-	---@return integer
 	local function charAt(i) return i <= len ? string.byte(src, i) : -1 end
 
 	---@param i number
-	---@return integer?
 	local function openerLevelAt(i)
 		if charAt(i) ~= 91 then return nil end -- '['
 		local j = i + 1

@@ -115,7 +115,6 @@ end
 --- key, or a git dep spelled one way would false-conflict with the same repo
 --- spelled another. Local paths (no scheme) are left untouched.
 ---@param url string
----@return string
 local function gitSourceKey(url)
 	if url:match("://") then
 		return "git:" .. lde.util.normalizeGitUrl(url)
@@ -129,7 +128,6 @@ end
 ---@param alias string
 ---@param depInfo lde.Package.Config.Dependency
 ---@param relativeTo string
----@return string
 local function depSourceKey(alias, depInfo, relativeTo)
 	depInfo = depInfo or {}
 	if depInfo.path then
@@ -191,10 +189,11 @@ local function applyLock(ctx, alias, depInfo)
 			-- to the manifest's source fields (keeping any commit pin).
 			local entry = isLocked ---@type any
 			if not (entry.path or entry.git or entry.archive or entry.luarocks or entry.version) then
+				---@type lde.Package.Config.Dependency
 				local merged = {}
 				for k, v in pairs(depInfo) do merged[k] = v end
 				if isLocked.commit then merged.commit = isLocked.commit end
-				return withConfigFlags(merged, depInfo) --[[@as lde.Package.Config.Dependency]]
+				return merged
 			end
 			return isLocked --[[@as lde.Package.Config.Dependency]]
 		end
@@ -282,7 +281,7 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 		lde.global.syncRegistry()
 		local portfile, err = lde.global.lookupRegistryPackage(packageName)
 		if not portfile then
-			lde.error.raise("Registry lookup failed for '" .. alias .. "': " .. err)
+			lde.error.raise("Registry lookup failed for '" .. alias .. "': " .. (err or "unknown error"))
 		end ---@cast portfile -nil
 		local _, commit, git, branch, archive, sha256 =
 			lde.global.resolveRegistryVersion(portfile, depInfo.version)
@@ -304,6 +303,9 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 
 		git = git or portfile.git
 		branch = branch or portfile.branch
+		if not git then
+			lde.error.raise("Registry package '" .. packageName .. "' has no git repository URL")
+		end
 		local gitPlan = lde.global.planGitRepo(packageName, git, branch, commit)
 		gitPlan.sha256 = sha256
 		-- The config entry only carries the version; the repo URL lives in the
@@ -334,7 +336,6 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 		}
 	else
 		lde.error.raise("Unsupported dependency type for: " .. alias)
-		error("unreachable", 0)
 	end
 end
 

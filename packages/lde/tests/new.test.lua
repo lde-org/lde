@@ -84,23 +84,6 @@ test.it("lde new --language teal writes .tl entry, check script, and tlconfig.lu
 	test.falsy(fs.exists(path.join(dir, ".luarc.json")))
 end)
 
-test.it("lde new --language moonscript writes a .moon entry point", function()
-	fs.mkdir(tmpBase)
-	local dir = path.join(tmpBase, "moon")
-
-	local ok = ldecli({ "new", "--language", "moonscript", "moon" }, tmpBase)
-	test.truthy(ok)
-
-	test.truthy(fs.isfile(path.join(dir, "src", "init.moon")))
-	test.falsy(fs.exists(path.join(dir, "src", "init.lua")))
-
-	-- No check script or tlconfig for moonscript
-	local config = readConfig(dir)
-	test.falsy(config.scripts)
-	test.falsy(fs.exists(path.join(dir, "tlconfig.lua")))
-	test.falsy(fs.exists(path.join(dir, ".luarc.json")))
-end)
-
 test.it("lde new combines --type library with --language teal", function()
 	fs.mkdir(tmpBase)
 	local dir = path.join(tmpBase, "teal-lib")
@@ -117,11 +100,11 @@ test.it("lde init applies the same scaffolding options", function()
 	fs.mkdir(tmpBase)
 	local dir = path.join(tmpBase, "init-me")
 
-	local ok = ldecli({ "init", "init-me", "--type", "library", "--language", "moonscript" }, tmpBase)
+	local ok = ldecli({ "init", "init-me", "--type", "library", "--language", "teal" }, tmpBase)
 	test.truthy(ok)
 
-	test.truthy(fs.isfile(path.join(dir, "src", "init.moon")))
-	local content = fs.read(path.join(dir, "src", "init.moon"))
+	test.truthy(fs.isfile(path.join(dir, "src", "init.tl")))
+	local content = fs.read(path.join(dir, "src", "init.tl"))
 	test.includes(content or "", "return M")
 	test.truthy(fs.isfile(path.join(dir, "lde.json")))
 end)

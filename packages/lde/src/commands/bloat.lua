@@ -8,7 +8,16 @@ const lde = require("lde-core")
 const prompt = require("lde.util.prompt")
 
 -- Rank-stable colors: the bar, the legend and the list must agree per dependency.
-const barColors = { "red", "green", "yellow", "blue", "magenta" }
+---@param index integer
+---@return ansi.Color
+local function barColor(index)
+	if index == 1 then return "red" end
+	if index == 2 then return "green" end
+	if index == 3 then return "yellow" end
+	if index == 4 then return "blue" end
+	if index == 5 then return "magenta" end
+	return "gray"
+end
 const BAR_WIDTH = 40
 const VIEW_HEIGHT = 5
 
@@ -60,7 +69,7 @@ local function entryRow(entry, index, denominator, isExpanded)
 	end
 	const rootMarker = entry.isRoot and ansi.colorize("gray", " (your code)") or ""
 	return marker
-		.. ansi.colorize(barColors[index] or "gray", entry.name) .. "  "
+		.. ansi.colorize(barColor(index), entry.name) .. "  "
 		.. sizeStr(entry.bytes) .. " (" .. pctColored(entry.bytes, denominator) .. ")"
 		.. rootMarker
 end
@@ -77,6 +86,7 @@ end
 ---@class lde.bloat.BarSegment
 ---@field name string
 ---@field bytes number
+---@field color ansi.Color
 
 --- Top-5 entries get a colored run proportional to their share; the rest is gray.
 ---@param entries lde.bloat.Entry[]
@@ -92,7 +102,7 @@ local function barAndLegend(entries, denominator)
 	for i = 1, 5 do
 		local entry = entries[i]
 		if not entry then break end
-		local color = barColors[i]
+		local color = barColor(i)
 		segments[#segments + 1] = {
 			color = color,
 			count = math.floor(entry.bytes / denominator * BAR_WIDTH),
@@ -330,7 +340,6 @@ end
 ---@param report lde.bloat.Report
 ---@param binaryPath string?
 ---@param binaryBytes number?
----@return string
 local function jsonReport(report, binaryPath, binaryBytes)
 	const payload = {
 		name = report.rootName,

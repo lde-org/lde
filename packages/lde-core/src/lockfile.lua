@@ -78,15 +78,17 @@ function Lockfile:getVersion()
 end
 
 function Lockfile:getDependencies()
-	if self:getVersion() == "1" then
-		return self.raw.dependencies
-	else
+	if self:getVersion() ~= "1" then
 		lde.error.raise("Unsupported lockfile version: " .. tostring(self.raw.version))
 	end
+	return self.raw.dependencies
 end
 
+--- The manifest fields the lockfile hash covers. A full Config satisfies it; tests can pass only the declarations they compare.
+---@alias lde.Lockfile.ManifestHashInput { dependencies: lde.Package.Config.Dependencies?, devDependencies: lde.Package.Config.Dependencies?, features: lde.Package.Config.FeatureDeclarations? }
+
 --- Any change to `dependencies`, `devDependencies`, or `features` invalidates the lockfile's pins; `json.encode` sorts keys it hasn't decoded, so the hash is stable regardless of manifest key order.
----@param config lde.Package.Config
+---@param config lde.Lockfile.ManifestHashInput
 function Lockfile.manifestHash(config)
 	return util.hash(json.encode({
 		dependencies = config.dependencies or {},
@@ -103,7 +105,7 @@ end
 --- A stale lockfile must not pin resolution: a dep switched from git to registry
 --- would keep installing the old source. Lockfiles written before the hash existed
 --- count as stale, so they re-resolve once and get rewritten with a hash.
----@param config lde.Package.Config
+---@param config lde.Lockfile.ManifestHashInput
 ---@return boolean
 function Lockfile:isStale(config)
 	return self.raw.manifestHash ~= Lockfile.manifestHash(config)

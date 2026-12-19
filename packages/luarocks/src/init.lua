@@ -72,6 +72,7 @@ end
 
 ---@class luarocks.Manifest
 ---@field _raw string
+---@field _cache table<string, table<string, luarocks.Manifest.Entry[]> | false>?
 const Manifest = {}
 Manifest.__index = Manifest
 
@@ -86,14 +87,18 @@ end
 ---@return string? srcUrl
 ---@return string? err
 function Manifest:package(name)
-	if not self._cache then self._cache = {} end
-	if self._cache[name] ~= nil then return self._cache[name] or nil end
+	local cache = self._cache
+	if not cache then
+		cache = {}
+		self._cache = cache
+	end
+	if cache[name] ~= nil then return cache[name] or nil end
 
 	local raw = self._raw
 	-- The published manifest uses unquoted identifier keys; the quoted form is a fallback.
 	local braceStart = findIdentKey(raw, name) or findQuotedKey(raw, name)
 	if not braceStart then
-		self._cache[name] = false
+		cache[name] = false
 		return nil, "Package not found in luarocks registry: " .. name
 	end
 
@@ -129,16 +134,16 @@ function Manifest:package(name)
 
 	const block = raw:sub(braceStart, blockEnd)
 
-	local versions = {}
+	local versions = {} ---@type table<string, luarocks.Manifest.Entry[]>
 	for verKey, verBody in block:gmatch('%["([^"]+)"%]%s*=%s*(%b{})') do
-		local entries = {}
+		local entries = {} ---@type luarocks.Manifest.Entry[]
 		for arch in verBody:gmatch('arch%s*=%s*"([^"]+)"') do
 			entries[#entries + 1] = { arch = arch }
 		end
 		versions[verKey] = entries
 	end
 
-	self._cache[name] = versions
+	cache[name] = versions
 	return versions
 end
 
@@ -201,7 +206,6 @@ end
 
 ---@param a number[]
 ---@param b number[]
----@return number
 local function cmpVer(a, b)
 	for i = 1, math.max(#a, #b) do
 		const d = (a[i] or 0) - (b[i] or 0)
@@ -294,7 +298,7 @@ local function matching(manifest, name, constraint, arch)
 		end
 	end
 
-	local sorted = {}
+	local sorted = {} ---@type string[]
 	for ver in pairs(pool) do sorted[#sorted + 1] = ver end
 	table.sort(sorted, |a, b| -> cmpVer(parseVer(a), parseVer(b)) > 0)
 
@@ -338,7 +342,7 @@ function luarocks.getRockspecUrl(manifest, name, constraint)
 		if constraintCount == 0 then
 			return nil, "Version '" .. (constraint or "") .. "' not found for: " .. name
 		end
-		return nil, "No version of '" .. name .. "' satisfies: " .. constraint
+		return nil, "No version of '" .. name .. "' satisfies: " .. (constraint or "")
 	end
 
 	return (urlsFor(name, matches[1].version, matches[1].entries))

@@ -13,7 +13,6 @@ const json = require("json")
 local store = {}
 
 ---@param value any
----@return number?
 local function asNumber(value)
 	if type(value) == "number" then return value end
 	if type(value) == "string" then return tonumber(value) end
@@ -23,7 +22,7 @@ end
 ---@class lde.github.AuthStoreOpts
 ---@field fs table
 ---@field path table
----@field getConfig fun(): lde.global.Config
+---@field getConfig fun(): { github: { clientId: string? }? } # only github.clientId is read
 ---@field authPath fun(): string
 ---@field now fun(): number
 ---@field expirySkew integer
@@ -37,7 +36,6 @@ function store.new(opts)
 	local instance = {}
 	local fs, path = opts.fs, opts.path
 
-	---@return string
 	local function storePath()
 		return opts.authPath()
 	end

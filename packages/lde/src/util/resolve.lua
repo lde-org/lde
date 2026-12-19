@@ -115,6 +115,9 @@ local function resolvePackage(args, parsed)
 				return nil, "offline: '" .. packageName .. "' is not cached locally (run `lde x " .. packageName .. "` online once to cache it)"
 			end
 		else
+			if not git then
+				return nil, "Registry entry for '" .. packageName .. "' has no git or archive source"
+			end
 			repoDir = lde.global.getOrInitGitRepo(packageName, git, branch, commit)
 		end
 

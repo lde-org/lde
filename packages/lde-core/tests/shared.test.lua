@@ -162,7 +162,7 @@ test.skipIf(jit.os == "Windows")("compile --shared: the library's LuaJIT is reac
 		typedef struct { const char* fname; void* fbase; const char* sname; void* saddr; } ownjit_DlInfo;
 	]])
 	pcall(ffi.cdef, "int dladdr(const void* addr, void* info);")
-	---@param fn ffi.cdata*
+	---@param fn ffi.cdata*|function
 	local function imageOf(fn)
 		const info = ffi.new("ownjit_DlInfo")
 		ffi.C.dladdr(ffi.cast("void*", fn), info)

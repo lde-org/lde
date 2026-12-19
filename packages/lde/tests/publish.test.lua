@@ -32,12 +32,14 @@ end)
 test.it("rejects malformed tags and more than ten tags", function()
 	local invalid, invalidErr = portfile.normalizeTags({ "1bad" })
 	test.falsy(invalid)
+	test.truthy(invalidErr, "normalizeTags must report an error")
 	test.includes(invalidErr, "Invalid tag")
 
 	local many = {}
 	for i = 1, 11 do many[i] = "tag" .. i end
 	local tooMany, tooManyErr = portfile.normalizeTags(many)
 	test.falsy(tooMany)
+	test.truthy(tooManyErr, "normalizeTags must report an error")
 	test.includes(tooManyErr, "At most 10 tags")
 end)
 
@@ -113,6 +115,7 @@ test.it("preserves existing versions and overrides the source per version", func
 	test.equal(result.kind, "new")
 
 	local built = result.portfile
+	test.truthy(built, "merge must build a portfile")
 	test.equal(built.git, "https://github.com/old/example.git")
 	test.equal(built.branch, "main")
 	test.equal(built.versions["0.9.0"], OLD_COMMIT)
@@ -133,6 +136,7 @@ test.it("stores a bare commit when the version inherits the top-level source", f
 	}
 	local result = portfile.merge(existing, baseInput())
 	test.equal(result.kind, "new")
+	test.truthy(result.portfile, "merge must build a portfile")
 	test.equal(result.portfile.versions["1.0.0"], COMMIT)
 end)
 
@@ -145,6 +149,7 @@ test.it("ignores a .git suffix when deciding a version override", function()
 	}
 	local result = portfile.merge(existing, baseInput({ git = "https://github.com/owner/example" }))
 	test.equal(result.kind, "new")
+	test.truthy(result.portfile, "merge must build a portfile")
 	test.equal(result.portfile.versions["1.0.0"], COMMIT)
 end)
 
@@ -160,9 +165,11 @@ test.it("preserves tags when the manifest has none and replaces them otherwise",
 	local preservedInput = baseInput()
 	preservedInput.tags = nil
 	local preserved = portfile.merge(existing, preservedInput)
+	test.truthy(preserved.portfile, "merge must build a portfile")
 	test.deepEqual(preserved.portfile.tags, { "old", "tags" })
 
 	local replaced = portfile.merge(existing, baseInput({ tags = { "new" } }))
+	test.truthy(replaced.portfile, "merge must build a portfile")
 	test.deepEqual(replaced.portfile.tags, { "new" })
 end)
 
@@ -183,6 +190,10 @@ test.it("sorts versions in semver order", function()
 	local second = encoded:find('"1.2.0"', 1, true)
 	local third = encoded:find('"1.10.0"', 1, true)
 	local fourth = encoded:find('"2.0.0"', 1, true)
+	test.truthy(first, "version 0.9.0 missing from encoded portfile")
+	test.truthy(second, "version 1.2.0 missing from encoded portfile")
+	test.truthy(third, "version 1.10.0 missing from encoded portfile")
+	test.truthy(fourth, "version 2.0.0 missing from encoded portfile")
 	test.truthy(first < second)
 	test.truthy(second < third)
 	test.truthy(third < fourth)
@@ -294,6 +305,7 @@ test.it("derives owner and repository from registry URL forms", function()
 
 	local badOwner, _, badErr = publish.parseRepo("https://gitlab.com/lde-org/registry")
 	test.falsy(badOwner)
+	test.truthy(badErr, "parseRepo must report an error")
 	test.includes(badErr, "not a GitHub repository")
 end)
 
@@ -333,6 +345,7 @@ test.it("dry-run prints the preflight, portfile and pull request title", functio
 
 	test.truthy(result, err)
 	test.equal(result.dryRun, true)
+	test.truthy(result.portfile, "publish must return a portfile")
 	test.equal(result.portfile.git, "https://github.com/owner/example.git")
 	test.equal(fetched[1], "/repos/lde-org/registry/contents/packages/example.json?ref=master")
 
@@ -399,6 +412,7 @@ test.it("forks the registry when the user cannot push upstream", function()
 	})
 
 	test.truthy(result, err)
+	test.truthy(result.pullRequest, "publish must open a pull request")
 	test.equal(result.pullRequest.number, 1)
 
 	local pulled = false
@@ -425,6 +439,7 @@ test.it("builds an archive-only portfile with a SHA-256 pin", function()
 		description = "A tarball package",
 	})
 	test.equal(result.kind, "new")
+	test.truthy(result.portfile, "merge must build a portfile")
 	test.falsy(result.portfile.git)
 	test.equal(result.portfile.versions["1.0.0"].archive, "https://example.com/tarball-1.0.0.tar.gz")
 	test.equal(result.portfile.versions["1.0.0"].sha256, hash)
@@ -454,6 +469,7 @@ test.it("keeps an archive version unchanged only for the same hash", function()
 		sha256 = string.rep("b", 64),
 	})
 	test.equal(changed.kind, "conflict")
+	test.truthy(changed.err, "merge must report the conflict")
 	test.includes(changed.err, "different archive or SHA-256")
 end)
 
@@ -488,6 +504,7 @@ test.it("dry-runs an archive publish without a git repository", function()
 
 	test.truthy(result, err)
 	test.equal(result.dryRun, true)
+	test.truthy(result.portfile, "publish must return a portfile")
 	test.falsy(result.portfile.git)
 	test.equal(result.portfile.versions["1.0.0"].sha256, hash)
 
@@ -508,6 +525,7 @@ test.it("publishes a git version with its archive SHA-256", function()
 		sha256 = hash,
 	})
 	test.equal(result.kind, "new")
+	test.truthy(result.portfile, "merge must build a portfile")
 	local entry = result.portfile.versions["1.0.0"]
 	test.equal(entry.commit, COMMIT)
 	test.equal(entry.sha256, hash)
@@ -528,6 +546,7 @@ test.it("stores only the fields that differ from the top-level source", function
 		git = "https://github.com/owner/example.git",
 		branch = "release",
 	}))
+	test.truthy(branchOnly.portfile, "merge must build a portfile")
 	test.equal(branchOnly.portfile.versions["1.0.0"].git, nil)
 	test.equal(branchOnly.portfile.versions["1.0.0"].branch, "release")
 
@@ -536,6 +555,7 @@ test.it("stores only the fields that differ from the top-level source", function
 		git = "https://github.com/new/example.git",
 		branch = "main",
 	}))
+	test.truthy(gitOnly.portfile, "merge must build a portfile")
 	test.equal(gitOnly.portfile.versions["1.1.0"].git, "https://github.com/new/example.git")
 	test.equal(gitOnly.portfile.versions["1.1.0"].branch, nil)
 end)
@@ -549,5 +569,6 @@ test.it("preserves the revoked list when publishing a new version", function()
 		revoked = { "0.9.0" },
 	}
 	local result = portfile.merge(existing, baseInput({ version = "1.0.0" }))
+	test.truthy(result.portfile, "merge must build a portfile")
 	test.deepEqual(result.portfile.revoked, { "0.9.0" })
 end)

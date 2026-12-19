@@ -194,7 +194,9 @@ local function getLuajitPath(compiler, target)
 		libc = probeLibc
 	end
 
-	const distName = table.concat({ "libluajit", platform, arch, libc }, "-")
+	local distParts = { "libluajit", platform, arch }
+	if libc then distParts[#distParts + 1] = libc end
+	const distName = table.concat(distParts, "-")
 	local targetDir = path.join(cacheDir, distName)
 
 	if fs.exists(path.join(targetDir, "include", "lua.h")) then
@@ -222,6 +224,7 @@ local function getLuajitPath(compiler, target)
 
 	const bar = ansi.progress("Downloading " .. ljLabel, { indent = false })
 	local ok, dlErr = curl().download(downloadUrl, tarballPath, {
+		url = downloadUrl,
 		progress = ansi.downloadProgress(bar)
 	})
 	if not ok then

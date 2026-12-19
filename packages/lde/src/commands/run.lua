@@ -101,7 +101,7 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 		end
 
 		entry = config.bin
-			and path.join(pkg:getTargetDir(), (config.bin:gsub("%.tl$", ".lua"):gsub("%.moon$", ".lua")))
+			and path.join(pkg:getTargetDir(), (config.bin:gsub("%.tl$", ".lua")))
 			or path.join(pkg:getTargetDir(), "init.lua")
 	end
 

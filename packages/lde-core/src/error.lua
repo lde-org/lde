@@ -51,7 +51,6 @@ end
 
 --- lua-sys's loader prefixes the real error with its own chunk frame; strip it only when another frame follows so a single-frame error keeps its source position.
 ---@param msg string
----@return string
 local function stripLoaderFrame(msg)
 	const chunked = msg:gsub("^%[string \"[^\"]*\"%]:%d+: %[", "%[", 1)
 	if chunked ~= msg then return chunked end

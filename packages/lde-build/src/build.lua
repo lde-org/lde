@@ -69,7 +69,7 @@ end
 ---@param url string
 function Instance:fetch(url)
 	-- Total-time budget: a server that never finishes the body would hang the build.
-	local res, err = curl.get(url, { timeout = 120 })
+	local res, err = curl.get(url, { url = url, timeout = 120 })
 	if not res then
 		error("failed to fetch " .. url .. ": " .. err)
 	end
@@ -101,7 +101,7 @@ function Instance:extract(rel, dest)
 
 	local ok, err = archive.new(full):extract(path.join(self.outDir, dest))
 	if not ok then
-		error("failed to extract " .. full .. ": " .. err)
+		error("failed to extract " .. full .. ": " .. (err or "unknown error"))
 	end
 end
 
@@ -130,7 +130,7 @@ function Instance:delete(rel)
 
 	local ok, err = fs.delete(full)
 	if not ok then
-		error("failed to remove " .. full .. ": " .. err)
+		error("failed to remove " .. full .. ": " .. (err or "unknown error"))
 	end
 end
 
@@ -141,7 +141,7 @@ function Instance:move(rel, dest)
 
 	local ok, err = fs.move(full, path.join(self.outDir, dest))
 	if not ok then
-		error("failed to move " .. full .. ": " .. err)
+		error("failed to move " .. full .. ": " .. (err or "unknown error"))
 	end
 end
 

@@ -119,7 +119,7 @@ test.it("profile report prints VM state and hotspot sections", function()
 end)
 
 --
--- readCompiledFile: Teal / Moonscript sources compile to Lua
+-- readCompiledFile: Teal sources compile to Lua
 --
 
 test.it("readCompiledFile compiles a Teal entry point", function()
@@ -129,12 +129,4 @@ test.it("readCompiledFile compiles a Teal entry point", function()
 	test.truthy(source, err or "teal compile failed") ---@cast source -nil
 	test.truthy(source:find("return", 1, true))
 	test.truthy(source:find("tostring", 1, true))
-end)
-
-test.it("readCompiledFile compiles a Moonscript entry point", function()
-	local moon = path.join(tmpBase, "entry.moon")
-	fs.write(moon, "print \"moon\"\n")
-	local source, err = lde.runtime.readCompiledFile(moon)
-	test.truthy(source, err or "moonscript compile failed") ---@cast source -nil
-	test.truthy(source:find("print", 1, true))
 end)

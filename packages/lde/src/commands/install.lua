@@ -37,7 +37,11 @@ local function isRocksInstalled(rocksName, version)
 	if fs.read(path.join(receipt.modulesDir, ".installed")) ~= receipt.installedHash then
 		return false
 	end
-	for _, alias in ipairs(receipt.deps or {}) do
+	-- A receipt is decoded JSON: its fields are unknown until checked. Every
+	-- dependency directory it names must still exist.
+	if type(receipt.deps) ~= "table" then return false end
+	for _, alias in ipairs(receipt.deps) do
+		if type(alias) ~= "string" then return false end
 		if not fs.exists(path.join(receipt.modulesDir, alias)) then return false end
 	end
 	-- A deleted wrapper must be rewritten, so a receipt without it isn't installed.

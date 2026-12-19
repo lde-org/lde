@@ -51,7 +51,7 @@ function make.run(ctx)
 
 	local code, _, stderr = process.exec(makeBin, buildArgs, { cwd = ctx.dir, env = makeEnv })
 	if code ~= 0 then
-		local msg = (stderr ~= "" and stderr) or ("exited with code " .. code)
+		local msg = (stderr ~= "" and stderr) or ("exited with code " .. tostring(code))
 		return nil, "make failed: " .. msg
 	end
 
@@ -66,7 +66,7 @@ function make.run(ctx)
 
 	code, _, stderr = process.exec(makeBin, installArgs, { cwd = ctx.dir, env = makeEnv })
 	if code ~= 0 then
-		local msg = (stderr ~= "" and stderr) or ("exited with code " .. code)
+		local msg = (stderr ~= "" and stderr) or ("exited with code " .. tostring(code))
 		return nil, "make install failed: " .. msg
 	end
 

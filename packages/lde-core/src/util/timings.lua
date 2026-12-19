@@ -55,8 +55,7 @@ function M.finish(handle)
 	handle.unit["end"] = ansi.now() - t0
 end
 
----@param unitsList { start: number, end: number? }[]
----@return integer
+---@param unitsList { start: number, end: number }[] finished units only: an unfinished one has no end to order by
 local function maxParallelism(unitsList)
 	local events = {}
 	for _, u in ipairs(unitsList) do

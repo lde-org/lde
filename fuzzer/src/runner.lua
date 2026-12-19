@@ -91,7 +91,7 @@ local function classify(kind, exit, out)
 	return "clean_error"
 end
 
----@param s string
+---@param s string|number
 local function csvField(s)
 	s = tostring(s)
 	if s:find('[,%"\n]') then

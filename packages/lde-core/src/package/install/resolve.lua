@@ -72,7 +72,6 @@ end
 --- extraction skipped because the dir was already there — still opens correctly.
 ---@param n lde.install.Node
 ---@param c lde.install.ContentPlan
----@return string?
 local function packageDirOf(n, c)
 	if not c.dir then return nil end
 	if c.kind ~= "src" and not c.srcDir then
@@ -129,11 +128,11 @@ local function materializeContent(n, c)
 		-- re-trust (and re-fail on) it.
 		download.invalidate(c.file --[[@as string]])
 		if c.kind == "git" then
-			lde.error.raise("Failed to extract " .. (n.repoName or c.url or c.dir) .. ": " .. (err or ""))
+			lde.error.raise("Failed to extract " .. (n.repoName or c.url or c.dir or "unknown") .. ": " .. (err or ""))
 		elseif c.kind == "archive" then
 			lde.error.raise("Failed to extract archive '" .. c.url --[[@as string]] .. "': " .. (err or ""))
 		else
-			lde.error.raise("Failed to extract '" .. (c.url or c.dir) .. "': " .. (err or ""))
+			lde.error.raise("Failed to extract '" .. (c.url or c.dir or "unknown") .. "': " .. (err or ""))
 		end
 	end
 	-- A src rock's tree must hold its rockspec. An incomplete cache directory
@@ -301,7 +300,7 @@ handlers.path = {
 	open = function(n)
 		local pkg, err = lde.Package.open(n.dir, n.depInfo.rockspec)
 		if not pkg then
-			lde.error.raise("Failed to load local dependency package for: " .. n.alias .. "\nError: " .. err)
+			lde.error.raise("Failed to load local dependency package for: " .. n.alias .. "\nError: " .. (err or "unknown error"))
 		end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
@@ -338,7 +337,11 @@ handlers.git = {
 	---@param n lde.install.Node
 	open = function(n)
 		local gitPlan = n.gitPlan --[[@as lde.install.GitPlan]]
-		local pkg, err = lde.util.findNamedPackage(gitPlan.dir, n.repoName, n.depInfo.rockspec)
+		local repoName = n.repoName
+		if not repoName then
+			lde.error.raise("Git dependency '" .. n.alias .. "' has no package name")
+		end
+		local pkg, err = lde.util.findNamedPackage(gitPlan.dir, repoName, n.depInfo.rockspec)
 		if not pkg then lde.error.raise(err or "No package found in git repository") end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
@@ -370,9 +373,10 @@ handlers.archive = {
 	---@param n lde.install.Node
 	---@return lde.install.ContentPlan
 	content = function(n)
-		local dir = lde.global.getArchiveDir(n.depInfo.archive)
+		local archive = assert(n.depInfo.archive, "archive dependency has no archive URL")
+		local dir = lde.global.getArchiveDir(archive)
 		return {
-			url = n.depInfo.archive,
+			url = archive,
 			file = dir .. ".archive",
 			dir = dir,
 			kind = "archive",
@@ -382,14 +386,15 @@ handlers.archive = {
 	materialize = materializeContent,
 	---@param n lde.install.Node
 	open = function(n)
+		local archive = assert(n.depInfo.archive, "archive dependency has no archive URL")
 		local c = content(n) --[[@as lde.install.ContentPlan]]
 		-- .src.rock archives contain a rockspec + the source tree; the source
 		-- is either a subdir next to the rockspec or the nested archive.
 		local pkgDir, rockspecPath = c.dir, n.depInfo.rockspec
-		if not n.depInfo.rockspec or not n.depInfo.archive:match("%.src%.rock$") then
+		if not n.depInfo.rockspec or not archive:match("%.src%.rock$") then
 			pkgDir = packageDirOf(n, c)
 		end
-		if n.depInfo.archive:match("%.src%.rock$") and not n.depInfo.rockspec then
+		if archive:match("%.src%.rock$") and not n.depInfo.rockspec then
 			local srcDir, srcRockspec, merr = lde.util.materializeSrcRock(c.dir --[[@as string]])
 			if not srcDir then
 				lde.error.raise("Failed to load archive dependency '" .. n.alias .. "': " .. (merr or "unknown error"))
@@ -499,7 +504,7 @@ handlers.luarocks = {
 			const pkgDir = (c and packageDirOf(n, c)) ?? n._fallbackGit?.dir ?? n.dir
 			pkg, err = lde.Package.openRockspec(pkgDir, n.rockspecUrl)
 		end
-		if not pkg then lde.error.raise("Failed to load '" .. n.name .. "': " .. (err or "")) end ---@cast pkg -nil
+		if not pkg then lde.error.raise("Failed to load '" .. (n.name or n.alias) .. "': " .. (err or "")) end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
 	end,

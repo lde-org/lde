@@ -154,6 +154,14 @@ local function dirArgs(entries, flag, dir, dirVars, makePath)
 	return out
 end
 
+--- A rockspec field that LuaRocks accepts as either a plain string or a list.
+---@param value string|string[]?
+---@return string[]
+function native.asList(value)
+	if type(value) == "string" then return { value } end
+	return value or {}
+end
+
 --- Pure: builds the compiler argument list for one native module from its
 --- normalized spec, so flag construction is unit-testable without a toolchain.
 ---@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
@@ -267,13 +275,13 @@ function native.gccObjectArgs(src, ctx, source, objectPath)
 	args[#args + 1] = "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3"
 	args[#args + 1] = "-DLUA_VERSION_NUM=501"
 	args[#args + 1] = "-I" .. path.join(ljPath, "include")
-	for _, d in ipairs(src.defines or {}) do args[#args + 1] = "-D" .. d end
+	for _, d in ipairs(native.asList(src.defines)) do args[#args + 1] = "-D" .. d end
 	if jitOS == "Windows" then
 		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_R=0"
 		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_S=1"
 	end
 	const dirVars = rockspecDirVars(ctx)
-	for _, flag in ipairs(dirArgs(src.incdirs or {}, "-I", dir, dirVars, makePath)) do args[#args + 1] = flag end
+	for _, flag in ipairs(dirArgs(native.asList(src.incdirs), "-I", dir, dirVars, makePath)) do args[#args + 1] = flag end
 	args[#args + 1] = source
 	args[#args + 1] = "-o"
 	args[#args + 1] = objectPath
@@ -291,8 +299,8 @@ function native.linkLibArgs(src, ctx)
 	const makePath = ctx.makePath or function(p) return p end
 	const dirVars = rockspecDirVars(ctx)
 	const out = {}
-	for _, flag in ipairs(dirArgs(src.libdirs or {}, "-L", dir, dirVars, makePath)) do out[#out + 1] = flag end
-	for _, l in ipairs(src.libraries or {}) do out[#out + 1] = "-l" .. l end
+	for _, flag in ipairs(dirArgs(native.asList(src.libdirs), "-L", dir, dirVars, makePath)) do out[#out + 1] = flag end
+	for _, l in ipairs(native.asList(src.libraries)) do out[#out + 1] = "-l" .. l end
 	return out
 end
 

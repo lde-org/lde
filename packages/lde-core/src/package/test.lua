@@ -9,7 +9,6 @@ local ansi           = require("ansi")
 const ldetest        = require("lde-test.test")
 const coverageModule = require("lde-core.coverage")
 const teal           = require("lde-core.teal")
-const moonscript     = require("lde-core.moonscript")
 local lde            = require("lde-core")
 const rocked         = require("rocked")
 const childPool      = require("lde-core.util.childpool")
@@ -243,7 +242,7 @@ local function runCommandTests(package, testSpec, flags, luaBin, luaDir, luaPath
 	local function subst(text)
 		local out = text:gsub("%$%(LUA%)", luaBin):gsub("%$%(LUA_DIR%)", luaDir)
 		for key, value in pairs(package.rockspecData?.variables or {}) do
-			if type(value) == "string" then
+			if type(key) == "string" and type(value) == "string" then
 				out = out:gsub("%$%(" .. key .. "%)", value)
 			end
 		end
@@ -379,8 +378,8 @@ local function runRockspecTests(package, filters, coverage)
 	local luaDir, luaBin
 	quiet(function()
 		package:installDependencies(testDeps, package.dir)
-		luaDir, luaBin = ensureMockLuaDir()
 	end)
+	luaDir, luaBin = ensureMockLuaDir()
 	const flags = testFlags(testSpec, luaBin, luaDir)
 
 	const modulesDir = package:getModulesDir()
@@ -676,6 +675,7 @@ local function runTests(package, reporter, filters, opts)
 			files    = {},
 			total    = 0,
 			failures = 0,
+			skipped  = 0,
 			error    = "No tests directory found in package: " .. testDir
 		}
 	end
@@ -685,17 +685,13 @@ local function runTests(package, reporter, filters, opts)
 	-- Expose tests/ at target/tests: symlink for pure-Lua, copy for build-script packages (a symlink could be wiped by build output), stamped so edits are never served stale but unchanged runs don't re-copy.
 	local targetTestsDir = path.join(package:getModulesDir(), "tests")
 	local testsDir = testDir -- where the runner scans and executes from
-	-- Teal takes precedence over Moonscript, matching build's src/ handling.
-	const compiler = teal:hasSource(testDir) and teal
-		or moonscript:hasSource(testDir) and moonscript
-		or nil
-	if compiler then
+	if teal:hasSource(testDir) then
 		if fs.islink(targetTestsDir) then
 			fs.delete(targetTestsDir)
 		elseif fs.exists(targetTestsDir) then
 			fs.rmdir(targetTestsDir)
 		end
-		compiler:compileDir(testDir, targetTestsDir)
+		teal:compileDir(testDir, targetTestsDir)
 		testsDir = targetTestsDir
 	elseif package:hasBuildScript() then
 		local stampPath = path.join(targetTestsDir, TEST_STAMP_FILE)
@@ -726,9 +722,9 @@ local function runTests(package, reporter, filters, opts)
 	if filters and #filters > 0 then
 		-- Fresh list: monorepo `lde test` shares one filters table across packages, each resolving it against its own tests/ dir.
 		const globs = {}
-		-- Map any .tl/.moon filter onto the compiled .lua name: test files execute as compiled Lua.
+		-- Map any .tl filter onto the compiled .lua name: test files execute as compiled Lua.
 		for _, filter in ipairs(filters) do
-			globs[#globs + 1] = filter:gsub("%.tl$", ".lua"):gsub("%.moon$", ".lua")
+			globs[#globs + 1] = (filter:gsub("%.tl$", ".lua"))
 		end
 
 		for i, filter in ipairs(globs) do

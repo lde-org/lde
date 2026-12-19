@@ -37,6 +37,9 @@ const download = {}
 ---@field onTransfer fun(destPath: string)? # fired once per completed transfer, after its result is resolved
 ---@field progress fun(done: integer, total: integer)?
 ---@field archiveCache string? # user-level dir of reusable downloaded bytes (keyed by destPath basename)
+---@field token string # per-session token in private part paths
+---@field parts integer # number of part paths handed out this session
+---@field partFor table<string, string> # destPath -> private in-flight part path
 
 ---@type download.Session?
 local session = nil
@@ -62,10 +65,12 @@ end
 
 ---@param dropParts boolean # true when in-flight downloads are being abandoned
 local function close(dropParts)
+	const s = session
+	if not s then return end
 	if dropParts then
-		for _, part in pairs(session.partFor) do fs.delete(part) end
+		for _, part in pairs(s.partFor) do fs.delete(part) end
 	end
-	session.batch:close()
+	s.batch:close()
 	session = nil
 end
 
@@ -85,7 +90,6 @@ function download.active()
 end
 
 ---@param destPath string
----@return boolean
 local function transferDone(destPath) ---@cast session -nil
 	local index = session.pending[destPath]
 	if type(index) ~= "number" then return true end

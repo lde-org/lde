@@ -28,7 +28,6 @@ local function htmlEscape(s)
 end
 
 ---@param total number
----@return number
 local function tickStep(total)
 	const target = total / 10
 	const steps = { 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600 }
@@ -55,7 +54,7 @@ local function assignLanes(unitsList)
 	return #laneEnds
 end
 
----@param data table # result of M.data()
+---@param data { startedAt: string, ldeVersion: string?, command: string?, package: string?, totalTime: number, maxParallelism: integer, summary: { units: integer }, units: { name: string, kind: string, start: number, end: number, duration: number }[] } # result of M.data()
 local function renderHTML(data)
 	local total = data.totalTime
 	if total <= 0 then total = 1 end

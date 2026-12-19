@@ -27,7 +27,6 @@ end
 ---@param cmd string
 ---@param cwd string?
 ---@param permissions rocked.Permissions?
----@return boolean
 local function runCommand(cmd, cwd, permissions)
 	if not checkPermission(permissions, "execute", cmd) then return false end
 	-- cmd.exe re-parses with its own quote rules, so pass the string verbatim (unsafe) on Windows.

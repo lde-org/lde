@@ -68,9 +68,14 @@ return M
 	test.includes(out, "src/init.lua")
 	test.includes(out, "src/util.lua")
 	local covered, executable = out:match("Total:%s*(%d+)/(%d+)")
-	test.truthy(covered and executable, "expected a 'Total: N/M' line, got:\n" .. tostring(out))
-	test.truthy(tonumber(covered) > 0, "expected some covered lines")
-	test.truthy(tonumber(covered) < tonumber(executable), "expected partial coverage")
+	test.truthy(covered, "expected a 'Total: N/M' line, got:\n" .. tostring(out))
+	test.truthy(executable, "expected a 'Total: N/M' line, got:\n" .. tostring(out))
+	const coveredCount = tonumber(covered)
+	const executableCount = tonumber(executable)
+	test.truthy(coveredCount, "covered count must be a number")
+	test.truthy(executableCount, "executable count must be a number")
+	test.truthy(coveredCount > 0, "expected some covered lines")
+	test.truthy(coveredCount < executableCount, "expected partial coverage")
 
 	-- The 'lines' label must start in the same column on every row (each file
 	-- row plus the Total line), which also pins the percentage column. Match

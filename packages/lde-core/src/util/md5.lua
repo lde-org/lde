@@ -35,7 +35,6 @@ local function add(a, b) return (a + b) & MASK end
 --- Message with the 0x80 terminator, zero padding and the 64-bit little-endian
 --- bit length appended, so the result is a whole number of 64-byte blocks.
 ---@param message string
----@return string
 local function pad(message)
 	const bitLength = #message * 8
 	-- Zero fill leaves the last 8 bytes of the final block for the length.
@@ -89,12 +88,10 @@ end
 --- LuaJIT numbers are signed 32-bit: take the unsigned value before formatting,
 --- or `%08x` prints the sign-extended 64-bit form ("ffffffffd41d8cd9").
 ---@param value integer
----@return integer
 local function unsigned(value) return value % 0x100000000 end
 
 --- Hex digest of `message`, as LuaRocks' `md5.sumhexa` returns it.
 ---@param message string
----@return string
 local function sumhexa(message)
 	local a, b, c, d = blockDigest(message)
 	return string.format("%08x%08x%08x%08x",

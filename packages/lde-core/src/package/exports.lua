@@ -47,7 +47,6 @@ end
 --- Position after a long bracket (`[[`, `[==[`) opening at `pos`, or nil when `pos` does not open one.
 ---@param src string
 ---@param pos integer
----@return integer?
 local function skipLongBracket(src, pos)
 	const level = src:match("^%[(=*)%[", pos)
 	if not level then return nil end
@@ -288,7 +287,7 @@ function exports.process(src, chunkName)
 		elseif c == 91 then -- '['
 			pos = skipLongBracket(src, s) or s + 1
 		else
-			const word = src:match("^[%a_][%w_]*", s)
+			const word = src:match("^[%a_][%w_]*", s) or ""
 			pos = s + #word
 			if OPENERS[word] then
 				depth += 1

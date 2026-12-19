@@ -39,6 +39,10 @@ function M.getConfigPath()
 	return path.join(M.getDir(), "config.json")
 end
 
+function M.getCacheDir()
+	return path.join(M.getDir(), "cache")
+end
+
 function M.getGitCacheDir()
 	return path.join(M.getDir(), "git")
 end

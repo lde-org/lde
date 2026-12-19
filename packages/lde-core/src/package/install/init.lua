@@ -126,7 +126,7 @@ end
 --- Also verified: path deps with a build.lua whose stamped output is stale
 --- (a src file changed since the last build). The marker can't see that either,
 --- and without the check a stale copy in target/ would be served forever.
---- Symlinked deps (no build script) and rockspec/Teal/moonscript deps are
+--- Symlinked deps (no build script) and rockspec/Teal deps are
 --- always "fresh" here: symlinks track the source, and the others stamp on
 --- their own rockspec content instead of raw sources.
 ---@param package lde.Package
@@ -174,7 +174,6 @@ end
 ---@return { checked: integer, installs: integer, hasChanged: boolean, isCached: boolean }
 local function installDependencies(package, dependencies, relativeTo, features, opts)
 	const isRoot = dependencies == nil
-	dependencies = dependencies or package:getDependencies()
 	relativeTo = relativeTo or package.dir
 	opts = opts or {}
 
@@ -202,16 +201,18 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	-- Nothing to do (or already done): report the direct dep count so callers
 	-- can still print a "No changes" summary line. cached = the install was a
 	-- no-op because everything was already materialized.
-	local function noopResult()
+	local function noopResult(declared)
 		local installs = 0
-		for _ in pairs(dependencies or {}) do installs += 1 end
+		for _ in pairs(declared or {}) do installs += 1 end
 		return { checked = installs, installs = installs, hasChanged = false, isCached = true }
 	end
 
 	-- Temporary: a .skip marker in target/ (written by minilde during the
 	-- bootstrap) means the deps are already materialized — skip all install
 	-- work so nothing gets re-downloaded or re-built.
-	if isRoot and fs.exists(path.join(modulesDir, ".skip")) then return noopResult() end
+	if isRoot and fs.exists(path.join(modulesDir, ".skip")) then
+		return noopResult(package:readConfig().dependencies or {})
+	end
 
 	-- Fast path: if target/.installed hash matches the current lockfile, skip all work.
 	-- Bypassed under --locked so it always re-verifies the manifest against the
@@ -225,16 +226,22 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 			-- input or it can never match.
 			local manifest = fs.read(package:getConfigPath()) or ""
 			if content and fs.read(installedPath) == installedHash(content, manifest) then
+				-- The marker covers the raw lockfile and manifest, so both are exactly what
+				-- the last install read: the manifest's declared deps are the installed ones.
+				local configured = package:readConfig().dependencies or {}
 				-- The hash only proves the lockfile didn't change; materialization
 				-- may still be gone (e.g. `rm -rf ~/.lde/git` dangling the git
 				-- symlinks in target/). Verify the install is intact before trusting
 				-- the marker so `lde run` re-installs instead of failing at require.
-				if isInstallIntact(package, dependencies or {}, enabledOptional, modulesDir) then
-					return noopResult()
+				if isInstallIntact(package, configured, enabledOptional, modulesDir) then
+					return noopResult(configured)
 				end
 			end
 		end
 	end
+
+	-- Pin resolution reads the lockfile; the fast path above needed only its raw text.
+	dependencies = dependencies or package:getDependencies()
 
 	-- A pin is only trustworthy while lde.json still declares what it was resolved
 	-- from; a manifest edit (git dep to registry dep, deps added or removed) makes it
@@ -340,13 +347,14 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	-- graph was still downloaded and built; each failed node's cache state was
 	-- cleaned, so the next sync re-fetches it instead of deadlocking on a
 	-- partial dir. The lockfile is left untouched so failed pins don't stick.
-	if ctx.failures and #ctx.failures > 0 then
+	const failures = ctx.failures
+	if failures and #failures > 0 then
 		local parts = {}
-		for _, node in ipairs(ctx.failures or {}) do
-			parts[#parts + 1] = "  - " .. node.alias .. ": " .. node.error
+		for _, node in ipairs(failures) do
+			parts[#parts + 1] = "  - " .. node.alias .. ": " .. (node.error or "")
 		end
-		lde.error.raise("Failed to install " .. #ctx.failures .. " dependenc"
-			.. (#ctx.failures == 1 ? "y" : "ies") .. ":\n" .. table.concat(parts, "\n"))
+		lde.error.raise("Failed to install " .. #failures .. " dependenc"
+			.. (#failures == 1 ? "y" : "ies") .. ":\n" .. table.concat(parts, "\n"))
 	end
 
 	if isRoot then pruneUnwanted(modulesDir, ctx.order or {}, package:getName()) end

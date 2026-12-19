@@ -218,6 +218,32 @@ test.it("lde x runs a registry package that lives in a monorepo subdirectory", f
 	test.includes(out or "", "nested-ran")
 end)
 
+test.it("lde x runs a package lde keeps as a cached executable, and a local one from source", function()
+	-- A package inside lde's own tree is fetched and never edited, so it is compiled once and
+	-- the executable runs from then on; the same package anywhere else runs from source.
+	local treeDir = path.join(tmpBase, "x-compiled-tree")
+	fs.rmdir(treeDir)
+	local name = "x-compiled"
+	local kept = path.join(treeDir, "git", name)
+	fs.mkdirAll(path.join(kept, "src"))
+	fs.write(path.join(kept, "lde.json"), json.encode({ name = name, version = "0.1.0" }))
+	fs.write(path.join(kept, "src", "init.lua"), 'print("ran:" .. table.concat(arg, ",")) os.exit(3)')
+
+	for _ = 1, 2 do
+		local code, stdout = process.exec(env.execPath(), { "--tree", treeDir, "x", "--path", kept, name, "--", "a", "b" }, { cwd = tmpBase })
+		test.equal(code, 3, "the program's exit status is lde x's")
+		test.includes(stdout or "", "ran:a,b")
+	end
+	local executables = fs.scan(path.join(treeDir, "cache", "x"), "**" .. path.separator .. name .. "*")
+	test.truthy(executables() ~= nil, "the compiled executable is kept in the cache")
+
+	local own = makeProject(name)
+	fs.write(path.join(own, "src", "init.lua"), 'print("source:" .. debug.getinfo(1, "S").source)')
+	local ok, out = cli({ "--tree", treeDir, "x", "--path", own, name }, tmpBase)
+	test.truthy(ok, "lde x on a local package failed: " .. tostring(out))
+	test.includes(out or "", "source:@")
+end)
+
 test.it("lde x without a name prints usage", function()
 	local ok, out = cli({ "x" })
 	test.truthy(ok)
@@ -675,11 +701,12 @@ const hostTargetName = (function()
 	return nil
 end)()
 
+const targetName = hostTargetName or ""
 test.skipIf(hostTargetName == nil)("lde compile --target=<host> is a native build", function()
 	local dir = makeProject("compile-host-target", nil, { name = "compile-host-target" })
 	fs.write(path.join(dir, "src", "init.lua"), 'print("host-target-ok")')
 
-	local ok, out = cli({ "compile", "--target", hostTargetName }, dir)
+	local ok, out = cli({ "compile", "--target", targetName }, dir)
 	test.truthy(ok, "lde compile --target failed: " .. tostring(out))
 	local binPath = path.join(dir, "compile-host-target")
 	if jit.os == "Windows" then binPath = binPath .. ".exe" end

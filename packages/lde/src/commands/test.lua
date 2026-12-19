@@ -9,7 +9,6 @@ const errorsnippet = require("lde.util.errorsnippet")
 
 --- Default shard count: one per available CPU, capped so a small suite does not
 --- spawn more processes than it has files.
----@return integer
 local function defaultJobs()
 	const _, out = process.exec("nproc")
 	local text = (out or ""):gsub("%s+$", "")
@@ -379,14 +378,11 @@ local function test(args)
 
 	local package = lde.Package.open()
 
-	if shardFile or shardResults then
+	if shardFile and shardResults and package then
 		-- Shard mode is all-or-nothing: a shard that fell through to the normal path
 		-- would run the whole file, print its own results, and be rendered a second
 		-- time by its parent (the duplicated blocks in the Windows CI log). Fail loudly
 		-- instead, so the parent reports what went wrong.
-		if not (shardFile and shardResults and package) then
-			lde.error.raise("Shard mode needs --shard-file, --shard-results and an openable package")
-		end
 		-- The shard records results and prints nothing: its stdout is a pipe, and the
 		-- process that owns the terminal renders these records (with colors, and with
 		-- the durations recorded here).
@@ -396,6 +392,8 @@ local function test(args)
 			lde.error.raise("Shard could not write its results to " .. tostring(shardResults))
 		end
 		return
+	elseif shardFile or shardResults then
+		lde.error.raise("Shard mode needs --shard-file, --shard-results and an openable package")
 	end
 
 	print()
@@ -651,7 +649,6 @@ local function test(args)
 		if coverage then printCoverageNotice(results) end
 		print()
 		os.exit(results.exitCode ~= 0 and 1 or 0)
-		return
 	elseif #results.files == 0 then
 		-- A filter matching no file, or an empty/typo'd tests/ dir, must not pass silently.
 		if #filters > 0 then

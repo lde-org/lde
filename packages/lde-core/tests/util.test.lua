@@ -101,10 +101,11 @@ repository = {
 }
 ]])
 
-	local names = lde.util.getManifestNames()
+	local names = assert(lde.util.getManifestNames())
 	test.equal(#names, 2)
-	test.includes(names[1] .. "," .. names[2], "alpha-pkg")
-	test.includes(names[1] .. "," .. names[2], "beta")
+	const firstName, secondName = assert(names[1]), assert(names[2])
+	test.includes(firstName .. "," .. secondName, "alpha-pkg")
+	test.includes(firstName .. "," .. secondName, "beta")
 
 	-- The derived index is persisted and served on the next call.
 	local cachePath = path.join(userDir, "luarocks-names-5.1.json")

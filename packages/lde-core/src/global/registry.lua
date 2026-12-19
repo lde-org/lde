@@ -20,7 +20,6 @@ local M = {}
 -- registry (run, -e, install of already-pinned deps, …) would pay for on
 -- every startup. Tests construct their own lde.Registry instances with
 -- injected fakes instead.
----@return lde.Registry
 local function getRegistry()
 	if not registered then
 		registered = require("lde-registry").new({

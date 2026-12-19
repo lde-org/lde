@@ -41,6 +41,22 @@ local c = require("c")
 return b .. "+" .. c.tag
 ]])
 
+--- Fetch a function the bootstrap exposes on its hot-state table, rejecting a
+--- bootstrap result that is not the table it should be. `pcall`'s results are
+--- unknown where another package's minimal lua-sys surface is in the batch.
+---@param hotState unknown
+---@param key string
+local function guestFunction(hotState, key)
+	if type(hotState) ~= "table" then
+		error("watchrun bootstrap did not return a state", 0)
+	end
+	local value = hotState:get(key)
+	if type(value) ~= "function" then
+		error("watchrun bootstrap has no " .. key .. " function", 0)
+	end
+	return value
+end
+
 --- Build a guest state with the bootstrap installed; returns the state and the
 --- guest-side reload/checkKey/beginEntry/flushAccepts functions.
 ---@param mode "hot"|"watch"?
@@ -62,12 +78,12 @@ local function setup(mode)
 		entryKey = "entry-main",
 		exitMarker = "__lde_exit__",
 	})
-	test.truthy(ok, tostring(hotState)) ---@cast hotState -nil
+	test.truthy(ok, tostring(hotState))
 	return state,
-		hotState:get("reload"), --[[@as function]]
-		hotState:get("checkKey"), --[[@as function]]
-		hotState:get("beginEntry"), --[[@as function]]
-		hotState:get("flushAccepts") --[[@as function]]
+		guestFunction(hotState, "reload"),
+		guestFunction(hotState, "checkKey"),
+		guestFunction(hotState, "beginEntry"),
+		guestFunction(hotState, "flushAccepts")
 end
 
 test.it("bootstrap tracks modules and their dependency edges", function()

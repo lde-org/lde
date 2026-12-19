@@ -10,11 +10,12 @@ const sha256 = require("lde-core.util.sha256")
 local hasPython = (process.exec("python3", { "--version" }) or 1) == 0
 
 local function sha256File(file)
-	return sha256.sumhexa(fs.read(file))
+	local content = assert(fs.read(file), "read " .. file)
+	return sha256.sumhexa(content)
 end
 
 test.skipIf(jit.os == "Windows" or not hasPython)("verifies a published archive hash before extraction", function()
-	local dir = "/tmp/lde-archive-hash-" .. tostring(os.time()) .. "-" .. tostring({}):match("0x(%x+)$")
+	local dir = "/tmp/lde-archive-hash-" .. tostring(os.time()) .. "-" .. (tostring({}):match("0x(%x+)$") or tostring(os.time()))
 	fs.mkdirAll(dir)
 	fs.write(path.join(dir, "hello.txt"), "hello")
 	local tarball = dir .. ".tar.gz"

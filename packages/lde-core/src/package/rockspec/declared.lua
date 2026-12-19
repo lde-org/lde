@@ -34,7 +34,11 @@ function declared.installFiles(files, destRoot, rockDir, isModulePath)
 			if isModulePath then
 				destDir = path.join(destRoot, key:gsub("%.", path.separator))
 				if destName:match("%.lua$") then
-					destName = key:match("([^.]+)$") .. ".lua"
+					local stem = key:match("([^.]+)$")
+					if not stem then
+						return nil, "Invalid module name '" .. key .. "' in build.install"
+					end
+					destName = stem .. ".lua"
 				end
 			else
 				const keyDir = path.dirname(key)
@@ -78,6 +82,7 @@ function declared.installLuaSources(files, modulesDir, rockDir)
 		const srcBase = path.basename(src)
 		-- .d.tl declaration files keep both suffixes; others keep their last one.
 		const ext = srcBase:match("%.d%.tl$") ? "d.tl" : srcBase:match("%.([^%.]+)$")
+		if not ext then goto continue end
 		const modBase = ext ? (srcBase:sub(1, -#ext - 2)) : srcBase
 		if type(modname) == "number" then
 			modname = modBase

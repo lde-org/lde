@@ -121,13 +121,10 @@ local ok, boundaryErr = xpcall(function()
 		return
 	end
 
-	local commandName
-	if not evalCode and not luaCliArgs then
-		commandName = args:pop()
-		if not commandName or commandName == "help" then
-			require("lde.commands.help").main(args)
-			return
-		end
+	const commandName = args:pop()
+	if not commandName or commandName == "help" then
+		require("lde.commands.help").main(args)
+		return
 	end
 
 	-- Mirrors Package.open's discovery: a manifest or a standalone *.rockspec.
@@ -341,7 +338,7 @@ local ok, boundaryErr = xpcall(function()
 			local scriptArgs = {}
 			const isDash, dashPos = args:flag("")
 			if isDash then
-				scriptArgs = args:drain(dashPos + 1)
+				scriptArgs = args:drain((dashPos or 0) + 1)
 			end
 
 			pkg:build()

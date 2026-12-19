@@ -54,7 +54,6 @@ const ASSERT_NAMES = {
 ---@return number col, number len
 local function findCaretCol(line, msg)
 	---@param word string
-	---@return integer?
 	local function findWord(word)
 		local i = 1
 		while i <= #line do
@@ -112,7 +111,6 @@ end
 
 --- True when `s` starts with `<file>:<line>: `; a path with spaces only counts when it carries a separator, so a loader frame isn't mistaken for one.
 ---@param s string
----@return boolean
 local function isLocationStart(s)
 	if s:match("^%S+:%d+: ") then return true end
 	return s:match("^%S*[/\\].-:%d+: ") ~= nil
@@ -148,12 +146,6 @@ local function parseError(err)
 		local file, line, col, msg = compileErr:match("^(.-):(%d+):(%d+): (.*)$")
 		if file then
 			return path.normalize(file), tonumber(line), tonumber(col), msg
-		end
-
-		-- Moonscript reports the line only, as "[N]".
-		const mLine = compileErr:match("%[(%d+)%]")
-		if mLine then
-			return path.normalize(compileFile), tonumber(mLine), nil, (compileErr:match("^([^\n]*)"))
 		end
 
 		-- Unrecognized compiler format: parse the unwrapped text below.

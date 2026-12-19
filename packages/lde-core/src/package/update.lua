@@ -22,7 +22,6 @@ end
 --- A git URL in comparable form: the same repository spelled with/without
 --- `.git`, or with `git://` instead of `https://`, is not a source change.
 ---@param url string?
----@return string?
 local function gitUrlKey(url)
 	return url and util.normalizeGitUrl(url)
 end
@@ -65,9 +64,10 @@ end
 ---@return boolean cleared
 local function clearStaleLock(package, name, commit, git, branch, archive, sha256)
 	const lockfile = package:readLockfile()
-	const isLocked = lockfile and lockfile:getDependency(name)
-	if not (lockfile and isLocked)
-		or lockMatchesSource(isLocked, commit, git, branch, archive, sha256) then
+	if not lockfile then return false end
+	const isLocked = lockfile:getDependency(name)
+	if not isLocked then return false end
+	if lockMatchesSource(isLocked, commit, git, branch, archive, sha256) then
 		return false
 	end
 	const deps = lockfile:getDependencies()
@@ -128,7 +128,7 @@ local function updateRegistryDependency(package, name, depInfo)
 	const packageName = depInfo.name or name
 	local portfile, err = global.lookupRegistryPackage(packageName)
 	if not portfile then
-		return false, "registry error: " .. err
+		return false, "registry error: " .. (err or "unknown error")
 	end
 
 	local versions = portfile.versions or {}

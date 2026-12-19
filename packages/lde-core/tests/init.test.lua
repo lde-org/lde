@@ -257,7 +257,7 @@ test.skipIf(jit.os == "Windows" or env.var("CI") ~= nil)(
 		fs.mkdir(dir)
 		lde.Package.init(dir)
 		test.truthy(fs.isfile(path.join(dir, "CLAUDE.md")), "CLAUDE.md should be written for claude users")
-		test.truthy(fs.read(path.join(dir, "CLAUDE.md")):find("https://lde.sh/llms.txt", 1, true))
+		test.truthy(assert(fs.read(path.join(dir, "CLAUDE.md"))):find("https://lde.sh/llms.txt", 1, true))
 	end)
 
 	env.set("PATH", oldPath)
@@ -285,28 +285,11 @@ test.skipIf(jit.os == "Windows" or env.var("CI") ~= nil)(
 		lde.Package.init(dir)
 		test.truthy(fs.isfile(path.join(dir, "AGENTS.md")), "AGENTS.md should be preferred over CLAUDE.md")
 		test.falsy(fs.exists(path.join(dir, "CLAUDE.md")), "CLAUDE.md must not be written when an AGENTS.md agent is present")
-		test.truthy(fs.read(path.join(dir, "AGENTS.md")):find("https://lde.sh/llms.txt", 1, true))
+		test.truthy(assert(fs.read(path.join(dir, "AGENTS.md"))):find("https://lde.sh/llms.txt", 1, true))
 	end)
 
 	env.set("PATH", oldPath)
 	if not ok then error(err) end
-end)
-
-test.it("Package.init moonscript projects write a .moon entry point and no extra scaffolding", function()
-	fs.mkdir(tmpBase)
-	local dir = path.join(tmpBase, "moon-project")
-	fs.mkdir(dir)
-
-	lde.Package.init(dir, { language = "moonscript" })
-
-	test.truthy(fs.isfile(path.join(dir, "src", "init.moon")))
-	test.falsy(fs.exists(path.join(dir, "src", "init.lua")))
-
-	local pkg = assert(lde.Package.open(dir))
-	local config = pkg:readConfig()
-	test.falsy(config.scripts)
-	test.falsy(fs.exists(path.join(dir, "tlconfig.lua")))
-	test.falsy(fs.exists(path.join(dir, ".luarc.json")))
 end)
 
 test.it("Package.init combines type and language for library modules", function()
@@ -319,14 +302,6 @@ test.it("Package.init combines type and language for library modules", function(
 	local content = fs.read(path.join(dir, "src", "init.tl"))
 	test.truthy(content) ---@cast content -nil
 	test.includes(content, "return M")
-
-	local moonDir = path.join(tmpBase, "moon-lib")
-	fs.mkdir(moonDir)
-	lde.Package.init(moonDir, { type = "library", language = "moonscript" })
-
-	local moonContent = fs.read(path.join(moonDir, "src", "init.moon"))
-	test.truthy(moonContent) ---@cast moonContent -nil
-	test.includes(moonContent, "return M")
 end)
 
 test.it("Package.init rejects unknown types and languages", function()

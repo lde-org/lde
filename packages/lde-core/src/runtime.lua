@@ -6,7 +6,6 @@ const path = require("path")
 const ansi = require("ansi")
 const lde  = require("lde-core")
 const teal = require("lde-core.teal")
-const moonscript = require("lde-core.moonscript")
 const Memory = require("lde-core.memprof")
 const memprofReport = require("lde-core.memprof.report")
 const memprofGraph = require("lde-core.memprof.graph")
@@ -37,12 +36,12 @@ local function printProfileReport(counts, vmstates, total, cwd, labels)
 	end
 
 	local BAR_WIDTH = 20
-	const vmColors = { N = "green", I = "yellow", C = "cyan", G = "red", J = "magenta" }
+	const vmColors = { N = "green", I = "yellow", C = "cyan", G = "red", J = "magenta" } ---@type table<string, ansi.Color>
 	const vmLabels = { N = "JIT compiled", I = "Interpreted", C = "C code", G = "GC", J = "JIT compiler" }
 	const vmOrder  = { "N", "I", "C", "G", "J" }
 
 	---@param n number
-	---@param color string
+	---@param color ansi.Color
 	local function bar(n, color)
 		const filled = math.max(0, math.min(BAR_WIDTH, math.floor(n / total * BAR_WIDTH + 0.5)))
 		const s = filled > 0 ? ansi.colorize(color, string.rep("█", filled)) : ""
@@ -125,7 +124,6 @@ end
 --- The module:line a frame was running, when it has Lua source; a C frame only has an address
 --- and returns nil so the hotspot falls back to its function name.
 ---@param frame string
----@return string?
 local function frameLocation(frame)
 	const location = frame:match("@(.+)$")
 	if location and location:match(":%d+$") then return location end
@@ -450,7 +448,7 @@ local function executeSource(source, chunkName, opts)
 		end
 	end
 
-	if jitDiagSession and not lde.isQuiet then
+	if jitDiagSession and jitdiagReport and not lde.isQuiet then
 		jitdiagReport(jitDiagSession, opts.cwd or env.cwd())
 	end
 
@@ -471,12 +469,6 @@ local function readCompiledFile(filePath)
 	end
 	if filePath:match("%.tl$") and not filePath:match("%.d%.tl$") then
 		local code, cerr = teal:compileFile(filePath)
-		if not code then
-			return nil, "Failed to compile " .. filePath .. ":\n" .. (cerr or "unknown error")
-		end
-		return code, nil
-	elseif filePath:match("%.moon$") then
-		local code, cerr = moonscript:compileFile(filePath)
 		if not code then
 			return nil, "Failed to compile " .. filePath .. ":\n" .. (cerr or "unknown error")
 		end

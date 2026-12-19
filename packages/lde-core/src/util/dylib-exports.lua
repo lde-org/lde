@@ -257,7 +257,6 @@ const MACHO_NLIST64_SIZE = 16
 ---@param raw ffi.cdata* # pointer to its first byte
 ---@param offset integer
 ---@param size integer
----@return string?
 local function readCString(data, raw, offset, size)
 	if size <= 0 or offset < 0 or offset >= #data then return nil end
 	const available = math.min(size, #data - offset)
@@ -422,7 +421,6 @@ local function parsePe(data, raw, length)
 	end
 
 	---@param rva integer
-	---@return lde.dylib.PeSection?
 	local function sectionFor(rva)
 		for _, section in ipairs(sections) do
 			const size = section.vsize > section.rawSize and section.vsize or section.rawSize
@@ -432,7 +430,6 @@ local function parsePe(data, raw, length)
 	end
 
 	---@param rva integer
-	---@return integer?
 	local function fileOffsetOf(rva)
 		const section = sectionFor(rva)
 		if not section then return nil end

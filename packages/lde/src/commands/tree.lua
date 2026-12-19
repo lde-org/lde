@@ -3,7 +3,14 @@ const lde = require("lde-core")
 
 const features = require("lde-core.package.features")
 
-const depthColors = { "yellow", "magenta", "cyan" }
+---@param depth integer
+---@return ansi.Color
+local function depthColor(depth)
+	const slot = depth % 3
+	if slot == 0 then return "yellow" end
+	if slot == 1 then return "magenta" end
+	return "cyan"
+end
 
 --- Shared with the resolver so `lde tree` can never disagree with an install.
 ---@param defs table<string, lde.Package.Config.FeatureDefinition>?
@@ -115,7 +122,7 @@ local function tree(args)
 		local connector = depth == 0 ? "" : isLast ? "└── " : "├── "
 		local name = displayName or pkg:getName()
 		-- With --why, everything off the root->target path is dimmed.
-		local color = (not relevant or relevant[name]) and depthColors[depth % #depthColors + 1] or "gray"
+		local color = (not relevant or relevant[name]) and depthColor(depth) or "gray"
 		local rendered = ansi.colorize(color, name)
 
 		if cfg then

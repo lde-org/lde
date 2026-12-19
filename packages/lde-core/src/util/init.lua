@@ -24,7 +24,7 @@ const Archive = require("util").lazy(function() return require("archive") end)
 
 -- luarocks.org's per-Lua-version manifests already exclude incompatible versions, so no per-candidate engine checks are needed; LuaJIT is Lua 5.1.
 const MANIFEST_URL = "https://luarocks.org/manifest-5.1.zip"
-const MANIFEST_ENTRY = MANIFEST_URL:match("([^/]+)%.zip$")
+const MANIFEST_ENTRY = assert(MANIFEST_URL:match("([^/]+)%.zip$"), "manifest URL has no file name")
 const MANIFEST_TTL = 60 * 60 * 24
 
 --- The manifest and URL cache are a rocks resolution's only inputs; both paths
@@ -116,8 +116,9 @@ local function loadUrlCache(isOffline)
 		local raw = fs.read(cachePath)
 		if raw then
 			local ok, decoded = pcall(json.decode, raw)
-			if ok and type(decoded) == "table" then
-				urlCache = decoded
+			if ok then
+				local object = util.asObject(decoded)
+				if object then urlCache = object end
 			end
 		end
 	end
@@ -131,6 +132,20 @@ local function saveUrlCache()
 		for k, v in pairs(urlCache) do fresh[k] = v end
 		fs.write(urlCachePath(), json.encode(fresh))
 	end
+end
+
+--- A decoded JSON value as an object: a table whose keys are all strings. JSON arrays and scalars do not qualify.
+---@param value json.Value
+---@return table<string, any>?
+function util.asObject(value)
+	if type(value) ~= "table" then return nil end
+	---@type table<string, any>
+	local object = {}
+	for key, item in pairs(value) do
+		if type(key) ~= "string" then return nil end
+		object[key] = item
+	end
+	return object
 end
 
 --- Returns nil+message instead of raising (the json parser crashes on some inputs, e.g. \uXXXX escapes) and rejects non-objects; package contents must never crash lde.
@@ -565,7 +580,7 @@ function util.materializeSrcRock(archiveDir)
 		-- with a process extracting it right now.
 		if fs.isdir(dir) and not fs.exists(marker) then fs.write(marker, "") end
 		if not fs.isdir(dir) then
-			const tmpDir = dir .. ".tmp" .. tostring({}):match("0x(%x+)$")
+			const tmpDir = dir .. ".tmp" .. (tostring({}):match("0x(%x+)$") or tostring(os.time()))
 			const ok2, err2 = Archive().new(nestedArchive):extract(tmpDir, { stripComponents = true })
 			if not ok2 then
 				fs.rmdir(tmpDir)

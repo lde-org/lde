@@ -141,7 +141,7 @@ local function main(args)
 		else
 			-- The {reset} after each cell keeps the example's color off the description.
 			ansi.printf(
-				"  {bold}{" .. command.color .. "}%-" .. cmdW .. "s{reset}" .. string.rep(" ", gap) .. "{" .. (command.exColor or "gray") .. "}%-" .. exW .. "s{reset} %s",
+				"  {bold}{" .. (command.color or "gray") .. "}%-" .. cmdW .. "s{reset}" .. string.rep(" ", gap) .. "{" .. (command.exColor or "gray") .. "}%-" .. exW .. "s{reset} %s",
 				command.cmd,
 				command.ex or "",
 				command.desc

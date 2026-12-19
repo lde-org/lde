@@ -89,7 +89,6 @@ env.set("HOME", home)
 env.set("NO_COLOR", "1")
 
 ---@param deps table<string, table> # dependency name -> lde.json dependency entry
----@return string
 local function manifestJson(deps)
 	return json.encode({ name = "fuzz-base", version = "0.1.0", dependencies = deps })
 end
@@ -162,7 +161,7 @@ local rng = rngLib.new(seed)
 
 local totalCases = count * (only and 1 or 2)
 
----@param case { kind: string, note: string, args: string[] }
+---@param case { kind: "cmd" | "eval" | "lua", note: string, args: string[] }
 ---@param cwd string
 ---@param res fuzz.RunResult
 ---@param outcome string

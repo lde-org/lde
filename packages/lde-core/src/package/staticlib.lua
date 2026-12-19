@@ -122,7 +122,6 @@ local function splitArgs(line)
 end
 
 ---@param token string
----@return boolean
 local function isObjectToken(token)
 	return token:match("%.o$") ~= nil or token:match("%.obj$") ~= nil
 end
@@ -144,7 +143,6 @@ end
 
 ---@param dir string
 ---@param token string
----@return boolean
 local function existsIn(dir, token)
 	return fs.exists(path.isAbsolute(token) and token or path.join(dir, token))
 end
@@ -153,7 +151,6 @@ end
 --- shared library at `soBase`.
 ---@param pkgDir string
 ---@param soBase string
----@return { objects: string[], libs: string[] }?
 local function fromCmake(pkgDir, soBase)
 	const stem = soBase:gsub("%.so%.?%d*$", ""):gsub("%.dylib$", ""):gsub("%.dll$", "")
 	---@param name string

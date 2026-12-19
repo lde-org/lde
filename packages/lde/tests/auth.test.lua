@@ -21,18 +21,25 @@ local function fakeFs()
 	}, { files = files }
 end
 
----@param opts { http: function?, now: table?, fs: table?, getConfig: function?, getEnv: function?, defaultClientId: string? }?
+---@param opts { http: (fun(request: table): table?)?, now: table?, fs: table?, getConfig: (fun(): table)?, getEnv: function?, defaultClientId: string? }?
 local function makeAuth(opts)
 	opts = opts or {}
 	local fs = opts.fs or fakeFs()
 	local clock = opts.now or { value = 1000 }
+	local getConfig = function()
+		if opts.getConfig then return opts.getConfig() end
+		return {
+			registry = "https://github.com/lde-org/registry",
+			github = { clientId = "test-client" },
+		}
+	end
 	local instance = auth.new({
 		fs = fs,
 		path = path,
 		authPath = function() return "/lde-test/auth.json" end,
 		now = function() return clock.value end,
 		sleep = function(ms) clock.value = clock.value + ms / 1000 end,
-		getConfig = opts.getConfig or function() return { github = { clientId = "test-client" } } end,
+		getConfig = getConfig,
 		getEnv = opts.getEnv or function() return nil end,
 		defaultClientId = opts.defaultClientId,
 		http = opts.http or function() return { status = 500, body = "" }, "no http" end,
@@ -91,8 +98,11 @@ test.it("round-trips a session and sets 0600 on POSIX", function()
 	end
 
 	const stored = json.decode(fs.files["/lde-test/auth.json"])
+	if type(stored) ~= "table" then error("auth file must contain a JSON object") end
+	const github = stored.github
+	if type(github) ~= "table" then error("auth file must record the GitHub session") end
 	test.equal(stored.version, 1)
-	test.equal(stored.github.accessToken, "ghu_access")
+	test.equal(github.accessToken, "ghu_access")
 
 	const loaded = instance.load()
 	test.truthy(loaded)
@@ -141,8 +151,11 @@ test.it("refreshes an expired access token and persists the new pair", function(
 	test.includes(requests[1].body, "refresh_token=ghr_old")
 
 	const stored = json.decode(fs.files["/lde-test/auth.json"])
-	test.equal(stored.github.accessToken, "ghu_new")
-	test.equal(stored.github.refreshExpiresAt, 100000 + 1000)
+	if type(stored) ~= "table" then error("auth file must contain a JSON object") end
+	const github = stored.github
+	if type(github) ~= "table" then error("auth file must record the GitHub session") end
+	test.equal(github.accessToken, "ghu_new")
+	test.equal(github.refreshExpiresAt, 100000 + 1000)
 end)
 
 test.it("points at lde login when refreshing fails", function()

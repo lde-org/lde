@@ -12,7 +12,7 @@ This is why lde ships with its own built-in test runner.
 This command runs all files matching `./tests/**/*.test.lua`.
 
 > [!TIP]
-> It also supports files written in teal (`*.tl`) and moonscript (`*.moon`).
+> It also supports files written in teal (`*.tl`).
 
 But just running files isn't enough. You write more than a single test per file.
 

@@ -47,7 +47,6 @@ local function analyze(package)
 	local nativeBytes = 0
 
 	---@param name string
-	---@return lde.bloat.Entry
 	local function entryFor(name)
 		local alias = name:match("^([^.]+)") or name
 		local entry = entriesByName[alias]

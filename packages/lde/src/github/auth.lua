@@ -12,10 +12,10 @@ const storeModule = require("lde.github.auth.store")
 ---@class lde.github.AuthDeps
 ---@field fs table?
 ---@field path table?
----@field http (fun(opts: table): (table?, string?))? # injectable transport
+---@field http (fun(opts: table): table?)? # injectable transport (a second return, when given, is the error)
 ---@field now (fun(): number)?
 ---@field sleep (fun(ms: number))?
----@field getConfig (fun(): lde.global.Config)?
+---@field getConfig (fun(): { github: { clientId: string? }? })? # only github.clientId is read
 ---@field authPath (fun(): string)?
 ---@field userAgent string?
 ---@field getEnv (fun(name: string): string?)?
@@ -65,7 +65,7 @@ function auth.new(opts)
 		defaultClientId = opts.defaultClientId ~= nil and opts.defaultClientId or constants.DEFAULT_CLIENT_ID,
 		getEnv = getEnv
 	})
-	---@cast http fun(opts: table): (table?, string?)
+	---@cast http fun(opts: table): table?
 	local httpClient = httpModule.new({ http = http, userAgent = userAgent, apiUrl = constants.API_URL })
 	local flow = flowModule.new({ store = store, http = httpClient, now = now, sleep = sleep, constants = constants })
 
@@ -88,7 +88,6 @@ end
 ---@type table?
 local defaultInstance
 
----@return table
 local function default()
 	if not defaultInstance then
 		defaultInstance = auth.new()

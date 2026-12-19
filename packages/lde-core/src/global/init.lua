@@ -20,13 +20,14 @@ const mingw = require("lde-core.global.mingw")
 global.getConfig = require("lde-core.global.config")
 global.currentVersion = (function()
 	const ok, v = pcall(require, "lde.version")
-	return ok and v or "0.11.2"
+	return ok and type(v) == "string" and v or "0.11.2"
 end)()
 
 global.setDir = dirs.setDir
 global.getDir = dirs.getDir
 global.getUserDir = dirs.getUserDir
 global.getConfigPath = dirs.getConfigPath
+global.getCacheDir = dirs.getCacheDir
 global.getGitCacheDir = dirs.getGitCacheDir
 global.getTarCacheDir = dirs.getTarCacheDir
 global.getRockspecCacheDir = dirs.getRockspecCacheDir

@@ -1,5 +1,9 @@
 ---@alias lde.Package.Config.Dependencies table<string, lde.Package.Config.Dependency>
 
+--- The config module table exposed as `lde.Package.Config`.
+---@class lde.Package.ConfigClass
+---@field new fun(conf: lde.Package.Config): lde.Package.Config
+
 ---@class lde.Package.Config
 ---@field name string
 ---@field version string
@@ -28,6 +32,8 @@ end
 ---@field rockspec string? # Path to the rockspec file, relative to the dependency directory
 ---@field features lde.Package.Config.FeatureFlag[]? # Feature flags to enable for this dependency
 ---@field optional boolean? # If true, the dependency is not required for the project to run
+---@field archive string? # lockfile pins can overlay an archive source onto any declared dep (see mergeLockedEntry)
+---@field sha256 string? # expected SHA-256 of an archive source; a lockfile pin can overlay it onto any declared dep (see mergeLockedEntry)
 
 ---@class lde.Package.Config.GitDependency: lde.Package.Config.BaseDependency
 ---@field git string

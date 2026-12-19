@@ -155,7 +155,8 @@ test.it("Package:readConfig returns the parsed config", function()
 	local config = pkg:readConfig()
 	test.equal(config.name, "read-cfg")
 	test.equal(config.version, "3.5.0")
-	test.equal(config.dependencies.dep1.path, "../dep1")
+	local deps = assert(config.dependencies)
+	test.equal(deps.dep1.path, "../dep1")
 end)
 
 test.it("Package:readConfig caches and returns the same object", function()
@@ -205,7 +206,7 @@ test.it("getDependencies normalizes the manifest's `package` alias into `name`",
 		}
 	})
 
-	local deps = lde.Package.open(dir):getDependencies()
+	local deps = assert(lde.Package.open(dir)):getDependencies()
 	test.equal(deps.json.name, "json-parser")
 	test.falsy(deps.json.package, "package must not leak into the internal config")
 	test.equal(deps.tools.name, "tools-core")
@@ -227,8 +228,9 @@ test.it("readConfig normalizes `package` when the manifest changes on disk", fun
 	pkg.cachedConfigMtime = -1
 
 	local config = pkg:readConfig()
-	test.equal(config.dependencies.json.name, "json-parser")
-	test.falsy(config.dependencies.json.package)
+	local deps = assert(config.dependencies)
+	test.equal(deps.json.name, "json-parser")
+	test.falsy(deps.json.package)
 end)
 
 
@@ -299,7 +301,7 @@ test.it("getDependencies keeps config-only flags when merging lock entries", fun
 		}
 	}))
 
-	local deps = lde.Package.open(dir):getDependencies()
+	local deps = assert(lde.Package.open(dir)):getDependencies()
 	test.equal(deps.optdep.path, "../optdep")
 	test.equal(deps.optdep.optional, true)
 	test.deepEqual(deps.optdep.features, { "linux" })
@@ -323,7 +325,7 @@ test.it("getDevDependencies merges lockfile pins onto config entries", function(
 		}
 	}))
 
-	local devDeps = lde.Package.open(dir):getDevDependencies()
+	local devDeps = assert(assert(lde.Package.open(dir)):getDevDependencies())
 	test.equal(devDeps.regdep.version, "2.0.0")
 	test.equal(devDeps.regdep.commit, "beef123")
 end)
@@ -346,7 +348,7 @@ test.it("getDependencies skips stale lockfile pins when the manifest changed", f
 		}
 	}))
 
-	local deps = lde.Package.open(dir):getDependencies()
+	local deps = assert(lde.Package.open(dir)):getDependencies()
 	test.equal(deps.regdep.version, "1.0.0")
 	test.falsy(deps.regdep.git, "stale git pin must not override the manifest's registry declaration")
 	test.falsy(deps.regdep.commit)

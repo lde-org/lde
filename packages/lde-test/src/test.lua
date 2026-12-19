@@ -163,6 +163,14 @@ local SOURCE = [==[
 			end
 		end
 
+		function instance.skipUnless(condition)
+			return function(name, fn)
+				table.insert(callbacks, condition
+					and { name = name, callback = fn }
+					or { name = name, skipped = true })
+			end
+		end
+
 		function instance.afterEach(fn)
 			table.insert(afterEachFns, fn)
 		end

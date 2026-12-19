@@ -16,7 +16,7 @@ function util.dedent(str)
 	local minIndent = math.huge
 	for _, line in ipairs(lines) do
 		if line:match("%S") then
-			const indent = line:match("^%s*")
+			const indent = line:match("^%s*") or ""
 			minIndent = math.min(minIndent, #indent)
 		end
 	end

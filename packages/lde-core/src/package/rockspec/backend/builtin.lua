@@ -39,7 +39,7 @@ local function writeStaticObjects(ctx, records)
 		}
 
 		local objects, failed = {}, nil
-		for _, sourceName in ipairs(rec.src.sources) do
+		for _, sourceName in ipairs(native.asList(rec.src.sources)) do
 			const source = path.join(ctx.dir, sourceName)
 			const object = path.join(objDir, (path.basename(source):gsub("%.[cC]$", ".o"):gsub("%.[cS]$", ".o")))
 			objects[#objects + 1] = object
@@ -70,7 +70,7 @@ function builtin.run(ctx)
 	local ok, err = declared.installModules(ctx.modules, ctx.modulesDir, ctx.dir)
 	if not ok then return nil, err end
 
-	---@type { child: process.Child?, modname: string, code: number? }[]
+	---@type { child: process.Child, modname: string, code: number? }[]
 	const nativeChildren = {}
 	---@type { modname: string, destAbs: string, src: lde.rockspec.NativeModuleSpec }[]
 	const staticRecords = {}
@@ -109,7 +109,7 @@ function builtin.run(ctx)
 		else
 			local code, _, stderr = process.exec(ccBin, gccArgs, spawnOpts)
 			if code ~= 0 then
-				local msg = (stderr ~= "" and stderr) or ("exited with code " .. code)
+				local msg = (stderr ~= "" and stderr) or ("exited with code " .. tostring(code))
 				return nil, "Failed to compile native module '" .. modname .. "': " .. msg
 			end
 		end
@@ -129,7 +129,7 @@ function builtin.run(ctx)
 				_, _, stderr = nc.child:wait()
 			end
 			if code ~= 0 then
-				local msg = (stderr ~= "" and stderr) or ("exited with code " .. code)
+				local msg = (stderr ~= "" and stderr) or ("exited with code " .. tostring(code))
 				return nil, "Failed to compile native module '" .. nc.modname .. "': " .. msg
 			end
 		end

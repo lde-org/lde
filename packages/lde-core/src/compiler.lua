@@ -1,10 +1,10 @@
 --- A language is a spec; the compiler guest state is created once per process (compiler package resolved via luarocks, built, installed, then the driver chunk loaded into a fresh lua-sys state) and reused across compiles.
 ---
 ---@class lde.CompilerSpec
----@field name string # language name for error messages ("Moonscript", "Teal")
+---@field name string # language name for error messages ("Teal")
 ---@field packageName string # luarocks package providing the compiler
 ---@field loadExpr string # expression evaluated to verify the compiler loads
----@field extension string # source file extension (".moon", ".tl")
+---@field extension string # source file extension (".tl")
 ---@field driver string # chunk body: receives (source, filename), returns { code } or { err }
 ---@field matchSource fun(rel: string): boolean # true when rel is a compilable source file
 ---@field outRel fun(rel: string): string # output path for a matched source file
@@ -124,7 +124,6 @@ function Compiler:ensureLocked()
 	end
 
 	errorMod.raise("The " .. self.spec.name .. " compiler could not be loaded")
-	error("unreachable", 0)
 end
 
 ---@param dir string
@@ -145,7 +144,9 @@ end
 ---@return string? err
 function Compiler:compileSource(source, file)
 	self:ensure()
-	const ok, result = pcall(self.chunk.eval, self.chunk, source, file)
+	const chunk = self.chunk
+	if not chunk then return nil, "compiler chunk is not loaded" end
+	const ok, result = pcall(chunk.eval, chunk, source, file)
 	if not ok then return nil, tostring(result) end
 	if result.err then return nil, result.err end
 	return result.code

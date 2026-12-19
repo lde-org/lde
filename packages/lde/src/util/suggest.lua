@@ -1,6 +1,5 @@
 ---@param a string
 ---@param b string
----@return integer
 local function levenshtein(a, b)
 	const la, lb = #a, #b
 	if la == 0 then return lb end
@@ -44,7 +43,7 @@ local function suggestCommand(name, candidates)
 			best, bestDist = c, dist
 		end
 	end
-	if bestDist and bestDist <= 2 and bestDist <= #name then
+	if best and bestDist and bestDist <= 2 and bestDist <= #name then
 		return "Did you mean `" .. best .. "`?"
 	end
 	return nil

@@ -8,10 +8,10 @@ const raw = jit.os == "Windows"
 	or require("readline.raw.posix")
 
 ---@class lde.prompt
+---@field escSequencePending fun(): boolean
 local prompt = {}
 
 ---@param fd integer
----@return boolean
 local function fdIsTTY(fd)
 	if ffi.os == "Windows" then
 		pcall(ffi.cdef, "int _isatty(int fd);")
@@ -42,22 +42,22 @@ if ffi.os ~= "Windows" then
 end
 
 ---@return boolean
-local function escSequencePending()
+function prompt.escSequencePending()
 	if ffi.os == "Windows" then
 		-- Arrows arrive as one string on Windows, so a lone "\x1b" can only be a bare escape.
 		return false
 	end
-	if not canPoll then return true end
+	if not canPoll or not PollFds then return true end
 	local p = PollFds(1)
 	p[0].fd = 0
 	p[0].events = 1 -- POLLIN
 	return ffi.C.poll(p, 1, 60) > 0
 end
-prompt.escSequencePending = escSequencePending
 
 ---@class lde.prompt.Option
 ---@field key string
 ---@field desc string
+---@field color ansi.Color
 
 ---Interactive arrow-key select: ↑/↓ or j/k move, a number jumps, Enter confirms, Esc/Ctrl+C cancels.
 ---@param opts { prompt: string, options: lde.prompt.Option[], default: string }
@@ -116,7 +116,7 @@ function prompt.select(opts)
 			elseif ch == "\x03" then
 				cancelled = true
 				break
-			elseif ch == "\x1b" and not escSequencePending() then
+			elseif ch == "\x1b" and not prompt.escSequencePending() then
 				cancelled = true
 				break
 			elseif ch == "\r" or ch == "\n" then
@@ -201,7 +201,7 @@ function prompt.ask(opts)
 				elseif ch == "\x03" then
 					cancelled = true
 					break
-				elseif ch == "\x1b" and not escSequencePending() then
+				elseif ch == "\x1b" and not prompt.escSequencePending() then
 					cancelled = true
 					break
 				elseif ch == "\r" or ch == "\n" then
@@ -266,17 +266,12 @@ function prompt.resolveName(args, default)
 end
 
 ---Pre-install the scaffolded language's compiler so the first run doesn't download it; failures only warn.
----@param language "lua"|"teal"|"moonscript"
+---@param language "lua"|"teal"
 function prompt.ensureCompiler(language)
 	if language == "teal" then
 		local ok, err = pcall(function() require("lde-core.teal"):ensure() end)
 		if not ok then
 			ansi.printf("{yellow}Warning: could not install the Teal compiler: %s", tostring(err))
-		end
-	elseif language == "moonscript" then
-		local ok, err = pcall(function() require("lde-core.moonscript"):ensure() end)
-		if not ok then
-			ansi.printf("{yellow}Warning: could not install the MoonScript compiler: %s", tostring(err))
 		end
 	end
 end
@@ -287,19 +282,21 @@ function prompt.scaffoldOptions(args)
 	const opts = {} --[[@as lde.Package.InitOptions]]
 
 	const typeFlag = args:option("type")
-	if typeFlag then
-		if typeFlag ~= "blank" and typeFlag ~= "library" then
-			lde.error.raise("Invalid --type '" .. typeFlag .. "' (expected 'blank' or 'library')")
-		end
-		opts.type = typeFlag
+	if typeFlag == "blank" then
+		opts.type = "blank"
+	elseif typeFlag == "library" then
+		opts.type = "library"
+	elseif typeFlag then
+		lde.error.raise("Invalid --type '" .. typeFlag .. "' (expected 'blank' or 'library')")
 	end
 
 	const languageFlag = args:option("language")
-	if languageFlag then
-		if languageFlag ~= "lua" and languageFlag ~= "teal" and languageFlag ~= "moonscript" then
-			lde.error.raise("Invalid --language '" .. languageFlag .. "' (expected 'lua', 'teal', or 'moonscript')")
-		end
-		opts.language = languageFlag
+	if languageFlag == "lua" then
+		opts.language = "lua"
+	elseif languageFlag == "teal" then
+		opts.language = "teal"
+	elseif languageFlag then
+		lde.error.raise("Invalid --language '" .. languageFlag .. "' (expected 'lua' or 'teal')")
 	end
 
 	if interactive then
@@ -312,10 +309,13 @@ function prompt.scaffoldOptions(args)
 				},
 				default = "blank",
 			})
-			if not choice then
+			if choice == "blank" then
+				opts.type = "blank"
+			elseif choice == "library" then
+				opts.type = "library"
+			else
 				os.exit(1)
 			end
-			opts.type = choice
 		end
 
 		if not opts.language then
@@ -324,14 +324,16 @@ function prompt.scaffoldOptions(args)
 				options = {
 					{ key = "lua",        desc = "Your typical lua project", color = "blue" },
 					{ key = "teal",       desc = "Typed lua with type checking support", color = "cyan" },
-					{ key = "moonscript", desc = "A dynamically typed whitespace based language", color = "magenta" },
 				},
 				default = "lua",
 			})
-			if not choice then
+			if choice == "lua" then
+				opts.language = "lua"
+			elseif choice == "teal" then
+				opts.language = "teal"
+			else
 				os.exit(1)
 			end
-			opts.language = choice
 		end
 	end
 

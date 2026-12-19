@@ -47,7 +47,6 @@ local function fileCandidates(cur)
 end
 
 --- Manifest script names (lpm.json preferred over lde.json, mirroring configPathAtDir).
----@return string[]?
 local function scriptNames()
 	const content = fs.read("lpm.json") or fs.read("lde.json")
 	if not content then return nil end
@@ -57,7 +56,7 @@ local function scriptNames()
 	if type(scripts) ~= "table" then return nil end
 	local out = {}
 	for name in pairs(scripts) do
-		out[#out + 1] = name
+		if type(name) == "string" then out[#out + 1] = name end
 	end
 	table.sort(out)
 	return out

@@ -120,9 +120,9 @@ local function repl(_args)
 		end
 
 		local candidates, seen = {}, {}
-		---@param t table<string, boolean>
+		---@param t table
 		local function scan(t)
-			---@param k string
+			---@param k unknown
 			local function visit(k)
 				if type(k) == "string" and not seen[k]
 					and k:sub(1, #prefix) == prefix and k ~= prefix then

@@ -48,7 +48,6 @@ end
 --- 32-bit big-endian word from four bytes.
 ---@param s string
 ---@param i integer
----@return integer
 local function word(s, i)
 	local a, b, c, d = s:byte(i, i + 3)
 	a, b, c, d = a or 0, b or 0, c or 0, d or 0

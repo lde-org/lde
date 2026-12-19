@@ -34,7 +34,6 @@ local function jsonStr(s)
 end
 
 ---@param node table
----@return string
 local function jsonNode(node)
 	local s = '{"n":' .. jsonStr(node.n) .. ',"v":' .. node.v
 	if #node.c > 0 then

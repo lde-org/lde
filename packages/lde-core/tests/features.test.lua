@@ -238,10 +238,12 @@ test.it("of(pkg): splits a manifest's lists into deps and modules", function()
 
 	local pkg = lde.Package.open(dir) ---@cast pkg -nil
 	local defs = features.of(pkg) ---@cast defs -nil
-	test.equal(defs.mixed.deps[1], "dep")
-	test.equal(defs.mixed.modules[1], "raw/windows")
-	test.equal(defs.deps.deps[1], "other")
-	test.equal(defs.deps.modules, nil)
+	local mixed = assert(defs.mixed)
+	test.equal(assert(mixed.deps)[1], "dep")
+	test.equal(assert(mixed.modules)[1], "raw/windows")
+	local depsFlag = assert(defs.deps)
+	test.equal(assert(depsFlag.deps)[1], "other")
+	test.equal(depsFlag.modules, nil)
 end)
 
 test.it("of(pkg): a package with no features yields nil", function()
@@ -260,7 +262,7 @@ test.it("default: is not a flag and enables nothing by itself", function()
 	local defs, defaults = features.parse({ default = { "hi" }, hi = { "dep", "p.hi" } }, "p")
 
 	-- The list is returned separately, never as a declared flag.
-	test.equal(defs.default, nil)
+	test.equal(assert(defs).default, nil)
 	test.equal(table.concat(defaults --[[@as string[] ]], ","), "hi")
 
 	-- `hi` stays off until someone asks for it: default is not a request.

@@ -105,7 +105,12 @@ local function installBinaries(ldeDir)
 	else
 		local ldxPath = path.join(ldeDir, "ldx")
 		fs.write(ldxPath, "#!/bin/sh\nexec lde x \"$@\"\n")
-		process.spawn("chmod", { "+x", ldxPath }):wait()
+		const chmodChild, chmodErr = process.spawn("chmod", { "+x", ldxPath })
+		if not chmodChild then
+			ansi.printf("{yellow}Warning: could not make ldx executable: %s", chmodErr or "spawn failed")
+		else
+			chmodChild:wait()
+		end
 		ansi.printf("{green}Installed ldx -> %s", ldxPath)
 	end
 end

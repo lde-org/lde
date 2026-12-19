@@ -6,7 +6,6 @@ const process = require("process")
 local env = require("env")
 const lde = require("lde-core")
 const teal = require("lde-core.teal")
-const moonscript = require("lde-core.moonscript")
 const asyncBuild = require("lde-core.util.async-build")
 const buildLog = require("lde-core.util.build-log")
 const childPool = require("lde-core.util.childpool")
@@ -16,6 +15,23 @@ const featureFlags = require("lde-core.package.features")
 ---@type table<lde.Package, boolean>
 const currentlyBuilding = setmetatable({}, { __mode = "k" })
 const lock = require("lde-core.package.install.lock")
+
+--- Read the target of a symbolic link on POSIX; nil where the platform has no cheap link target.
+---@type (fun(path: string): string?)?
+local readlink
+if jit.os ~= "Windows" then
+	local ffi = require("ffi")
+	local declared = pcall(ffi.cdef, [[long readlink(const char *path, char *buf, size_t bufsiz);]])
+	if declared and pcall(function() return ffi.C.readlink end) then
+		local Buffer = ffi.typeof("char[?]")
+		local buffer = Buffer(4096)
+		readlink = function(p)
+			local length = ffi.C.readlink(p, buffer, 4096)
+			if length == nil or length < 0 then return nil end
+			return ffi.string(buffer, tonumber(length))
+		end
+	end
+end
 ---@type table<string, boolean>
 const alreadyBuilt = {}
 
@@ -36,7 +52,6 @@ const workerProtocolOk = {}
 --- without the stub and without build:dependency, and the stamp written here would then vouch
 --- for that output. Probed once per binary.
 ---@param ldeBin string
----@return boolean
 local function workerSpeaksProtocol(ldeBin)
 	local known = workerProtocolOk[ldeBin]
 	if known == nil then
@@ -53,8 +68,28 @@ local function collectInputFiles(package)
 	const inputs = {}
 	local srcDir = package:getSrcDir()
 	if fs.isdir(srcDir) then
-		for rel in fs.scan(srcDir, "**") do
-			inputs["src/" .. rel:gsub("\\", "/")] = path.join(srcDir, rel)
+		-- The stamp check walks src/ on every build and dependency-integrity check; a
+		-- direct readdir walk skips the glob match and path.relative cost of fs.scan.
+		local stack = { { dir = srcDir, rel = "" } }
+		while #stack > 0 do
+			local frame = assert(stack[#stack])
+			stack[#stack] = nil
+			local iter = fs.readdir(frame.dir)
+			if iter then
+				for entry in iter do
+					local entryPath = path.join(frame.dir, entry.name)
+					local entryType = entry.type
+					if entryType == "unknown" then
+						local s = fs.lstat(entryPath)
+						entryType = s and s.type or "unknown"
+					end
+					if entryType == "dir" then
+						stack[#stack + 1] = { dir = entryPath, rel = frame.rel .. entry.name .. "/" }
+					elseif entryType == "file" then
+						inputs["src/" .. frame.rel .. entry.name] = entryPath
+					end
+				end
+			end
 		end
 	end
 	inputs[path.basename(package:getConfigPath())] = package:getConfigPath()
@@ -121,7 +156,6 @@ end
 --- something at that path exists.
 ---@param package lde.Package
 ---@param dest string # the package's own build output dir
----@return table<string, string>
 local function dependencyDirs(package, dest)
 	const modulesDir = path.dirname(dest)
 	const depDest = require("lde-core.package.install.scheduler").depDest
@@ -156,6 +190,24 @@ local function buildPackage(package, destinationPath, opts)
 		currentlyBuilding[package] = nil
 		lde.error.raise("Package source directory disappeared while building '"
 			.. package:getName() .. "' (concurrent cache cleanup)")
+	end
+
+	-- A plain package is only a symlink to src/. On POSIX the link can be replaced atomically,
+	-- so an already-correct link needs neither the lock nor a relink, and a stale link is fixed
+	-- without serializing against other plain-package runs.
+	if readlink ~= nil and destinationPath == nil and opts == nil
+		and package.buildfn == nil and not fs.exists(package:getBuildScriptPath())
+		and not teal:hasSource(package:getSrcDir()) then
+		const srcDir = package:getSrcDir()
+		const dest = path.join(package:getModulesDir(), package:getName())
+		if not (fs.islink(dest) and readlink(dest) == srcDir) then
+			const target = path.dirname(dest)
+			if not fs.isdir(target) then fs.mkdir(target) end
+			if not fs.islink(dest) and fs.isdir(dest) then fs.rmdir(dest) end
+			relink(srcDir, dest)
+		end
+		currentlyBuilding[package] = nil
+		return false, nil
 	end
 
 	-- The re-entrancy guard must be cleared even on failure: a leaked guard makes every later build silently no-op (pcall reports the returned false as success).
@@ -299,18 +351,15 @@ local function buildPackage(package, destinationPath, opts)
 	else
 		const srcDir = package:getSrcDir()
 		const isTeal = teal:hasSource(srcDir)
-		const isMoonscript = not isTeal and moonscript:hasSource(srcDir)
 		if fs.islink(dest) then
 			-- A plain package is relinked in place below; only compiled output needs the link gone first.
-			if isTeal or isMoonscript then fs.delete(dest) end
+			if isTeal then fs.delete(dest) end
 		elseif fs.isdir(dest) then
 			fs.rmdir(dest)
 		end
 		if isTeal then
 			-- Teal: compile .tl sources to .lua (instead of symlinking) so the rest of the pipeline only sees Lua.
 			teal:compileDir(srcDir, dest)
-		elseif isMoonscript then
-			moonscript:compileDir(srcDir, dest)
 		else
 			relink(srcDir, dest)
 		end

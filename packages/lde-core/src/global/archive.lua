@@ -130,7 +130,8 @@ end
 local function archiveLayout(archiveDir)
 	const markerPath = path.join(archiveDir, consts.CACHE_MARKER)
 	const recorded = fs.read(markerPath)
-	if recorded == consts.ARCHIVE_LAYOUT or recorded == consts.ARCHIVE_LAYOUT_LEGACY then
+	if recorded ~= nil
+		and (recorded == consts.ARCHIVE_LAYOUT or recorded == consts.ARCHIVE_LAYOUT_LEGACY) then
 		return recorded
 	end
 

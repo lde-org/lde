@@ -21,7 +21,7 @@ test.it("Config preserves dependencies", function()
 		}
 	})
 
-	test.match(conf.dependencies, { foo = { path = "../foo" } })
+	test.match(assert(conf.dependencies), { foo = { path = "../foo" } })
 end)
 
 test.it("Config preserves git dependencies", function()
@@ -33,7 +33,7 @@ test.it("Config preserves git dependencies", function()
 		}
 	})
 
-	test.match(conf.dependencies, { bar = { git = "https://example.com/bar.git", branch = "main" } })
+	test.match(assert(conf.dependencies), { bar = { git = "https://example.com/bar.git", branch = "main" } })
 end)
 
 test.it("Config with no dependencies returns nil for dependencies field", function()
@@ -54,7 +54,7 @@ test.it("Config preserves devDependencies", function()
 		}
 	})
 
-	test.match(conf.devDependencies, { testlib = { path = "../testlib" } })
+	test.match(assert(conf.devDependencies), { testlib = { path = "../testlib" } })
 end)
 
 test.it("Config preserves engine field", function()

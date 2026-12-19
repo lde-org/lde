@@ -36,7 +36,7 @@ publish.prBody = plan.prBody
 ---@field apiUrl string?
 ---@field dryRun boolean?
 ---@field auth table? # auth instance (tests)
----@field api table? # api instance (tests)
+---@field api lde.github.Api? # api instance (tests)
 ---@field sleep (fun(ms: number))? # fork-readiness wait (tests)
 ---@field emit (fun(message: string))?
 

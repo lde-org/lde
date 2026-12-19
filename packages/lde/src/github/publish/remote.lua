@@ -6,7 +6,6 @@ const json = require("json")
 local remote = {}
 
 ---@class lde.github.RemoteOpts
----@field api table
 ---@field registryRepo string # upstream /repos/owner/name
 ---@field headRepo string # upstream or fork /repos/owner/name
 ---@field headOwner string

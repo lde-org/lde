@@ -5,7 +5,6 @@ import json from "highlight.js/lib/languages/json";
 import lua from "highlight.js/lib/languages/lua";
 import markdown from "highlight.js/lib/languages/markdown";
 import yaml from "highlight.js/lib/languages/yaml";
-import moonscript from "./highlight/moonscript";
 import teal from "./highlight/teal";
 
 // Languages are registered lazily on first use so the (small) per-language
@@ -16,7 +15,6 @@ function ensureRegistered() {
 	registered = true;
 	hljs.registerLanguage("lua", lua);
 	hljs.registerLanguage("teal", teal);
-	hljs.registerLanguage("moonscript", moonscript);
 	hljs.registerLanguage("json", json);
 	hljs.registerLanguage("markdown", markdown);
 	hljs.registerLanguage("yaml", yaml);
@@ -25,12 +23,11 @@ function ensureRegistered() {
 }
 
 // File extension → highlight.js language name. The viewer's main audience is
-// Lua, Teal, and MoonScript; the rest cover the files commonly found next to
-// them in a repo.
+// Lua and Teal; the rest cover the files commonly found next to them in a
+// repo.
 const FILE_LANGS: Record<string, string> = {
 	".lua": "lua",
 	".tl": "teal",
-	".moon": "moonscript",
 	".json": "json",
 	".jsonc": "json",
 	".md": "markdown",
@@ -115,7 +112,7 @@ export function looksLikeTeal(code: string): boolean {
 
 /**
  * Highlight `<pre><code>` blocks inside rendered README HTML. Blocks with a
- * known `language-*` class use that language (aliases like `tl`/`moon`
+ * known `language-*` class use that language (aliases like `tl`
  * included); unlabelled or unknown blocks are auto-detected. Runs after
  * DOMPurify, so only sanitized markup is touched.
  */

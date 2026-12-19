@@ -19,7 +19,7 @@ package.loaded[(...)] = sea
 ---@class sea.StaticLink
 ---@field objects string[] # object files named on the link line (always included)
 ---@field libs string[] # libraries the native code needs (-l..., paths)
----@field artifacts { name: string, symbols: { name: string, kind: "func" | "data" }[], module: string? }[] # static artifacts: all exports registered, luaopen_* preloaded when present
+---@field artifacts sea.emit.Artifact[] # static artifacts: all exports registered, luaopen_* preloaded when present
 
 ---@class sea.CompileOptions
 ---@field staticLink sea.StaticLink?
@@ -252,12 +252,14 @@ local function build(main, source, sharedLibs, compiler, targetName, exports, op
 			args[#args + 1] = "-Wl,--export-all-symbols"
 		end
 	elseif platform == "linux" or platform == "freebsd" then
-		-- The only symbol this executable exports: the LuaJIT fork's registry.
-		-- lua-sys, dev modules and static FFI libraries resolve lde's API and
-		-- their own symbols through it, so no lua_*/third-party name enters the
-		-- process's global scope and a host Lua/curl loaded later binds to
-		-- itself.
+		-- The symbols this executable exports: the LuaJIT fork's registry, and
+		-- the preload entry a worker thread's state uses to reach the program's
+		-- bundled modules. lua-sys, dev modules and static FFI libraries resolve
+		-- lde's API and their own symbols through `lde_sym`, so no
+		-- lua_*/third-party name enters the process's global scope and a host
+		-- Lua/curl loaded later binds to itself.
 		args[#args + 1] = "-Wl,--export-dynamic-symbol=lde_sym"
+		args[#args + 1] = "-Wl,--export-dynamic-symbol=lde_preload"
 	elseif platform == "macos" then
 		args[#args + 1] = "-Wl,-export_dynamic"
 	elseif platform == "windows" then

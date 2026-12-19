@@ -17,7 +17,6 @@ const json = require("json")
 
 local api = {}
 
----@return string
 local function defaultUserAgent()
 	local ok, version = pcall(require, "lde.version")
 	return "lde/" .. (ok and tostring(version) or "0.11.2")
@@ -40,7 +39,6 @@ end
 
 ---@param data table?
 ---@param status integer
----@return string
 local function messageFor(data, status)
 	if type(data) == "table" and type(data.message) == "string" and data.message ~= "" then
 		return data.message
@@ -49,9 +47,9 @@ local function messageFor(data, status)
 end
 
 ---@class lde.github.Api
----@field request fun(method: string, path: string, body: table?, opts?: table?): (table?, integer, string?)
----@field fetchRaw fun(url: string, opts?: table?): (string?, integer, string?)
----@field fetchFile fun(path: string, opts?: table?): (string?, integer, string?)
+---@field request fun(method: string, path: string, body: table?, opts: table?): table?, integer, string?
+---@field fetchRaw fun(url: string, opts: table?): string?, integer, string?
+---@field fetchFile fun(path: string, opts: table?): string?, integer, string?
 ---@field setToken fun(token: string?)
 
 ---@param opts lde.github.ApiOptions?
@@ -65,7 +63,6 @@ function api.new(opts)
 	local onUnauthorized = opts.onUnauthorized
 
 	---@param pathOrUrl string
-	---@return string
 	local function absolute(pathOrUrl)
 		if pathOrUrl:match("^https?://") then return pathOrUrl end
 		if pathOrUrl:sub(1, 1) ~= "/" then pathOrUrl = "/" .. pathOrUrl end
@@ -217,6 +214,7 @@ function api.new(opts)
 	end
 
 	---@param freshToken string?
+	---@return nil
 	local function setToken(freshToken)
 		token = freshToken
 	end

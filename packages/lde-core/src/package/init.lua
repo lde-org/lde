@@ -20,6 +20,9 @@ const process = require("process")
 ---@field hasBuildDeps boolean? # false = pure-Lua builtin install that never reads dependency build outputs
 ---@field isRockspec boolean? # true when opened from a *.rockspec (no lde.json)
 ---@field rockspecData rocked.raw.Output? # parsed rockspec, when isRockspec
+---@field features string[]? # enabled feature flags (see Package:setFeatures)
+---@field Config lde.Package.ConfigClass # the config module table
+---@field build fun(package: lde.Package, destinationPath: string?, opts: { async: boolean? }?): boolean?, lde.install.DeferredBuild?
 const Package = {}
 Package.__index = Package
 
@@ -387,8 +390,8 @@ end
 --- tree, outdated — reads dependencies through here.
 ---@param depInfo lde.Package.Config.Dependency
 ---@param lockedEntry lde.Lockfile.Dependency
----@return lde.Package.Config.Dependency
 local function mergeLockedEntry(depInfo, lockedEntry)
+	---@type lde.Package.Config.Dependency
 	local merged = {}
 	for k, v in pairs(depInfo) do merged[k] = v end
 	for k, v in pairs(lockedEntry) do
@@ -558,6 +561,7 @@ Package.bundle              = lazyRequire("lde-core.package.bundle")
 Package.compile             = lazyRequire("lde-core.package.compile")
 Package.bloat               = lazyRequire("lde-core.package.bloat")
 Package.runFile             = lazyRequire("lde-core.package.run").runFile
+Package.runFilePrepared     = lazyRequire("lde-core.package.run").runFilePrepared
 Package.runString           = lazyRequire("lde-core.package.run").runString
 Package.createState         = lazyRequire("lde-core.package.run").createState
 Package.runTests            = lazyRequire("lde-core.package.test")

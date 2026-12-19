@@ -40,7 +40,7 @@ end
 ---@param opts lde.childPool.Opts
 function childPool.run(opts)
 	const execPath = assert(env.execPath(), "no executable path")
-	const scratch = path.join(env.tmpdir(), opts.prefix .. "-" .. tostring({}):match("0x(%x+)$"))
+	const scratch = path.join(env.tmpdir(), opts.prefix .. "-" .. (tostring({}):match("0x(%x+)$") or tostring(os.time())))
 	fs.mkdirAll(scratch)
 
 	---@type lde.childPool.Entry[]

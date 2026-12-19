@@ -140,9 +140,8 @@ end
 ---@param memprof boolean?
 ---@param memgraph string?
 ---@return boolean?
----@return string
-local function runFile(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
-	package:build()
+---@return string?
+local function runFileEntry(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
 	local config = package:readConfig()
 
 	if not scriptPath then
@@ -153,7 +152,7 @@ local function runFile(package, scriptPath, args, vars, cwd, profile, flamegraph
 		end
 
 		scriptPath = config.bin
-			and path.join(package:getTargetDir(), (config.bin:gsub("%.tl$", ".lua"):gsub("%.moon$", ".lua")))
+			and path.join(package:getTargetDir(), (config.bin:gsub("%.tl$", ".lua")))
 			or path.join(package:getTargetDir(), "init.lua")
 	end
 
@@ -183,6 +182,44 @@ local function runFile(package, scriptPath, args, vars, cwd, profile, flamegraph
 		return nil, "Profiling is only supported when engine is 'lde'"
 	end
 	return runFileWithLuaCLI(package, scriptPath, args, vars, engine, cwd --[[@as string]])
+end
+
+--- Run a package entry point after its caller already built the package.
+---@param package lde.Package
+---@param scriptPath string?
+---@param args string[]?
+---@param vars table<string, string>?
+---@param cwd string?
+---@param profile boolean?
+---@param flamegraph string?
+---@param profileJson string?
+---@param preload table<string, function>?
+---@param jit boolean?
+---@param memprof boolean?
+---@param memgraph string?
+---@return boolean?
+---@return string?
+local function runFilePrepared(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+	return runFileEntry(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+end
+
+---@param package lde.Package
+---@param scriptPath string?
+---@param args string[]?
+---@param vars table<string, string>?
+---@param cwd string?
+---@param profile boolean?
+---@param flamegraph string?
+---@param profileJson string?
+---@param preload table<string, function>?
+---@param jit boolean?
+---@param memprof boolean?
+---@param memgraph string?
+---@return boolean?
+---@return string?
+local function runFile(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+	package:build()
+	return runFileEntry(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
 end
 
 ---@param package lde.Package
@@ -229,6 +266,7 @@ local function createStateForPackage(package, opts)
 end
 
 run.runFile = runFile
+run.runFilePrepared = runFilePrepared
 run.runString = runString
 run.createState = createStateForPackage
 run.getLuaPaths = getLuaPathsForPackage

@@ -88,7 +88,7 @@ local function searchRocks(query)
 	---@type lde.search.Result[]
 	local results = {}
 	for _, name in ipairs(lde.util.getManifestNames()) do
-		if name:lower():find(query, 1, true) then
+		if type(name) == "string" and name:lower():find(query, 1, true) then
 			results[#results + 1] = { name = name, kind = "rocks" }
 		end
 	end
@@ -272,7 +272,8 @@ local function search(args)
 
 	for _, r in ipairs(results) do r.rank = rank(query, r.name, r.description) end
 	table.sort(results, function(a, b)
-		if a.rank ~= b.rank then return a.rank < b.rank end
+		const aRank, bRank = a.rank or 0, b.rank or 0
+		if aRank ~= bRank then return aRank < bRank end
 		if a.kind ~= b.kind then return a.kind == "registry" end
 		return a.name < b.name
 	end)

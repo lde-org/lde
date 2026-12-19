@@ -74,7 +74,6 @@ end
 
 ---@param entry string
 ---@param packageName string?
----@return boolean
 local function isModuleName(entry, packageName)
 	if not packageName then return false end
 	local prefix = packageName .. "."
@@ -126,7 +125,7 @@ function features.parse(declared, packageName)
 			---@type lde.Package.Config.FeatureDefinition
 			const split = {}
 			for _, entry in ipairs(def) do
-				if isModuleName(entry, packageName) then
+				if packageName and isModuleName(entry, packageName) then
 					-- Offset is always in range: only reachable with a prefix.
 					local modulePath = entry:sub(#packageName + 2):gsub("%.", "/")
 					split.modules = split.modules or {}
@@ -287,7 +286,9 @@ function features.excludesFor(modulesDir, alias, lockEntry)
 	if content then
 		const ok, decoded = pcall(json.decode, content)
 		if ok and type(decoded) == "table" then
-			local defs = features.parse(decoded.features, decoded.name or alias)
+			local declared = require("lde-core.util").asObject(decoded.features)
+			local name = type(decoded.name) == "string" and decoded.name or alias
+			local defs = declared and features.parse(declared, name) or nil
 			if defs then
 				return features.excludes(defs, lockEntry?.features)
 			end

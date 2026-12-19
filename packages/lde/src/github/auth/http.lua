@@ -5,7 +5,6 @@ const json = require("json")
 local http = {}
 
 ---@param value string
----@return string
 local function urlEncode(value)
 	return (value:gsub("([^%w%-_%.~])", function(c)
 		return string.format("%%%02X", string.byte(c))
@@ -13,7 +12,6 @@ local function urlEncode(value)
 end
 
 ---@param fields table<string, string>
----@return string
 local function formEncode(fields)
 	local parts = {}
 	for key, value in pairs(fields) do
@@ -71,7 +69,7 @@ function http.asNumber(value)
 end
 
 ---@class lde.github.AuthHttpOpts
----@field http fun(opts: table): (table?, string?)
+---@field http fun(opts: table): table? # transport; a second return, when given, is the error
 ---@field userAgent string
 ---@field apiUrl string
 

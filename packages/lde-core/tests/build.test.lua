@@ -6,7 +6,6 @@ const fs = require("fs")
 const env = require("env")
 local path = require("path")
 const json = require("json")
-const util = require("util")
 const process = require("process")
 
 local tmpBase = path.join(env.tmpdir(), "lde-build-tests")
@@ -1241,7 +1240,7 @@ test.it("runTests with path-like filter containing glob resolves and matches", f
 end)
 
 --
--- runTests: Teal (.tl) and Moonscript (.moon) test files are compiled to Lua
+-- runTests: Teal (.tl) test files are compiled to Lua
 -- in target/tests before running, mirroring how build() compiles src/.
 --
 
@@ -1267,28 +1266,6 @@ end)
 	-- Compiled Lua landed in target/tests as a real dir (not a symlink).
 	test.truthy(fs.exists(targetTestsFile(dir, "a.test.lua")))
 	test.falsy(fs.islink(path.join(dir, "target", "tests")))
-end)
-
-test.it("runTests compiles Moonscript (.moon) test files before running", function()
-	local dir = makePackageWithSrc("runtests-moon", { ["init.lua"] = 'return true' })
-
-	local testsDir = path.join(dir, "tests")
-	fs.mkdir(testsDir)
-	fs.write(path.join(testsDir, "a.test.moon"), util.dedent([[
-		t = require("lde-test")
-		t.it "moon test passes", ->
-			t.equal 40 + 2, 42
-	]]))
-
-	local pkg = assert(lde.Package.open(dir))
-	local results = pkg:runTests()
-
-	test.equal(results.failures, 0)
-	test.equal(#results.files, 1)
-	test.equal(results.files[1].file, "a.test.lua")
-	test.truthy(fs.exists(targetTestsFile(dir, "a.test.lua")))
-	-- Moonscript sources don't survive in the compiled output.
-	test.falsy(fs.exists(targetTestsFile(dir, "a.test.moon")))
 end)
 
 test.it("runTests maps .tl filters onto the compiled test file", function()
@@ -2061,8 +2038,8 @@ build:write("deps.txt", dep)
 
 	local pkg = assert(lde.Package.open(dir))
 	local outputDir = path.join(dir, "target", pkg:getName())
-	local ok, err = pkg:build(outputDir)
-	test.truthy(ok, err)
+	local ok = pkg:build(outputDir)
+	test.truthy(ok)
 	test.equal(fs.read(path.join(outputDir, "deps.txt")), path.join(dir, "target", "dep"))
 end)
 
@@ -2099,7 +2076,7 @@ assert(shellContent:match("hello"), "sh/read mismatch: " .. shellContent)
 
 	-- Verify end result
 	test.equal(fs.read(path.join(outputDir, "hello.txt")), "world")
-	test.truthy(fs.read(path.join(outputDir, "shell.txt")):match("hello"))
+	test.truthy(assert(fs.read(path.join(outputDir, "shell.txt"))):match("hello"))
 end)
 
 test.it("build script lde-build scan lists files recursively and filters by glob", function()

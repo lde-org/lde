@@ -52,15 +52,15 @@
 ---@field semver? lde.RegistrySemver
 ---@field git? (fun(): lde.RegistryGit) # lazy git2-sys wrapper; nil when the registry can't sync
 ---@field decodeJson? (fun(content: string): table?, string?) # safe JSON decode
----@field raise? fun(message: string)
+---@field raise? fun(message: string): never
 
 ---@class lde.Registry
 ---@field fs lde.RegistryFs
 ---@field path lde.RegistryPath
 ---@field semver lde.RegistrySemver
 ---@field git (fun(): lde.RegistryGit)? # lazy git2-sys wrapper; nil when the registry can't sync
----@field decodeJson (fun(content: string): table?, string?)? # safe JSON decode
----@field raise fun(message: string) # error raiser; production wires lde.error.raise
+---@field decodeJson (fun(content: string): table?, string?) # safe JSON decode
+---@field raise fun(message: string): never # error raiser; production wires lde.error.raise
 ---@field dirFn fun(): string # registry checkout directory (dynamic: honors --tree)
 ---@field url string # registry git URL
 ---@field isSynced boolean? # only sync once per process
@@ -195,7 +195,7 @@ function Registry:lookup(name)
 
 	local portfile, perr = self.decodeJson(content)
 	if not portfile then
-		return nil, "Invalid portfile for '" .. name .. "': " .. perr
+		return nil, "Invalid portfile for '" .. name .. "': " .. (perr or "invalid JSON")
 	end
 	return portfile, nil
 end

@@ -4,6 +4,7 @@ local highlight = require("ansi.highlight")
 
 -- The codes ansi would emit in this environment (empty when colors are
 -- disabled, e.g. piped output) — the tests must pass in both modes.
+---@param name ansi.Color
 local function code(name)
 	return ansi.colorize(name, ""):match("^\27%[[%d;]*m") or ""
 end

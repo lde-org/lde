@@ -121,10 +121,11 @@ build = {
 test.it("should be able to parse busted's rockspec", function()
 	local ok, parsed = rocked.parse(BUSTED_ROCKSPEC)
 	if not ok then
-		error("Failed to parse rockspec: " .. parsed)
+		error("Failed to parse rockspec: " .. tostring(parsed))
 	end ---@cast parsed rocked.raw.Output
 	test.equal(parsed.package, "busted")
 	test.equal(parsed.build.type, "builtin")
+	test.truthy(parsed.dependencies, "rockspec must declare dependencies")
 	test.equal(parsed.dependencies[2], "lua_cliargs >= 3.0")
 end)
 
@@ -202,6 +203,7 @@ test.it("sandbox accepts a data-only rockspec", function()
 	end ---@cast parsed rocked.raw.Output
 	test.equal(parsed.package, "data-only")
 	test.equal(parsed.source.tag, "v1.0.1")
+	test.truthy(parsed.build.modules, "rockspec must declare modules")
 	test.equal(parsed.build.modules["data_only"], "src/init.lua")
 end)
 
@@ -434,6 +436,7 @@ test.it("runBackend surfaces backend errors", function()
 		packagePath = path.join(base, "?.lua") .. ";" .. path.join(base, "?", "init.lua"),
 	})
 	test.falsy(ok)
+	test.truthy(err, "expected a backend error")
 	test.includes(err, "boom")
 end)
 

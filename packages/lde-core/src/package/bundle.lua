@@ -25,15 +25,18 @@ local function escapeString(s)
 	return (string.gsub(s, '[\\\"\n\r\t\a\b\f\v]', stringEscapes))
 end
 
+---@param c string
+local function escapeByte(c)
+	const b = string.byte(c)
+	if b >= 32 and b < 127 and c ~= '"' and c ~= '\\' then
+		return c
+	end
+	return string.format("\\x%02x", b)
+end
+
 ---@param s string
 local function escapeBytes(s)
-	return (string.gsub(s, ".", function(c)
-		const b = string.byte(c)
-		if b >= 32 and b < 127 and c ~= '"' and c ~= '\\' then
-			return c
-		end
-		return string.format("\\x%02x", b)
-	end))
+	return (string.gsub(s, ".", escapeByte))
 end
 
 ---@param relativePath string
@@ -46,7 +49,7 @@ end
 local function compileBytecode(content, chunkName)
 	const fn, err = loadstring(content, chunkName)
 	if not fn then
-		lde.error.raise("Failed to compile " .. chunkName .. ": " .. err)
+		lde.error.raise("Failed to compile " .. chunkName .. ": " .. (err or "unknown error"))
 	end ---@cast fn -nil
 	return string.dump(fn)
 end
@@ -94,7 +97,7 @@ local function entryModuleName(package)
 	const bin = package:readConfig().bin
 	if not bin then return name end
 
-	local dotted = bin:gsub("%.lua$", ""):gsub("%.tl$", ""):gsub("%.moon$", "")
+	local dotted = bin:gsub("%.lua$", ""):gsub("%.tl$", "")
 	dotted = dotted:gsub("[/\\]", "."):gsub("%.?init$", "")
 	if dotted == "" then return name end
 	return name .. "." .. dotted

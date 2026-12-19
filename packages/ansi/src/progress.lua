@@ -177,7 +177,7 @@ local function progress(label, opts)
 
 		local line = colors.gray .. livePrefix .. colors.reset .. label
 		if barStr then
-			line ..= " " .. barStr .. " " .. pct
+			line ..= " " .. barStr .. " " .. (pct or "")
 		end
 		if info then
 			line ..= " " .. info
@@ -392,9 +392,9 @@ end
 -- download bars. dltotal is 0 when the server sends no Content-Length, so the
 -- bar stays indeterminate and only the transferred byte count is shown.
 ---@param bar ansi.Progress
----@return fun(dltotal: number, dlnow: number)
+---@return fun(dltotal: number, dlnow: number, ultotal: number, ulnow: number): boolean|number|nil
 local function downloadProgress(bar)
-	return function(dltotal, dlnow)
+	return function(dltotal, dlnow, _ultotal, _ulnow)
 		const ratio = dltotal > 0 ? dlnow / dltotal : nil
 		const info = dltotal > 0
 			and (formatBytes(dlnow) .. " / " .. formatBytes(dltotal))

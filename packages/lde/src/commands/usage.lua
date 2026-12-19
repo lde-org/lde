@@ -56,7 +56,7 @@ local commands = {
 	},
 	test = {
 		usage = "lde test [<filter>...]",
-		description = "Run all *.test.lua files (Teal .tl and Moonscript .moon tests are compiled first), or every package's tests when run outside a package.",
+		description = "Run all *.test.lua files (Teal .tl tests are compiled first), or every package's tests when run outside a package.",
 		arguments = "<filter>  Optional glob patterns limiting which test files run",
 		options = {
 			["--watch"] = { desc = "Re-run tests on file changes" },
@@ -66,22 +66,22 @@ local commands = {
 		},
 	},
 	new = {
-		usage = "lde new [<name>] [--type <blank|library>] [--language <lua|teal|moonscript>] [--name <pkg>]",
+		usage = "lde new [<name>] [--type <blank|library>] [--language <lua|teal>] [--name <pkg>]",
 		description = "Create a new project directory with a package skeleton. Prompts interactively for the project name, type, language, and package name; flags skip the prompts.",
 		arguments = "<name>  Project name, also used as the directory name (prompted for when omitted)",
 		options = {
 			["--type"] = { arg = "blank|library", desc = "Scaffold a blank runnable app or a library module (default: blank)" },
-			["--language"] = { arg = "lua|teal|moonscript", desc = "Entry point language; teal adds a check script and tlconfig.lua (default: lua)" },
+			["--language"] = { arg = "lua|teal", desc = "Entry point language; teal adds a check script and tlconfig.lua (default: lua)" },
 			["--name"] = { arg = "pkg", desc = "Manifest name (default: the directory name)" },
 		},
 	},
 	init = {
-		usage = "lde init [<path>] [--type <blank|library>] [--language <lua|teal|moonscript>] [--name <pkg>]",
+		usage = "lde init [<path>] [--type <blank|library>] [--language <lua|teal>] [--name <pkg>]",
 		description = "Initialize a directory as an lde project (defaults to the current directory). Prompts for project type, language, and package name interactively, unless flags are given.",
 		arguments = "<path>  Directory to initialize (default: current directory)",
 		options = {
 			["--type"] = { arg = "blank|library", desc = "Scaffold a blank runnable app or a library module (default: blank)" },
-			["--language"] = { arg = "lua|teal|moonscript", desc = "Entry point language; teal adds a check script and tlconfig.lua (default: lua)" },
+			["--language"] = { arg = "lua|teal", desc = "Entry point language; teal adds a check script and tlconfig.lua (default: lua)" },
 			["--name"] = { arg = "pkg", desc = "Manifest name (default: the directory name)" },
 		},
 	},

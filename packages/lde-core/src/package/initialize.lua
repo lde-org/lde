@@ -59,12 +59,11 @@ end
 
 ---@class lde.Package.InitOptions
 ---@field type "blank"|"library"? # blank = runnable hello-world app (default), library = module entry point
----@field language "lua"|"teal"|"moonscript"? # default "lua"; teal adds a `check` script and tlconfig.lua
+---@field language "lua"|"teal"? # default "lua"; teal adds a `check` script and tlconfig.lua
 ---@field name string? # manifest name override (default: directory basename)
 
 ---@param projectType "blank"|"library"
----@param language "lua"|"teal"|"moonscript"
----@return string
+---@param language "lua"|"teal"
 local function entryContent(projectType, language)
 	if projectType == "library" then
 		if language == "teal" then
@@ -75,15 +74,6 @@ local function entryContent(projectType, language)
 				function M.greet(name: string): string
 					return "Hello, " .. name .. "!"
 				end
-
-				return M
-			]])
-		elseif language == "moonscript" then
-			return util.dedent([[
-				M = {}
-
-				-- Greets a name with a friendly message.
-				M.greet = (name) -> "Hello, " .. name .. "!"
 
 				return M
 			]])
@@ -107,10 +97,6 @@ local function entryContent(projectType, language)
 		return util.dedent([[
 			local name: string = "world"
 			print("Hello, " .. name .. "!")
-		]])
-	elseif language == "moonscript" then
-		return util.dedent([[
-			print "Hello, world!"
 		]])
 	end
 
@@ -136,8 +122,8 @@ local function initPackage(dir, opts)
 	end
 
 	const language = opts.language or "lua"
-	if language ~= "lua" and language ~= "teal" and language ~= "moonscript" then
-		lde.error.raise("Unknown language: " .. language .. " (expected 'lua', 'teal', or 'moonscript')")
+	if language ~= "lua" and language ~= "teal" then
+		lde.error.raise("Unknown language: " .. language .. " (expected 'lua' or 'teal')")
 	end
 
 	local packageName = path.basename(dir)
@@ -204,7 +190,7 @@ local function initPackage(dir, opts)
 		end
 	end
 
-	-- lua-language-server only understands Lua sources, so skip .luarc.json for Teal/Moonscript; never touch an existing file.
+	-- lua-language-server only understands Lua sources, so skip .luarc.json for Teal; never touch an existing file.
 	if language == "lua" then
 		local luarcPath = path.join(dir, ".luarc.json")
 		if not fs.exists(luarcPath) then
@@ -245,9 +231,7 @@ local function initPackage(dir, opts)
 
 	local src = package:getSrcDir()
 	if not fs.exists(src) then
-		const entryFile = language == "teal" and "init.tl"
-			or language == "moonscript" and "init.moon"
-			or "init.lua"
+		const entryFile = language == "teal" and "init.tl" or "init.lua"
 
 		fs.mkdir(src)
 		writeText(path.join(src, entryFile), entryContent(projectType, language))

@@ -31,11 +31,13 @@ local function readPeakRSS(pid)
 		local status = f:read("*a")
 		f:close()
 		local kb = status:match("VmHWM:%s*(%d+) kB")
-		return kb and tonumber(kb) * 1024 or nil
+		const value = kb and tonumber(kb)
+		return value and value * 1024 or nil
 	elseif ffi.os == "OSX" then
 		local code, out = process.exec("ps", { "-o", "rss=", "-p", tostring(pid) })
 		local kb = code == 0 and out and out:match("(%d+)")
-		return kb and tonumber(kb) * 1024 or nil
+		const value = kb and tonumber(kb)
+		return value and value * 1024 or nil
 	else
 		-- Windows: PeakWorkingSet64 is the peak working set so far, in bytes.
 		local code, out = process.exec("powershell", { "-NoProfile", "-Command",
@@ -74,9 +76,14 @@ local function sysinfo()
 		row("CPU Cores", read("sh", { "-c", "nproc 2>/dev/null || sysctl -n hw.logicalcpu" }))
 
 		local meminfo = read("sh", { "-c", "grep MemTotal /proc/meminfo" })
-		local memGB = meminfo and meminfo:match("(%d+)") and
-			("%d GB"):format(tonumber(meminfo:match("(%d+)")) / 1024 / 1024) or
-			read("sh", { "-c", "sysctl -n hw.memsize | awk '{print int($1/1073741824) \" GB\"}'" })
+		local memKB = meminfo and meminfo:match("(%d+)")
+		local memValue = memKB and tonumber(memKB)
+		local memGB
+		if memValue then
+			memGB = ("%d GB"):format(memValue / 1024 / 1024)
+		else
+			memGB = read("sh", { "-c", "sysctl -n hw.memsize | awk '{print int($1/1073741824) \" GB\"}'" })
+		end
 		row("Total Memory", memGB)
 		row("Platform", read("uname", { "-m" }))
 	end
@@ -105,16 +112,9 @@ local function failureMsg(code, err)
 	return "unknown error"
 end
 
---- Child handle shape, declared locally: the `process` class is only reachable
---- through a symlinked target dir here, which the checker cannot resolve.
----@class bench.Child
----@field kill fun(self: bench.Child, force: boolean?)
----@field wait fun(self: bench.Child): number?, string?, string?
----@field poll fun(self: bench.Child): number?
-
 ---@class bench.Options
 ---@field tool string
----@field spawn fun(): bench.Child?, string? # spawn the command to time
+---@field spawn fun(): process.Child?, string? # spawn the command to time
 ---@field prepare fun()?
 ---@field warmup integer?
 ---@field runs integer?
@@ -293,7 +293,6 @@ local CASES = {
 ---@param tool string
 ---@param treeDir string
 ---@param case bench.Case
----@return string[]
 local function installArgv(tool, treeDir, case)
 	local argv = { "--tree", treeDir, "install", TOOLS[tool].rockPrefix .. case.rock }
 	if case.isLxNoPrompt and tool == "lx" then

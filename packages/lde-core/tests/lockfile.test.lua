@@ -18,7 +18,8 @@ test.it("Lockfile.new creates a lockfile with version and dependencies", functio
 	})
 
 	test.equal(lf:getVersion(), "1")
-	test.equal(lf:getDependency("foo").path, "../foo")
+	local dep = assert(lf:getDependency("foo"))
+	test.equal(dep.path, "../foo")
 end)
 
 test.it("Lockfile.new with empty dependencies", function()

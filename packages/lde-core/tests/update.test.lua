@@ -104,7 +104,9 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("updateDependencies re-pins a git de
 	})
 	local pkg = assert(lde.Package.open(dir))
 	pkg:installDependencies()
-	local before = pkg:readLockfile():getDependency("update-move").commit
+	local lockfile = assert(pkg:readLockfile())
+	local dep = assert(lockfile:getDependency("update-move"))
+	local before = dep.commit
 
 	-- The repo moves forward; updateDependencies must pin the new commit in the
 	-- lockfile (and only the lockfile — getDependencies reports from it).
@@ -119,7 +121,9 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("updateDependencies re-pins a git de
 	test.equal(results["update-move"].updated, true)
 	test.includes(results["update-move"].message, "->")
 
-	const after = pkg:readLockfile():getDependency("update-move").commit
+	local afterLockfile = assert(pkg:readLockfile())
+	const afterDep = assert(afterLockfile:getDependency("update-move"))
+	const after = afterDep.commit
 	test.truthy(after ~= before, "lockfile commit must move to the new HEAD")
 
 	-- A fresh install from the updated lockfile materializes the new content.
@@ -144,14 +148,18 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("updateDependencies leaves a git dep
 	local results = pkg:updateDependencies()
 	test.equal(results["update-pinned"].updated, false)
 	test.includes(results["update-pinned"].message, "pinned")
-	test.equal(pkg:readLockfile():getDependency("update-pinned").commit, pinned,
+	local pinnedLockfile = assert(pkg:readLockfile())
+	local pinnedDep = assert(pinnedLockfile:getDependency("update-pinned"))
+	test.equal(pinnedDep.commit, pinned,
 		"a lde.json commit pin must survive update")
 
 	-- And the next install still materializes the pinned commit.
 	pkg:installDependencies()
 	test.falsy(fs.exists(path.join(dir, "target", "update-pinned", "v2.lua")),
 		"a pinned commit must not be replaced by the new HEAD")
-	test.equal(pkg:readLockfile():getDependency("update-pinned").commit, pinned)
+	local repinnedLockfile = assert(pkg:readLockfile())
+	local repinnedDep = assert(repinnedLockfile:getDependency("update-pinned"))
+	test.equal(repinnedDep.commit, pinned)
 end)
 
 test.skipIf(env.var("ANDROID_ROOT") ~= nil)("install re-pins a git dep whose lockfile records a different commit", function()
@@ -168,13 +176,16 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("install re-pins a git dep whose loc
 	commitMore(repoDir, "src/v2.lua", 'return "v2"')
 	const moved = gitHead(repoDir)
 	local lockfile = assert(pkg:readLockfile())
-	lockfile:getDependency("update-heal").commit = moved
+	local dep = assert(lockfile:getDependency("update-heal"))
+	dep.commit = moved
 	lockfile:save()
 
 	-- The manifest is the source of truth: install must go back to the pinned
 	-- commit and re-pin the lockfile, never materialize the stray one.
 	pkg:installDependencies()
-	test.equal(pkg:readLockfile():getDependency("update-heal").commit, pinned,
+	local healedLockfile = assert(pkg:readLockfile())
+	local healedDep = assert(healedLockfile:getDependency("update-heal"))
+	test.equal(healedDep.commit, pinned,
 		"the lockfile must be re-pinned to the lde.json commit")
 	test.falsy(fs.exists(path.join(dir, "target", "update-heal", "v2.lua")),
 		"the stray commit must not be installed")

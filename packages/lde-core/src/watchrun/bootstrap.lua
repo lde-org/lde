@@ -19,7 +19,7 @@ local ENTRY_OWNER = "@entry"
 
 local function canonicalKey(key)
 	if key:sub(1, 4) == "src:" then
-		return (key:gsub("%.tl$", ".lua"):gsub("%.moon$", ".lua"))
+		return (key:gsub("%.tl$", ".lua"))
 	end
 	return key
 end

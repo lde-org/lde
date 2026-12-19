@@ -59,7 +59,7 @@ end
 --- (e.g. YAML_DIR=/opt/homebrew). A missing dependency must fail here: an
 --- unresolvable $(YAML_DIR) substitutes to "" and build tools like luke then read
 --- the resulting "YAML_DIR=" argument as a build target.
----@param extDeps table<string, table|string> # spec.external_dependencies
+---@param extDeps table<string, { library?: string|string[], header?: string|string[], program?: string|string[] }|string> # spec.external_dependencies
 ---@param vars table<string, string> # receives NAME_DIR/NAME_BINDIR/NAME_INCDIR/NAME_LIBDIR
 ---@param packageName string # for the error message
 ---@return string? err

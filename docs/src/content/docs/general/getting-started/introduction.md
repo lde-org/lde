@@ -9,7 +9,7 @@ order: 0
 
 - **It already works with your projects**. Just run `ldx rocks:tl` and `lde add rocks:luasocket`
 - You're on windows and want lua on your system without setting up a full C toolchain.
-- It works with your language. `lde ./foo.tl` and `lde ./foo.moon` just work.
+- It works with your language. `lde ./foo.tl` just works.
 - You want to ship a single binary to run your code to users without them needing lua.
 
 ## Getting Started
@@ -36,7 +36,6 @@ Select **blank** for now.
 ? Language
 > lua  Your typical lua project
   teal  Typed lua with type checking support
-  moonscript  A dynamically typed whitespace based language
 ```
 
 You can use whatever language you want. We'll use **lua**, of course.

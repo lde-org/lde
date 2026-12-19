@@ -11,7 +11,6 @@ portfile.MAX_TAG_LENGTH = 32
 portfile.TAG_PATTERN = "^[a-z][a-z0-9-]{0,31}$" -- displayed in errors; Lua patterns have no {n,m}
 
 ---@param tag string
----@return boolean
 local function isValidTag(tag)
 	-- Lua patterns cannot express {0,31}, so bound the length separately.
 	return #tag <= portfile.MAX_TAG_LENGTH and tag:match("^[a-z][a-z0-9-]*$") ~= nil
@@ -54,7 +53,6 @@ function portfile.normalizeTags(tags)
 end
 
 ---@param versions table?
----@return string[]
 local function sortedVersionKeys(versions)
 	---@type string[]
 	local keys = {}
@@ -109,7 +107,6 @@ end
 
 ---@param a string?
 ---@param b string?
----@return boolean
 local function sameGit(a, b)
 	if a == nil or b == nil then return a == b end
 	local function normalize(url)
