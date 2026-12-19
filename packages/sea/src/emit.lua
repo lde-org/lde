@@ -227,7 +227,10 @@ function emit.staticSymbols(artifacts, withPreload)
 		-- A worker thread's Lua state loads the program's bundled modules through `lde_preload`.
 		-- Registering it in the same table `ffi.C` consults makes it reachable from a state that
 		-- was not the one the program started in.
-		symDecls[#symDecls + 1] = "extern void lde_preload(lua_State*);"
+		-- The declaration carries the definition's export attribute: clang rejects a later
+		-- definition that adds `dllexport` to a function already declared without it.
+		symDecls[#symDecls + 1] = "#ifdef _WIN32\n__declspec(dllexport)\n#else\n"
+			.. "__attribute__((visibility(\"default\")))\n#endif\nextern void lde_preload(lua_State*);"
 		symTables[#symTables + 1] = "static const lde_sym_entry lde_preload_entries[] = {\n"
 			.. "\t{ \"lde_preload\", (void *)lde_preload },\n};\n"
 			.. "static lde_sym_table lde_preload_table = { lde_preload_entries, 1, NULL };"
