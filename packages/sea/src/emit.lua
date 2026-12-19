@@ -596,7 +596,9 @@ static int lde_loadlib_loader(lua_State* L) {
 
 	return {
 		includes = stdintInclude,
-		decls = libDeclsStr .. registerSyms .. bundleDecls .. loaderHelper .. "\n" .. loadlibHelper,
+		-- Each block starts on a line of its own: the symbol block opens with a preprocessor
+		-- directive, which only counts at the start of a line.
+		decls = libDeclsStr .. "\n" .. registerSyms .. bundleDecls .. loaderHelper .. "\n" .. loadlibHelper,
 		startup = libStartupStr,
 		shim = shimStartup,
 		shimRun = shimRun,
