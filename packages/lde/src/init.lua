@@ -121,10 +121,14 @@ local ok, boundaryErr = xpcall(function()
 		return
 	end
 
-	const commandName = args:pop()
-	if not commandName or commandName == "help" then
-		require("lde.commands.help").main(args)
-		return
+	-- `-e` and `--lua` run code rather than a command, so nothing after them names one.
+	local commandName
+	if not evalCode and not luaCliArgs then
+		commandName = args:pop()
+		if not commandName or commandName == "help" then
+			require("lde.commands.help").main(args)
+			return
+		end
 	end
 
 	-- Mirrors Package.open's discovery: a manifest or a standalone *.rockspec.
