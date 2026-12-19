@@ -310,8 +310,8 @@ local function bundlePackage(package, opts)
 		features.setTarget(target)
 	end
 	const ok, result = pcall(function()
-		package:build()
 		package:installDependencies()
+		package:build()
 		return bundleModules(package, {
 			bytecode = opts.bytecode,
 			raw = opts.raw,

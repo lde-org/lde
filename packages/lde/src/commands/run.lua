@@ -61,8 +61,8 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 		return
 	end
 
-	pkg:build()
 	pkg:installDependencies()
+	pkg:build()
 
 	const config = pkg:readConfig()
 	if name and config.scripts and config.scripts[name] then
@@ -216,8 +216,8 @@ local function run(args)
 		lde.error.raise(pkgErr or "No script file given")
 	end ---@cast pkg -nil
 
-	pkg:build()
 	pkg:installDependencies()
+	pkg:build()
 
 	const scripts = pkg:readConfig().scripts
 	local ok, err

@@ -135,7 +135,25 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 	const lua = require("lua-sys")
 	const Instance = require("lde-build.build")
 
-	const luaPath, luaCPath = require("lde-core.package.run").getLuaPaths(pkg)
+	local luaPath, luaCPath = require("lde-core.package.run").getLuaPaths(pkg)
+	-- A build script may require the dependencies it declares. They are where the install put
+	-- them: the package's own target/ when it is the project, its consumer's when it is being
+	-- installed as a dependency, so their directories lead the search.
+	const depRoots, seenRoot = {}, {}
+	for _, dir in pairs(deps or {}) do
+		const root = path.dirname(dir)
+		if not seenRoot[root] then
+			seenRoot[root] = true
+			depRoots[#depRoots + 1] = root
+		end
+	end
+	table.sort(depRoots)
+	const libSuffix = jit.os == "Windows" and "?.dll" or jit.os == "OSX" and "?.dylib" or "?.so"
+	for index = #depRoots, 1, -1 do
+		const root = depRoots[index]
+		luaPath = path.join(root, "?.lua") .. ";" .. path.join(root, "?", "init.lua") .. ";" .. luaPath
+		luaCPath = path.join(root, libSuffix) .. ";" .. luaCPath
+	end
 	local state = lua.new()
 	const g     = state:globals() --[[@as { package: { path: string?, cpath: string? }, [any]: any }]]
 	g.package.path  = luaPath

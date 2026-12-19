@@ -24,12 +24,13 @@ local function sync(args)
 	const start = ansi.now()
 	const opts = { summary = true, isLocked = args:flag("locked") }
 
-	-- Errors propagate to the CLI boundary, which renders them cleanly.
+	-- Errors propagate to the CLI boundary, which renders them cleanly. The package builds after
+	-- its dependencies, as each dependency does after its own: a build script may run them.
+	const runtime = pkg:installDependencies(nil, nil, nil, opts)
+	const dev = args:flag("production") ? nil : pkg:installDevDependencies(opts)
 	const rootBuild = timings ? timings.start("build " .. pkg:getName(), "build") : nil
 	pkg:build()
 	if timings and rootBuild then timings.finish(rootBuild) end
-	const runtime = pkg:installDependencies(nil, nil, nil, opts)
-	const dev = args:flag("production") ? nil : pkg:installDevDependencies(opts)
 
 	if (runtime and runtime.hasChanged) or (dev and dev.hasChanged) then
 		ansi.printf("{green}All dependencies installed successfully.")

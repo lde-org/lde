@@ -40,11 +40,12 @@ local function compilePackage(package, targetName, opts)
 	const nativeExts = nativeext.extsFor(target ? target.platform : nativeext.hostPlatform())
 
 	const ok, result = pcall(function()
+		-- The package builds after its dependencies: a build script may run them.
+		package:installDependencies()
 		const rootBuild = timings.active()
 			? timings.start("build " .. package:getName(), "build") : nil
 		package:build()
 		if rootBuild then timings.finish(rootBuild) end
-		package:installDependencies()
 
 		if target and target.kind == "apk" then
 			const bundleHandle = timings.active()

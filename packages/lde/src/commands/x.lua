@@ -13,8 +13,8 @@ const errorsnippet = require("lde.util.errorsnippet")
 ---@param cwd string
 local function executePackage(pkg, scriptArgs, cwd)
 	if compiled.applies(pkg) and compiled.run(pkg, scriptArgs, cwd) then return end
-	pkg:build()
 	pkg:installDependencies()
+	pkg:build()
 
 	const ok, result = pkg:runFilePrepared(nil, scriptArgs, nil, cwd)
 	if not ok then

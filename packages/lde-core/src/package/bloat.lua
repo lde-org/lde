@@ -30,8 +30,8 @@ const bundlePackage = require("lde-core.package.bundle")
 ---@param package lde.Package
 ---@return lde.bloat.Report
 local function analyze(package)
-	package:build()
 	package:installDependencies()
+	package:build()
 
 	const source = bundlePackage(package, { raw = true })
 	local rootName = package:getName()

@@ -613,6 +613,33 @@ f:close()
 	return dir
 end
 
+test.it("lde sync builds a package after its dependencies, so its build.lua can run them", function()
+	makeDep("sync-build-uses-dep-dep")
+	local dir = makeProject("sync-build-uses-dep", { ["sync-build-uses-dep-dep"] = { path = "../sync-build-uses-dep-dep" } })
+	fs.write(path.join(dir, "build.lua"), [[
+local value = require("sync-build-uses-dep-dep")
+assert(value == "sync-build-uses-dep-dep", "the dependency is installed before the build runs")
+]])
+	local ok, out = cli({ "sync" }, dir)
+	test.truthy(ok, "lde sync failed: " .. tostring(out))
+	test.truthy(fs.exists(path.join(dir, "target", "sync-build-uses-dep", ".lde-build-stamp")),
+		"the build script ran")
+end)
+
+test.it("lde sync builds a dependency whose build.lua runs that dependency's own dependency", function()
+	-- The middle package is installed as a dependency, so its dependencies live in the
+	-- consumer's target/, not its own: its build script must still find them.
+	makeDep("sync-chain-leaf")
+	local middle = makeProject("sync-chain-middle", { ["sync-chain-leaf"] = { path = "../sync-chain-leaf" } })
+	fs.write(path.join(middle, "build.lua"), [[
+assert(require("sync-chain-leaf") == "sync-chain-leaf", "the leaf is installed before the middle builds")
+]])
+	local dir = makeProject("sync-chain-top", { ["sync-chain-middle"] = { path = "../sync-chain-middle" } })
+	local ok, out = cli({ "sync" }, dir)
+	test.truthy(ok, "lde sync failed: " .. tostring(out))
+	test.truthy(fs.exists(path.join(dir, "target", "sync-chain-middle", "init.lua")))
+end)
+
 test.it("lde sync runs build.lua once and skips it while inputs are unchanged", function()
 	local dir = makeBuildProject("sync-build-skip", "build-count-skip.txt")
 

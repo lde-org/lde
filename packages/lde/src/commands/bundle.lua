@@ -36,8 +36,8 @@ local function bundle(args)
 	-- A host bundle's dependencies are built here; a target's are built by `bundle` itself, which
 	-- has to set the target before anything is built for it.
 	if not targetName then
-		pkg:build()
 		pkg:installDependencies()
+		pkg:build()
 	end
 
 	const result = pkg:bundle({ bytecode = args:flag("bytecode"), target = targetName })

@@ -103,8 +103,8 @@ local function installRocks(name)
 		-- No published .src.rock: classic synchronous path.
 		local pkg, _, perr = lde.util.openLuarocksPackage(rocksName, versionStr)
 		if not pkg then lde.error.raise(perr or "Failed to open package") end ---@cast pkg -nil
-		pkg:build()
 		pkg:installDependencies()
+		pkg:build()
 		lde.global.writeWrapper(pkg:getName(), nil, name)
 		return
 	end
@@ -116,8 +116,8 @@ local function installRocks(name)
 		-- Already materialized: classic path, a few ms on a warm tree.
 		local pkg, _, perr = lde.util.openLuarocksPackage(rocksName, versionStr)
 		if not pkg then lde.error.raise(perr or "Failed to open package") end ---@cast pkg -nil
-		pkg:build()
 		pkg:installDependencies()
+		pkg:build()
 		writeRocksReceipt(pkg, srcUrl, rocksName, versionStr)
 		lde.global.writeWrapper(pkg:getName(), nil, name)
 		return
@@ -211,8 +211,8 @@ local function install(args)
 	local pkg, err, hint = resolvePackage(args, { git = gitUrl, path = pathDir })
 	if not pkg then lde.error.raise(err, { hint = hint }) end ---@cast pkg -nil
 
-	pkg:build()
 	pkg:installDependencies()
+	pkg:build()
 
 	if name and name:match("^rocks:") then
 		lde.global.writeWrapper(pkg:getName(), nil, name)
