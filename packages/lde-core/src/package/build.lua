@@ -16,19 +16,56 @@ const featureFlags = require("lde-core.package.features")
 const currentlyBuilding = setmetatable({}, { __mode = "k" })
 const lock = require("lde-core.package.install.lock")
 
---- Read the target of a symbolic link on POSIX; nil where the platform has no cheap link target.
----@type (fun(path: string): string?)?
-local readlink
+--- Whether the link at `dest` already leads to `src`; nil where the platform cannot say cheaply.
+--- An up-to-date link is left alone: replacing it is a moment where `dest` may be missing, and on
+--- Windows, where a junction cannot be renamed over another, that moment is a delete and a create.
+---@type (fun(dest: string, src: string): boolean)?
+local linksTo
 if jit.os ~= "Windows" then
 	local ffi = require("ffi")
 	local declared = pcall(ffi.cdef, [[long readlink(const char *path, char *buf, size_t bufsiz);]])
 	if declared and pcall(function() return ffi.C.readlink end) then
 		local Buffer = ffi.typeof("char[?]")
 		local buffer = Buffer(4096)
-		readlink = function(p)
-			local length = ffi.C.readlink(p, buffer, 4096)
-			if length == nil or length < 0 then return nil end
-			return ffi.string(buffer, tonumber(length))
+		linksTo = function(dest, src)
+			local length = ffi.C.readlink(dest, buffer, 4096)
+			if length == nil or length < 0 then return false end
+			return ffi.string(buffer, tonumber(length)) == src
+		end
+	end
+else
+	local ffi = require("ffi")
+	-- A junction has no text target to read back; where it leads is the path Windows resolves
+	-- when it is opened, and the same call names the source directory, so the two compare.
+	local declared = pcall(ffi.cdef, [[
+		int lde_build_MultiByteToWideChar(unsigned int cp, unsigned long flags, const char *str, int len, uint16_t *wide, int wideLen) __asm__("MultiByteToWideChar");
+		void *lde_build_CreateFileW(const uint16_t *name, unsigned long access, unsigned long share, void *security, unsigned long disposition, unsigned long flags, void *template) __asm__("CreateFileW");
+		unsigned long lde_build_GetFinalPathNameByHandleW(void *file, uint16_t *path, unsigned long size, unsigned long flags) __asm__("GetFinalPathNameByHandleW");
+		int lde_build_CloseHandle(void *handle) __asm__("CloseHandle");
+	]])
+	if declared then
+		const WIDE = 32768
+		const wide = ffi.new("uint16_t[?]", WIDE)
+		const final = ffi.new("uint16_t[?]", WIDE)
+		const CP_UTF8, SHARE_ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS = 65001, 7, 3, 0x02000000
+		--- The resolved path a directory opens as, as UTF-16 code units in a string; nil when it
+		--- does not exist.
+		---@param p string
+		---@return string?
+		local function finalPath(p)
+			local units = ffi.C.lde_build_MultiByteToWideChar(CP_UTF8, 0, p, #p, wide, WIDE - 1)
+			if units <= 0 then return nil end
+			wide[units] = 0
+			local handle = ffi.C.lde_build_CreateFileW(wide, 0, SHARE_ALL, nil, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nil)
+			if ffi.cast("intptr_t", handle) == -1 then return nil end
+			local length = ffi.C.lde_build_GetFinalPathNameByHandleW(handle, final, WIDE, 0)
+			ffi.C.lde_build_CloseHandle(handle)
+			if length == 0 or length >= WIDE then return nil end
+			return ffi.string(final, length * 2)
+		end
+		linksTo = function(dest, src)
+			local leads = finalPath(dest)
+			return leads ~= nil and leads == finalPath(src)
 		end
 	end
 end
@@ -192,15 +229,16 @@ local function buildPackage(package, destinationPath, opts)
 			.. package:getName() .. "' (concurrent cache cleanup)")
 	end
 
-	-- A plain package is only a symlink to src/. On POSIX the link can be replaced atomically,
-	-- so an already-correct link needs neither the lock nor a relink, and a stale link is fixed
-	-- without serializing against other plain-package runs.
-	if readlink ~= nil and destinationPath == nil and opts == nil
+	-- A plain package is only a link to src/. An already-correct link needs neither the lock nor
+	-- a relink (on Windows a relink is a delete and a create, a moment the package is missing to
+	-- every process requiring it), and a stale link is fixed without serializing against other
+	-- plain-package runs.
+	if linksTo ~= nil and destinationPath == nil and opts == nil
 		and package.buildfn == nil and not fs.exists(package:getBuildScriptPath())
 		and not teal:hasSource(package:getSrcDir()) then
 		const srcDir = package:getSrcDir()
 		const dest = path.join(package:getModulesDir(), package:getName())
-		if not (fs.islink(dest) and readlink(dest) == srcDir) then
+		if not (fs.islink(dest) and linksTo(dest, srcDir)) then
 			const target = path.dirname(dest)
 			if not fs.isdir(target) then fs.mkdir(target) end
 			if not fs.islink(dest) and fs.isdir(dest) then fs.rmdir(dest) end

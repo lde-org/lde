@@ -12,7 +12,7 @@ local semver = require("semver")
 --- the fake works on Windows too, where path.join mixes separators
 --- (e.g. "/fake/registry\packages\foo.json").
 ---@param files table<string, string>?
----@return { read: fun(p: string): string?, exists: fun(p: string): boolean, mkdir: fun(p: string): boolean }
+---@return lde.RegistryFs
 local function fakeFs(files)
 	files = files or {}
 	---@param p string
@@ -26,7 +26,8 @@ local function fakeFs(files)
 		exists = function(p)
 			return files[norm(p)] ~= nil
 		end,
-		mkdir = || -> true,
+		move = || -> true,
+		rmdir = || -> true,
 	}
 end
 
@@ -196,17 +197,24 @@ end)
 -- sync
 --
 
-test.it("sync clones when the registry dir is missing", function()
+test.it("sync clones beside the registry dir and moves the whole clone in", function()
 	local clones, opens = 0, 0
+	local clonedInto, movedFrom, movedTo
 	local registry = Registry.new({
 		dirFn = function() return "/fake/registry" end,
-		fs = { read = || -> nil, exists = || -> false },
+		fs = {
+			read = || -> nil,
+			exists = || -> false,
+			move = function(from, to) movedFrom, movedTo = from, to; return true end,
+			rmdir = || -> true,
+		},
 		path = path,
 		semver = semver,
 		git = function()
 			return {
-				clone = function()
+				clone = function(_, dir)
 					clones += 1
+					clonedInto = dir
 					return { updateSubmodules = function() end }, nil
 				end,
 				open = function()
@@ -220,13 +228,41 @@ test.it("sync clones when the registry dir is missing", function()
 	registry:sync() -- second call must not clone again
 	test.equal(clones, 1)
 	test.equal(opens, 0)
+	-- A process reading the registry dir never sees a clone in progress.
+	test.notEqual(clonedInto, "/fake/registry")
+	test.equal(movedFrom, clonedInto)
+	test.equal(movedTo, "/fake/registry")
+end)
+
+test.it("sync keeps the clone another process moved in first", function()
+	local removed
+	local exists = false
+	local registry = Registry.new({
+		dirFn = function() return "/fake/registry" end,
+		fs = {
+			read = || -> nil,
+			exists = function() return exists end,
+			-- The other process's clone lands between this one's check and its move.
+			move = function() exists = true; return false end,
+			rmdir = function(p) removed = p; return true end,
+		},
+		path = path,
+		semver = semver,
+		raise = function(msg) error(msg, 0) end,
+		git = function()
+			return { clone = function(_, dir) return { updateSubmodules = function() end }, nil end }
+		end,
+	})
+	local ok, err = pcall(registry.sync, registry)
+	test.truthy(ok, tostring(err))
+	test.truthy(removed and removed ~= "/fake/registry", "the losing clone is removed: " .. tostring(removed))
 end)
 
 test.it("sync pulls when the registry dir exists", function()
 	local clones, opens = 0, 0
 	local registry = Registry.new({
 		dirFn = function() return "/fake/registry" end,
-		fs = { read = || -> nil, exists = || -> true },
+		fs = { read = || -> nil, exists = || -> true, move = || -> true, rmdir = || -> true },
 		path = path,
 		semver = semver,
 		git = function()
@@ -251,7 +287,7 @@ test.it("sync raises when the clone fails", function()
 	local raised
 	local registry = Registry.new({
 		dirFn = function() return "/fake/registry" end,
-		fs = { read = || -> nil, exists = || -> false },
+		fs = { read = || -> nil, exists = || -> false, move = || -> true, rmdir = || -> true },
 		path = path,
 		semver = semver,
 		raise = function(msg) raised = msg; error(msg, 0) end,
@@ -267,7 +303,7 @@ end)
 test.it("sync is a no-op without a git provider", function()
 	local registry = Registry.new({
 		dirFn = function() return "/fake/registry" end,
-		fs = { read = || -> nil, exists = || -> false },
+		fs = { read = || -> nil, exists = || -> false, move = || -> true, rmdir = || -> true },
 		path = path,
 		semver = semver,
 	})

@@ -28,6 +28,8 @@
 ---@class lde.RegistryFs
 ---@field read fun(p: string): string?
 ---@field exists fun(p: string): boolean
+---@field move fun(from: string, to: string): boolean?
+---@field rmdir fun(p: string): boolean?
 ---@field stat? fun(p: string): { modifyTime: number }?
 
 ---@class lde.RegistryPath
@@ -116,11 +118,25 @@ function Registry:sync()
 
 	local registryDir = self:getDir()
 	if not self.fs.exists(registryDir) then
-		local repo, err = git.clone(self.url, registryDir)
+		-- Cloned beside its place and moved in whole: processes started together (a parallel
+		-- `lde test`, one per package) all find the directory missing, and one that saw another's
+		-- half-written clone read no portfiles and reported every package as not in the registry.
+		const staging = registryDir .. ".tmp" .. (tostring({}):match("0x(%x+)$") or tostring(os.time()))
+		local repo, err = git.clone(self.url, staging)
 		if not repo then
+			self.fs.rmdir(staging)
 			self.raise("Failed to clone lde registry: " .. (err or "unknown error"))
 		end
 		if repo.updateSubmodules then repo:updateSubmodules() end
+		-- Windows cannot rename a directory while libgit2 holds its pack and index files open.
+		if repo.free then repo:free() end
+		if not self.fs.move(staging, registryDir) then
+			-- Another process moved its whole clone in first; that one is the registry.
+			self.fs.rmdir(staging)
+			if not self.fs.exists(registryDir) then
+				self.raise("Failed to move the cloned lde registry into " .. registryDir)
+			end
+		end
 	else
 		-- FETCH_HEAD is touched by every fetch; fs.stat may be absent on test doubles.
 		const fetchHead = self.path.join(registryDir, ".git", "FETCH_HEAD")
