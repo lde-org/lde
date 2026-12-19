@@ -325,17 +325,19 @@ test.it("lde test at a root leaves packages inside a suite's tests/ to that suit
 	fs.write(path.join(other, "tests", "b.test.lua"), 'local test = require("lde-test")\ntest.it("passes", function() end)')
 
 	local ok, out = ldecli({ "test", "--jobs", "4" }, tmpDir)
-	test.truthy(ok, "the root run passes: " .. tostring(out))
-	test.includes(out or "", "Running tests from 2 packages")
-	test.falsy((out or ""):find("No tests found", 1, true), "a fixture is not a package: " .. tostring(out))
+	test.truthy(ok, "the root run passes: " .. tostring(out)) ---@cast out -nil
+	-- GitHub Actions forces ANSI colors on even when stdout is a pipe, and the count is coloured.
+	out = out:gsub("\27%[[0-9;]*m", "")
+	test.includes(out, "Running tests from 2 packages")
+	test.falsy(out:find("No tests found", 1, true), "a fixture is not a package: " .. out)
 
 	-- A real package whose tests/ is empty is still one: the run names it, and an empty
 	-- suite stays visible instead of being mistaken for a fixture.
 	local empty = path.join(tmpDir, "empty")
 	fs.mkdirAll(path.join(empty, "tests"))
 	fs.write(path.join(empty, "lde.json"), json.encode({ name = "empty", version = "0.1.0" }))
-	ok, out = ldecli({ "test", "--jobs", "1" }, tmpDir)
-	test.includes(out or "", "Running tests from 3 packages")
+	ok, out = ldecli({ "test", "--jobs", "1" }, tmpDir) ---@cast out -nil
+	test.includes(out:gsub("\27%[[0-9;]*m", ""), "Running tests from 3 packages")
 
 	fs.rmdir(tmpDir)
 end)
