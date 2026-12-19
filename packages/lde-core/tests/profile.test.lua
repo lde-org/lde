@@ -296,8 +296,10 @@ test.it("memprof reports a growing main-chunk local as a leak suspect", function
 			return s
 		end
 		-- Runs for a fixed CPU time, not a fixed count: snapshots are due at 10, 20, 40...
-		-- profiled ms, and a fast runner finished a fixed count before the second one.
-		local round, stopAt = 0, os.clock() + 0.3
+		-- profiled ms, and a fast runner finished a fixed count before the second one. A
+		-- virtual machine's profiler timer can deliver samples late and coarsely, so the run
+		-- spans enough due points (up to 640 ms) that two of them land whatever the timer does.
+		local round, stopAt = 0, os.clock() + 1.0
 		while os.clock() < stopAt do
 			round = round + 1
 			store[#store + 1] = string.rep("x", 1024) .. round
