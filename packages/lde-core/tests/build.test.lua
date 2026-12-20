@@ -2195,12 +2195,16 @@ EXPORT int probe_value(void) { return 42; }
 	test.truthy(hasArg(collected.libs, "-Wl,-weak_framework,Bar"), "a weak framework must be folded into one token")
 	test.truthy(hasArg(collected.libs, "-lm"), "ordinary linker flags must stay unchanged")
 
-	-- A recovered host object must be refused when compiling for another arch.
+	-- A recovered host object must be refused when compiling for another arch. The target is a
+	-- plain cross triple rather than Android, whose compiler lookup needs an NDK the runner may not
+	-- have, and it is put back however the collect ends: a target left set turns every later test
+	-- in the file into a cross build.
 	fs.write(path.join(buildDir, "src.o"), elfHeader(62))
 	const previousTarget = lde.global.getTarget()
-	lde.global.setTarget(assert(sea.getTarget("android-aarch64")))
-	const mismatched = staticlib.collect(pkg, files)
+	lde.global.setTarget(assert(sea.getTarget("linux-aarch64")))
+	const collectedOk, mismatched = pcall(staticlib.collect, pkg, files)
 	lde.global.setTarget(previousTarget)
+	if not collectedOk then error(mismatched, 0) end
 	test.equal(#mismatched.objects, 0, "a mismatched recovered object must not be linked")
 	test.equal(mismatched.fellBack[1] and mismatched.fellBack[1].reason,
 		"objects were built for x86_64, not aarch64")
@@ -2244,41 +2248,46 @@ EXPORT int probe_value(void) { return 42; }
 	const staticlib = require("lde-core.package.staticlib")
 	const object = path.join(dir, "probe.o")
 
+	-- A plain cross triple, not Android (whose compiler lookup needs an NDK), and put back however
+	-- the checks end: a target left set turns every later test in the file into a cross build.
 	const previousTarget = lde.global.getTarget()
-	lde.global.setTarget(assert(sea.getTarget("android-aarch64")))
+	lde.global.setTarget(assert(sea.getTarget("linux-aarch64")))
 
-	-- Mismatched ELF (x86_64), Mach-O (x86_64) and COFF (x86_64).
-	local mismatches = {
-		elfHeader(62),
-		machOHeader(0x01000007),
-		"\100\134",
-	}
 	local reasons = {}
-	for mismatchIndex, content in ipairs(mismatches) do
-		fs.write(object, content)
-		staticlib.writeMeta(outputDir, artifact, { objects = { object }, libs = {}, libdirs = {} })
-		const collected = staticlib.collect(pkg, files)
-		reasons[mismatchIndex] = collected.fellBack[1] and collected.fellBack[1].reason
-		test.equal(#collected.objects, 0, "a mismatched object must not be linked")
-		test.equal(#collected.shared, 1, "a mismatched object must fall back to embedding")
-	end
+	const checkedOk, checkErr = pcall(function()
+		-- Mismatched ELF (x86_64), Mach-O (x86_64) and COFF (x86_64).
+		local mismatches = {
+			elfHeader(62),
+			machOHeader(0x01000007),
+			"\100\134",
+		}
+		for mismatchIndex, content in ipairs(mismatches) do
+			fs.write(object, content)
+			staticlib.writeMeta(outputDir, artifact, { objects = { object }, libs = {}, libdirs = {} })
+			const collected = staticlib.collect(pkg, files)
+			reasons[mismatchIndex] = collected.fellBack[1] and collected.fellBack[1].reason
+			test.equal(#collected.objects, 0, "a mismatched object must not be linked")
+			test.equal(#collected.shared, 1, "a mismatched object must fall back to embedding")
+		end
 
-	-- Matching ELF (aarch64), Mach-O (aarch64) and COFF (aarch64).
-	local matches = {
-		elfHeader(183),
-		machOHeader(0x0100000C),
-		"\100\170",
-	}
-	for matchIndex = 1, #matches do
-		fs.write(object, matches[matchIndex])
-		staticlib.writeMeta(outputDir, artifact, { objects = { object }, libs = {}, libdirs = {} })
-		const collected = staticlib.collect(pkg, files)
-		test.equal(#collected.fellBack, 0,
-			"a matching object must be used: " .. tostring(collected.fellBack[1] and collected.fellBack[1].reason))
-		test.equal(#collected.objects, 1)
-	end
+		-- Matching ELF (aarch64), Mach-O (aarch64) and COFF (aarch64).
+		local matches = {
+			elfHeader(183),
+			machOHeader(0x0100000C),
+			"\100\170",
+		}
+		for matchIndex = 1, #matches do
+			fs.write(object, matches[matchIndex])
+			staticlib.writeMeta(outputDir, artifact, { objects = { object }, libs = {}, libdirs = {} })
+			const collected = staticlib.collect(pkg, files)
+			test.equal(#collected.fellBack, 0,
+				"a matching object must be used: " .. tostring(collected.fellBack[1] and collected.fellBack[1].reason))
+			test.equal(#collected.objects, 1)
+		end
+	end)
 
 	lde.global.setTarget(previousTarget)
+	if not checkedOk then error(checkErr, 0) end
 
 	for reasonIndex, reason in ipairs(reasons) do
 		test.includes(reason or "", "x86_64")
