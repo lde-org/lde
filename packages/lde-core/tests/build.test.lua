@@ -2097,7 +2097,9 @@ build:cc({ "-shared", "-framework", "Foo", "-weak_framework", "Bar", "-o", "brid
 
 	const realCC = lde.global.getCCBin()
 	const wrapper = path.join(dir, "wrap-cc.sh")
-	fs.write(wrapper, "#!/bin/sh\nreal=" .. shellQuote(realCC) .. "\n" .. [[
+	-- A shebang is resolved by the kernel without PATH; /bin/sh is not universal (Termux/Android).
+	const shellPath = require("lde-core.global.toolchain").getShellPath()
+	fs.write(wrapper, "#!" .. shellPath .. "\nreal=" .. shellQuote(realCC) .. "\n" .. [[
 count=$#
 i=0
 while [ "$i" -lt "$count" ]; do
