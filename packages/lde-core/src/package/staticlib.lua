@@ -134,17 +134,154 @@ end
 local function isLibraryToken(token)
 	if token:match("^%-l") or token:match("^%-L") then return true end
 	if token == "-pthread" or token == "-static" or token == "-lm" or token == "-ldl" or token == "-lrt" then return true end
-	if token:match("^%-framework$") then return true end
+	if token:match("^%-Wl,%-framework,") or token:match("^%-Wl,%-weak_framework,") then return true end
 	if token:match("%.a$") or token:match("%.lib$") or token:match("%.dylib$") then return true end
 	if token:match("%.so%.?%d*$") then return true end
 	if token:match("%.dll%.a$") then return true end
 	return false
 end
 
+--- Folds `-framework X` / `-weak_framework X` into one linker token; sea passes
+--- every lib as a single argv value, so a split pair would reach the linker
+--- differently through argv and response files.
+---@param tokens string[]
+---@param onToken fun(token: string)
+local function forEachLinkToken(tokens, onToken)
+	local i = 1
+	while i <= #tokens do
+		const token = tokens[i]
+		if token == "-framework" or token == "-weak_framework" then
+			const name = tokens[i + 1]
+			if name and not name:find("$<", 1, true) then
+				onToken("-Wl," .. token .. "," .. name)
+			end
+			i = i + 2
+		else
+			if not token:find("$<", 1, true) then onToken(token) end
+			i = i + 1
+		end
+	end
+end
+
+---@param buildDir string
+---@param token string
+local function resolveLinkArg(buildDir, token)
+	if token:sub(1, 1) == "-" then return token end
+	return path.isAbsolute(token) and token or path.join(buildDir, token)
+end
+
 ---@param dir string
 ---@param token string
 local function existsIn(dir, token)
 	return fs.exists(path.isAbsolute(token) and token or path.join(dir, token))
+end
+
+---@type table<number, string>
+local ELF_MACHINE_ARCH = {
+	[3] = "x86", [20] = "ppc", [21] = "ppc64", [40] = "arm",
+	[62] = "x86_64", [183] = "aarch64", [243] = "riscv",
+}
+
+---@type table<number, string>
+local MACHO_CPU_ARCH = {
+	[7] = "x86", [12] = "arm", [18] = "ppc",
+	[0x01000007] = "x86_64", [0x0100000C] = "aarch64",
+	[0x01000012] = "ppc64", [0x0200000C] = "arm64_32",
+}
+
+---@type table<number, string>
+local COFF_MACHINE_ARCH = {
+	[0x14c] = "x86", [0x1c0] = "arm", [0x1c4] = "arm",
+	[0x8664] = "x86_64", [0xaa64] = "aarch64", [0x200] = "ia64",
+}
+
+--- Target arch names and object headers spell the same machine differently
+--- ("x86-64" in sea targets, "x86_64" in ELF); compare one spelling.
+---@param arch string
+local function archName(arch)
+	if arch == "x86-64" or arch == "x86_64" or arch == "amd64" then return "x86_64" end
+	if arch == "arm64" then return "aarch64" end
+	return arch
+end
+
+---@param bytes string
+---@param at integer
+---@param isBigEndian boolean
+---@return number?
+local function readU16(bytes, at, isBigEndian)
+	local lo, hi = bytes:byte(at, at + 1)
+	if not lo or not hi then return nil end
+	return isBigEndian and (lo * 256 + hi) or (lo + hi * 256)
+end
+
+---@param bytes string
+---@param at integer
+---@param isBigEndian boolean
+---@return number?
+local function readU32(bytes, at, isBigEndian)
+	local a, b, c, d = bytes:byte(at, at + 3)
+	if not a or not b or not c or not d then return nil end
+	if isBigEndian then return ((a * 256 + b) * 256 + c) * 256 + d end
+	return a + b * 256 + c * 65536 + d * 16777216
+end
+
+---@param header string
+---@param at integer
+---@param isBigEndian boolean
+local function machOArch(header, at, isBigEndian)
+	const cpuType = readU32(header, at, isBigEndian)
+	if not cpuType then return nil end
+	return MACHO_CPU_ARCH[cpuType] or ("Mach-O cputype " .. cpuType)
+end
+
+--- Reads only the object header, not the whole object: sidecars and CMake trees
+--- can hold thousands of objects.
+---@param object string
+local function objectArch(object)
+	local handle = io.open(object, "rb")
+	if not handle then return nil end
+	local header = handle:read(20) or ""
+	handle:close()
+	if header:sub(1, 4) == "\127ELF" then
+		if #header < 20 then return nil end
+		const endianMark = header:byte(6)
+		if endianMark ~= 1 and endianMark ~= 2 then return nil end
+		const machine = readU16(header, 19, endianMark == 2)
+		if not machine then return nil end
+		return ELF_MACHINE_ARCH[machine] or ("ELF machine " .. machine)
+	end
+	if header:sub(1, 8) == "!<arch>\n" or header:sub(1, 8) == "!<thin>\n" then
+		-- Archives hold many members; skipping them keeps this a header read.
+		return nil
+	end
+
+	local b1, b2, b3, b4 = header:byte(1, 4)
+	if b1 and b2 and b3 and b4 then
+		if (b1 == 0xCE or b1 == 0xCF) and b2 == 0xFA and b3 == 0xED and b4 == 0xFE then
+			return machOArch(header, 5, false)
+		end
+		if b1 == 0xFE and b2 == 0xED and b3 == 0xFA and (b4 == 0xCE or b4 == 0xCF) then
+			return machOArch(header, 5, true)
+		end
+		if b1 == 0xCA and b2 == 0xFE and b3 == 0xBA and (b4 == 0xBE or b4 == 0xBF) then
+			return machOArch(header, 9, true)
+		end
+		if b1 == 0xBE and b2 == 0xBA and b3 == 0xFE and b4 == 0xCA then
+			return machOArch(header, 9, false)
+		end
+	end
+
+	const machine = readU16(header, 1, false)
+	if machine then return COFF_MACHINE_ARCH[machine] end
+	return nil
+end
+
+---@return string
+local function targetArchitecture()
+	const target = lde.global.getTarget()
+	if target then return archName(target.arch) end
+	const host = require("sea.target").getHostTarget(lde.global.getCCBin())
+	return archName(host.arch)
 end
 
 --- Recovers the object files and link libraries a CMake build used to link the
@@ -221,15 +358,15 @@ local function fromCmake(pkgDir, soBase)
 							end
 						end
 					end
-				elseif inBlock then
-					const libLine = line:match("^%s*LINK_LIBRARIES%s*=%s*(.*)$")
-					if libLine then
-						for _, token in ipairs(splitArgs(libLine)) do
-							if isLibraryToken(token) and not token:find("$<", 1, true) then
-								edgeLibs[#edgeLibs + 1] = token
-							end
-						end
-					elseif line:match("^%S") then
+					elseif inBlock then
+						const libLine = line:match("^%s*LINK_LIBRARIES%s*=%s*(.*)$")
+						if libLine then
+							forEachLinkToken(splitArgs(libLine), function(token)
+								if isLibraryToken(token) then
+									edgeLibs[#edgeLibs + 1] = token
+								end
+							end)
+						elseif line:match("^%S") then
 						commit()
 						inBlock = false
 					end
@@ -245,13 +382,13 @@ local function fromCmake(pkgDir, soBase)
 			const content = fs.read(full) or ""
 			if content:find(soBase, 1, true) or content:find(stem .. ".", 1, true) then
 				local objects, libs = {}, {}
-				for _, token in ipairs(splitArgs(content:gsub("\n", " "))) do
+				forEachLinkToken(splitArgs(content:gsub("\n", " ")), function(token)
 					if isObjectToken(token) and existsIn(buildDir, token) then
 						objects[#objects + 1] = path.join(buildDir, token)
 					elseif isLibraryToken(token) then
-						libs[#libs + 1] = path.isAbsolute(token) and token or path.join(buildDir, token)
+						libs[#libs + 1] = resolveLinkArg(buildDir, token)
 					end
-				end
+				end)
 				if #objects > 0 then return { objects = objects, libs = libs } end
 			end
 		end
@@ -325,6 +462,7 @@ end
 function staticlib.collect(package, files)
 	const outDir = package:getModulesDir()
 	const targetFlag = lde.global.getTargetFlag()
+	const wantedArch = targetArchitecture()
 
 	const collected = {
 		objects = {},
@@ -367,6 +505,12 @@ function staticlib.collect(package, files)
 					reason = "object file is missing: " .. abs
 					break
 				end
+				const builtArch = objectArch(abs)
+				if builtArch and builtArch ~= wantedArch then
+					isUsable = false
+					reason = "objects were built for " .. builtArch .. ", not " .. wantedArch
+					break
+				end
 				objects[#objects + 1] = abs
 			end
 		end
@@ -384,7 +528,7 @@ function staticlib.collect(package, files)
 			end
 		end
 
-		if not isUsable then
+		if not isUsable or not info then
 			const content = fs.read(file.path)
 			if not content then
 				lde.error.raise("Could not read file: " .. file.path)

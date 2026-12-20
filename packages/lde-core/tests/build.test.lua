@@ -7,6 +7,7 @@ const env = require("env")
 local path = require("path")
 const json = require("json")
 const process = require("process")
+const sea = require("sea")
 
 local tmpBase = path.join(env.tmpdir(), "lde-build-tests")
 
@@ -2048,6 +2049,244 @@ build:delete("thing.o")
 	const object = collected.objects[1] or ""
 	test.truthy(fs.exists(object), "the copied object must exist")
 	test.includes(object, ".lde-static", "the object must be copied beside the artifact")
+end)
+
+---@param list string[]
+---@param want string
+local function hasArg(list, want)
+	for _, value in ipairs(list) do
+		if value == want then return true end
+	end
+	return false
+end
+
+---@param value string
+local function shellQuote(value)
+	return "'" .. value:gsub("'", "'\\''") .. "'"
+end
+
+---@param machine number
+local function elfHeader(machine)
+	return "\127ELF\2\1\1" .. string.rep("\0", 9)
+		.. string.char(1, 0, machine % 256, math.floor(machine / 256))
+end
+
+---@param cpuType number
+local function machOHeader(cpuType)
+	return "\207\250\237\254"
+		.. string.char(cpuType % 256, math.floor(cpuType / 256) % 256,
+			math.floor(cpuType / 65536) % 256, math.floor(cpuType / 16777216))
+end
+
+test.skipIf(jit.os == "Windows")("build script shared link records framework flags for the final link", function()
+	const dir = path.join(tmpBase, "ldebuild-link-framework")
+	fs.mkdir(dir)
+	fs.mkdir(path.join(dir, "src"))
+	fs.write(path.join(dir, "src", "init.lua"), "return true")
+	fs.write(path.join(dir, "src", "thing.c"), "int probe_value(void) { return 42; }\n")
+	fs.write(path.join(dir, "lde.json"), json.encode({
+		name = "ldebuild-link-framework",
+		version = "0.1.0",
+		dependencies = {}
+	}))
+	fs.write(path.join(dir, "build.lua"), [[
+local build = require("lde-build")
+local ext = jit.os == "OSX" and "dylib" or "so"
+build:cc({ "-shared", "-framework", "Foo", "-weak_framework", "Bar", "-o", "bridge." .. ext, "thing.c" })
+]])
+
+	const realCC = lde.global.getCCBin()
+	const wrapper = path.join(dir, "wrap-cc.sh")
+	fs.write(wrapper, "#!/bin/sh\nreal=" .. shellQuote(realCC) .. "\n" .. [[
+count=$#
+i=0
+while [ "$i" -lt "$count" ]; do
+	a="$1"
+	shift
+	i=$((i + 1))
+	case "$a" in
+		-framework|-weak_framework)
+			shift
+			i=$((i + 1))
+			;;
+		*)
+			set -- "$@" "$a"
+			;;
+	esac
+done
+exec "$real" "$@"
+]])
+	fs.chmod(wrapper, tonumber("755", 8))
+
+	const savedCC = env.var("SEA_CC")
+	env.set("SEA_CC", wrapper)
+	local ok, err = pcall(function()
+		const pkg = assert(lde.Package.open(dir))
+		const outputDir = path.join(dir, "target", pkg:getName())
+		const built, berr = pkg:runBuildScript(outputDir)
+		test.truthy(built, berr)
+
+		const files = require("lde-core.package.nativeext").scan(outputDir, {
+			exts = { "so", "dylib" },
+			rootName = pkg:getName(),
+			excludesFor = function() return {} end,
+		})
+		const collected = require("lde-core.package.staticlib").collect(pkg, files)
+		test.equal(#collected.fellBack, 0,
+			"a framework link must stay statically linkable: "
+				.. tostring(collected.fellBack[1] and collected.fellBack[1].reason))
+		test.truthy(hasArg(collected.libs, "-Wl,-framework,Foo"), "the framework must be recorded as one token")
+		test.truthy(hasArg(collected.libs, "-Wl,-weak_framework,Bar"), "a weak framework must be recorded as one token")
+	end)
+	env.set("SEA_CC", savedCC)
+	if not ok then error(err, 0) end
+end)
+
+test.it("CMake link recovery folds framework flags into consumable linker tokens", function()
+	const dir = path.join(tmpBase, "cmake-framework")
+	fs.mkdir(dir)
+	fs.mkdir(path.join(dir, "src"))
+	fs.write(path.join(dir, "src", "init.lua"), "return true")
+	fs.write(path.join(dir, "src", "bridge.c"), [[
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT
+#endif
+EXPORT int probe_value(void) { return 42; }
+]])
+	fs.write(path.join(dir, "lde.json"), json.encode({
+		name = "cmake-framework",
+		version = "0.1.0",
+		dependencies = {}
+	}))
+
+	const pkg = assert(lde.Package.open(dir))
+	const outputDir = path.join(dir, "target", pkg:getName())
+	const ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+	const artifact = "bridge." .. ext
+	fs.mkdirAll(path.join(outputDir, "build"))
+	const cc = lde.global.getCCBin()
+	const ccArgs = { "-shared", "-o", path.join(outputDir, artifact), path.join(dir, "src", "bridge.c") }
+	if jit.os ~= "Windows" then table.insert(ccArgs, 1, "-fPIC") end
+	const code, _, stderr = process.exec(cc, ccArgs)
+	test.equal(code, 0, "shared library compile failed: " .. tostring(stderr))
+
+	-- The object header matches the host arch this collect targets natively.
+	local machine = jit.arch == "x64" and 62 or 183
+	local object = elfHeader(machine)
+	const buildDir = path.join(outputDir, "build")
+	fs.write(path.join(buildDir, "CMakeCache.txt"), "CMAKE_BUILD_TYPE:STRING=Release\n")
+	fs.write(path.join(buildDir, "src.o"), object)
+	fs.write(path.join(buildDir, "build.ninja"), "build " .. artifact .. ": C_LINKER src.o\n"
+		.. "\tLINK_LIBRARIES = -framework Foo -weak_framework Bar -lm\n")
+
+	const files = require("lde-core.package.nativeext").scan(outputDir, {
+		exts = { ext },
+		rootName = pkg:getName(),
+		excludesFor = function() return {} end,
+	})
+	const staticlib = require("lde-core.package.staticlib")
+	const collected = staticlib.collect(pkg, files)
+	test.equal(#collected.fellBack, 0,
+		"recovered objects of the host arch must be used: "
+			.. tostring(collected.fellBack[1] and collected.fellBack[1].reason))
+	test.truthy(hasArg(collected.libs, "-Wl,-framework,Foo"), "the framework must be folded into one token")
+	test.truthy(hasArg(collected.libs, "-Wl,-weak_framework,Bar"), "a weak framework must be folded into one token")
+	test.truthy(hasArg(collected.libs, "-lm"), "ordinary linker flags must stay unchanged")
+
+	-- A recovered host object must be refused when compiling for another arch.
+	fs.write(path.join(buildDir, "src.o"), elfHeader(62))
+	const previousTarget = lde.global.getTarget()
+	lde.global.setTarget(assert(sea.getTarget("android-aarch64")))
+	const mismatched = staticlib.collect(pkg, files)
+	lde.global.setTarget(previousTarget)
+	test.equal(#mismatched.objects, 0, "a mismatched recovered object must not be linked")
+	test.equal(mismatched.fellBack[1] and mismatched.fellBack[1].reason,
+		"objects were built for x86_64, not aarch64")
+end)
+
+test.it("collect rejects objects built for another architecture", function()
+	const dir = path.join(tmpBase, "staticlib-arch")
+	fs.mkdir(dir)
+	fs.mkdir(path.join(dir, "src"))
+	fs.write(path.join(dir, "src", "init.lua"), "return true")
+	fs.write(path.join(dir, "src", "bridge.c"), [[
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT
+#endif
+EXPORT int probe_value(void) { return 42; }
+]])
+	fs.write(path.join(dir, "lde.json"), json.encode({
+		name = "staticlib-arch",
+		version = "0.1.0",
+		dependencies = {}
+	}))
+
+	const pkg = assert(lde.Package.open(dir))
+	const outputDir = path.join(dir, "target", pkg:getName())
+	fs.mkdirAll(outputDir)
+	const ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+	const artifact = "bridge." .. ext
+	const cc = lde.global.getCCBin()
+	const ccArgs = { "-shared", "-o", path.join(outputDir, artifact), path.join(dir, "src", "bridge.c") }
+	if jit.os ~= "Windows" then table.insert(ccArgs, 1, "-fPIC") end
+	const code, _, stderr = process.exec(cc, ccArgs)
+	test.equal(code, 0, "shared library compile failed: " .. tostring(stderr))
+
+	const files = require("lde-core.package.nativeext").scan(outputDir, {
+		exts = { ext },
+		rootName = pkg:getName(),
+		excludesFor = function() return {} end,
+	})
+	const staticlib = require("lde-core.package.staticlib")
+	const object = path.join(dir, "probe.o")
+
+	const previousTarget = lde.global.getTarget()
+	lde.global.setTarget(assert(sea.getTarget("android-aarch64")))
+
+	-- Mismatched ELF (x86_64), Mach-O (x86_64) and COFF (x86_64).
+	local mismatches = {
+		elfHeader(62),
+		machOHeader(0x01000007),
+		"\100\134",
+	}
+	local reasons = {}
+	for mismatchIndex, content in ipairs(mismatches) do
+		fs.write(object, content)
+		staticlib.writeMeta(outputDir, artifact, { objects = { object }, libs = {}, libdirs = {} })
+		const collected = staticlib.collect(pkg, files)
+		reasons[mismatchIndex] = collected.fellBack[1] and collected.fellBack[1].reason
+		test.equal(#collected.objects, 0, "a mismatched object must not be linked")
+		test.equal(#collected.shared, 1, "a mismatched object must fall back to embedding")
+	end
+
+	-- Matching ELF (aarch64), Mach-O (aarch64) and COFF (aarch64).
+	local matches = {
+		elfHeader(183),
+		machOHeader(0x0100000C),
+		"\100\170",
+	}
+	for matchIndex = 1, #matches do
+		fs.write(object, matches[matchIndex])
+		staticlib.writeMeta(outputDir, artifact, { objects = { object }, libs = {}, libdirs = {} })
+		const collected = staticlib.collect(pkg, files)
+		test.equal(#collected.fellBack, 0,
+			"a matching object must be used: " .. tostring(collected.fellBack[1] and collected.fellBack[1].reason))
+		test.equal(#collected.objects, 1)
+	end
+
+	lde.global.setTarget(previousTarget)
+
+	for reasonIndex, reason in ipairs(reasons) do
+		test.includes(reason or "", "x86_64")
+		test.includes(reason or "", "aarch64")
+		if reasonIndex == 1 then
+			test.equal(reason, "objects were built for x86_64, not aarch64")
+		end
+	end
 end)
 
 test.it("build script sees the host target natively via build.target and build:cc()", function()

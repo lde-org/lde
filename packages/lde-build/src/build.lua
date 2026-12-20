@@ -250,6 +250,19 @@ local function writeStaticObjects(self, execArgs, execEnv)
 			return
 		elseif a == "-undefined" or a == "-install_name" then
 			i = i + 2
+		elseif a == "-framework" or a == "-weak_framework" then
+			-- The final link gets one argv token: sea passes each lib verbatim, and
+			-- `-Wl,-framework,X` survives both argv and response-file splitting.
+			const name = execArgs[i + 1]
+			if name then
+				libs[#libs + 1] = "-Wl," .. a .. "," .. name
+				i = i + 2
+			else
+				i = i + 1
+			end
+		elseif a:match("^%-Wl,%-framework,") or a:match("^%-Wl,%-weak_framework,") then
+			libs[#libs + 1] = a
+			i = i + 1
 		elseif a:match("^%-Wl,") then
 			i = i + 1
 		elseif a:match("^%-l") or a:match("^%-L") then
