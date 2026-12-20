@@ -41,7 +41,13 @@ local function bundle(args)
 	end
 
 	const result = pkg:bundle({ bytecode = args:flag("bytecode"), target = targetName })
-	fs.write(outFile, result --[[@as string]])
+	if not fs.write(outFile, result --[[@as string]]) then
+		const dir = path.dirname(outFile)
+		if dir ~= "" and not fs.isdir(dir) then
+			lde.error.raise("Cannot write the bundle to " .. outFile .. ": the folder " .. dir .. " does not exist")
+		end
+		lde.error.raise("Cannot write the bundle to " .. outFile)
+	end
 	ansi.printf("{green}Bundled to %s", outFile)
 end
 
