@@ -1993,6 +1993,63 @@ build:write("output.txt", "hello from lde-build")
 	test.equal(fs.read(writtenPath), "hello from lde-build")
 end)
 
+test.it("build script object link records static objects after the object is deleted", function()
+	local dir = path.join(tmpBase, "ldebuild-link-object")
+	fs.mkdir(dir)
+	fs.mkdir(path.join(dir, "src"))
+	fs.write(path.join(dir, "src", "init.lua"), "return true")
+	fs.write(path.join(dir, "src", "thing.c"), [[
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT
+#endif
+EXPORT int probe_value(void) { return 42; }
+]])
+	fs.write(path.join(dir, "lde.json"), json.encode({
+		name = "ldebuild-link-object",
+		version = "0.1.0",
+		dependencies = {}
+	}))
+
+	fs.write(path.join(dir, "build.lua"), [[
+local build = require("lde-build")
+local ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+
+local compileArgs = { "-c", "-O2" }
+if jit.os ~= "Windows" then compileArgs[#compileArgs + 1] = "-fPIC" end
+compileArgs[#compileArgs + 1] = "thing.c"
+compileArgs[#compileArgs + 1] = "-o"
+compileArgs[#compileArgs + 1] = "thing.o"
+build:cc(compileArgs)
+
+build:cc({ "-shared", "-o", "bridge." .. ext, "thing.o" })
+build:delete("thing.o")
+]])
+
+	local pkg = assert(lde.Package.open(dir))
+	const outputDir = path.join(dir, "target", pkg:getName())
+	const ok, err = pkg:runBuildScript(outputDir)
+	test.truthy(ok, err)
+	test.falsy(fs.exists(path.join(outputDir, "thing.o")), "the build script must delete its object after linking")
+
+	const staticlib = require("lde-core.package.staticlib")
+	const nativeext = require("lde-core.package.nativeext")
+	const ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+	const files = nativeext.scan(outputDir, {
+		exts = { ext },
+		rootName = pkg:getName(),
+		excludesFor = function() return {} end,
+	})
+	const collected = staticlib.collect(pkg, files)
+	test.equal(#collected.fellBack, 0, "a link from an object must not fall back to embedding")
+	test.equal(#collected.shared, 0)
+	test.equal(#collected.objects, 1)
+	const object = collected.objects[1] or ""
+	test.truthy(fs.exists(object), "the copied object must exist")
+	test.includes(object, ".lde-static", "the object must be copied beside the artifact")
+end)
+
 test.it("build script sees the host target natively via build.target and build:cc()", function()
 	local dir = path.join(tmpBase, "ldebuild-target")
 	fs.mkdir(dir)

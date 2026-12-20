@@ -225,16 +225,17 @@ local CC_VALUE_FLAGS = {
 	["-include"] = true, ["-iquote"] = true, ["-x"] = true, ["-target"] = true,
 }
 
---- After a successful shared-library link, compile each source once more to an
---- object and record them, so `lde compile` links the module into the
---- executable instead of embedding the shared library. This is the only place
---- a build script's flags are known, so the object is built here.
+--- After a successful shared-library link, record the objects the link used
+--- (compiling each source once more to an object, copying object inputs, and
+--- listing archives) so `lde compile` links the module into the executable
+--- instead of embedding the shared library. This is the only place a build
+--- script's flags are known, so objects for source inputs are built here.
 ---@param execArgs string[] # the exact compiler arguments the link used
 ---@param execEnv table<string, string>?
 local function writeStaticObjects(self, execArgs, execEnv)
 	local outPath, isShared = nil, false
 	---@type string[]
-	local sources, compile, libs = {}, {}, {}
+	local sources, compile, libs, inputs, archives = {}, {}, {}, {}, {}
 	local i = 1
 	while i <= #execArgs do
 		const a = execArgs[i]
@@ -262,6 +263,12 @@ local function writeStaticObjects(self, execArgs, execEnv)
 			or a:match("%.S$") or a:match("%.m$") or a:match("%.mm$") then
 			sources[#sources + 1] = a
 			i = i + 1
+		elseif a:match("%.[oO]$") or a:match("%.[oO][bB][jJ]$") then
+			inputs[#inputs + 1] = a
+			i = i + 1
+		elseif a:match("%.[aA]$") or a:match("%.[lL][iI][bB]$") then
+			archives[#archives + 1] = a
+			i = i + 1
 		elseif a:sub(1, 1) == "-" then
 			compile[#compile + 1] = a
 			i = i + 1
@@ -270,17 +277,35 @@ local function writeStaticObjects(self, execArgs, execEnv)
 		end
 	end
 
-	if not isShared or not outPath or #sources == 0 then return end
+	if not isShared or not outPath or (#sources == 0 and #inputs == 0 and #archives == 0) then return end
 	const outAbs = path.isAbsolute(outPath) and outPath or path.join(self.outDir, outPath)
 	const artifactDir = path.dirname(outAbs)
 	const artifact = path.basename(outAbs)
-	const objDir = path.join(artifactDir, ".lde-static", "obj", (artifact:gsub("[^%w]", "_")))
+	const artifactKey = artifact:gsub("[^%w]", "_")
+	const staticDir = path.join(artifactDir, ".lde-static")
+	const objDir = path.join(staticDir, "obj", artifactKey)
 	if not fs.isdir(objDir) then fs.mkdirAll(objDir) end
 
+	---@param used table<string, boolean>
+	---@param base string
+	---@return string
+	local function uniqueName(used, base)
+		local name = base
+		local n = 2
+		while used[name] do
+			name = n .. "-" .. base
+			n = n + 1
+		end
+		used[name] = true
+		return name
+	end
+
+	local usedObjects, usedLibs = {}, {}
 	local objects = {}
 	for _, source in ipairs(sources) do
-		const object = path.join(objDir,
-			((path.basename(source):gsub("%.[%w]+$", ".o"))))
+		const name = (path.basename(source):gsub("%.[%w]+$", ".o"))
+		const object = path.join(objDir, name)
+		usedObjects[name] = true
 		objects[#objects + 1] = object
 		const cargs = {}
 		for _, flag in ipairs(compile) do cargs[#cargs + 1] = flag end
@@ -292,14 +317,49 @@ local function writeStaticObjects(self, execArgs, execEnv)
 		if code ~= 0 then return end -- best effort: the compile reports the embed fallback
 	end
 
+	-- Build scripts delete their objects after linking, so keep a copy here.
+	for _, input in ipairs(inputs) do
+		const inputAbs = path.isAbsolute(input) and path.normalize(input)
+			or path.normalize(path.join(self.outDir, input))
+		const object = path.join(objDir, uniqueName(usedObjects, path.basename(inputAbs)))
+		if inputAbs ~= object and not fs.copy(inputAbs, object) then return end
+		objects[#objects + 1] = object
+	end
+
+	const outRoot = path.normalize(self.outDir)
+	---@param abs string
+	---@return boolean
+	local function isInsideOutDir(abs)
+		if outRoot == "." then
+			return not path.isAbsolute(abs) and abs ~= ".." and abs:sub(1, 3) ~= ".." .. path.separator
+		end
+		const prefix = outRoot:sub(-1) == path.separator and outRoot or outRoot .. path.separator
+		return abs == outRoot or abs:sub(1, #prefix) == prefix
+	end
+
+	const libDir = path.join(staticDir, "lib", artifactKey)
+	for _, archiveArg in ipairs(archives) do
+		const libAbs = path.isAbsolute(archiveArg) and path.normalize(archiveArg)
+			or path.normalize(path.join(self.outDir, archiveArg))
+		local entry = libAbs
+		-- An archive the build left in the output dir is copied beside the sidecar
+		-- like an object input; every other archive is linked in place.
+		if isInsideOutDir(libAbs) then
+			if not fs.isdir(libDir) then fs.mkdirAll(libDir) end
+			const dest = path.join(libDir, uniqueName(usedLibs, path.basename(libAbs)))
+			if libAbs ~= dest and not fs.copy(libAbs, dest) then return end
+			entry = dest
+		end
+		libs[#libs + 1] = entry
+	end
+
 	-- Same line format lde-core's staticlib reads (it cannot be required here:
 	-- lde-build is a dependency of lde-core, not the other way around).
 	local lines = { "v1", "artifact " .. artifact }
 	for _, object in ipairs(objects) do lines[#lines + 1] = "object " .. object end
 	for _, lib in ipairs(libs) do lines[#lines + 1] = "lib " .. lib end
-	const metaDir = path.join(artifactDir, ".lde-static")
-	if not fs.isdir(metaDir) then fs.mkdirAll(metaDir) end
-	assert(fs.write(path.join(metaDir, (artifact:gsub("[\\/]", "_")) .. ".meta"),
+	if not fs.isdir(staticDir) then fs.mkdirAll(staticDir) end
+	assert(fs.write(path.join(staticDir, (artifact:gsub("[\\/]", "_")) .. ".meta"),
 		table.concat(lines, "\n") .. "\n"), "failed to write static-link metadata for " .. artifact)
 end
 
