@@ -46,12 +46,13 @@ end
 
 ---@param content string
 ---@param chunkName string
-local function compileBytecode(content, chunkName)
+---@param strip boolean?
+local function compileBytecode(content, chunkName, strip)
 	const fn, err = loadstring(content, chunkName)
 	if not fn then
 		lde.error.raise("Failed to compile " .. chunkName .. ": " .. (err or "unknown error"))
 	end ---@cast fn -nil
-	return string.dump(fn)
+	return string.dump(fn, strip)
 end
 
 ---@param projectName string
@@ -303,7 +304,10 @@ local function bundleModules(package, opts)
 	local result = table.concat(parts, "\n") .. "\n"
 
 	if useBytecode then
-		result = compileBytecode(result, package:getName())
+		-- A dumped chunk carries its source name, so loadfile's actual path would be ignored
+		-- and native libraries extracted beside the cwd instead. Stripping the outer debug
+		-- info makes LuaJIT keep the chunk name the loader passed; module chunks keep theirs.
+		result = compileBytecode(result, package:getName(), true)
 	end
 
 	return result

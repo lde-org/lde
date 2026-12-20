@@ -67,6 +67,96 @@ local function runBundle(source, bundleFile)
 	chunk()
 end
 
+---@class BundleNativeFixture
+---@field app lde.Package
+---@field depName string
+
+---@param tag string
+---@return BundleNativeFixture
+local function makeNativeFixture(tag)
+	const depName = "bundlenative" .. tag
+	const depDir = path.join(tmpBase, depName)
+	fs.mkdirAll(path.join(depDir, "src"))
+	fs.write(path.join(depDir, "src", "marker.c"), [[
+#include <stddef.h>
+typedef struct lua_State lua_State;
+typedef int (*lua_CFunction)(lua_State *L);
+extern void lua_pushinteger(lua_State *L, ptrdiff_t n);
+extern void lua_createtable(lua_State *L, int narr, int nrec);
+extern void lua_setfield(lua_State *L, int idx, const char *k);
+extern void lua_pushcclosure(lua_State *L, lua_CFunction fn, int n);
+#ifdef _WIN32
+#define BUNDLE_EXPORT __declspec(dllexport)
+#else
+#define BUNDLE_EXPORT
+#endif
+static int answer(lua_State *L) { lua_pushinteger(L, 52); return 1; }
+BUNDLE_EXPORT int ]] .. "luaopen_" .. depName .. [[_marker(lua_State *L) {
+	lua_createtable(L, 0, 1);
+	lua_pushcclosure(L, answer, 0);
+	lua_setfield(L, -2, "answer");
+	return 1;
+}
+]])
+	fs.write(path.join(depDir, "build.lua"), [[
+local build = require("lde-build")
+local out = assert(os.getenv("LDE_OUTPUT_DIR"))
+local ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+local args = { "-shared", "-O2", "-I", out, "-o", out .. "/marker." .. ext, out .. "/marker.c" }
+if jit.os ~= "Windows" and jit.os ~= "OSX" then table.insert(args, 1, "-fPIC") end
+build:cc(args)
+]])
+	fs.write(path.join(depDir, "lde.json"), json.encode({
+		name = depName,
+		version = "0.1.0",
+	}))
+
+	const appName = depName .. "app"
+	const appDir = path.join(tmpBase, appName)
+	fs.mkdirAll(path.join(appDir, "src"))
+	fs.write(path.join(appDir, "src", "init.lua"), 'return require("' .. depName .. '.marker")')
+	fs.write(path.join(appDir, "lde.json"), json.encode({
+		name = appName,
+		version = "0.1.0",
+		dependencies = { [depName] = { path = "../" .. depName } },
+	}))
+
+	const app = lde.Package.open(appDir) ---@cast app -nil
+	app:build()
+	app:installDependencies()
+
+	return {
+		app = app,
+		depName = depName,
+	}
+end
+
+---@param source string
+---@param tag string
+---@param depName string
+---@return string # the extracted library
+local function runNativeBundleFromElsewhere(source, tag, depName)
+	const bundleDir = path.join(tmpBase, "bundle-" .. tag)
+	fs.mkdirAll(bundleDir)
+	const bundleFile = path.join(bundleDir, "plugin.lua")
+	fs.write(bundleFile, source)
+
+	const cwd = path.join(tmpBase, "cwd-" .. tag)
+	fs.mkdirAll(cwd)
+	const previousCwd = assert(env.cwd())
+	assert(env.chdir(cwd))
+	const ok, result = pcall(dofile, bundleFile)
+	env.chdir(previousCwd)
+	test.truthy(ok, tostring(result))
+
+	const module = result --[[@as { answer: fun(): number }]]
+	const extracted = path.join(bundleDir, ".lde-native", depName, "marker." .. nativeExt)
+	test.truthy(fs.exists(extracted), "the native library is extracted beside the bundle")
+	test.falsy(fs.exists(path.join(cwd, ".lde-native")), "nothing is extracted in the cwd")
+	test.equal(module.answer(), 52, "the native library loads")
+	return extracted
+end
+
 test.it("bundle: an unchanged native library is not rewritten on a second run", function()
 	const fixture = makeFixture("unchanged", "marker-v1")
 	runBundle(fixture.source, fixture.bundleFile)
@@ -102,4 +192,23 @@ test.it("bundle: a changed native library is replaced atomically", function()
 		old:close()
 	end
 	test.falsy(fs.exists(fixture.extracted .. ".tmp"), "no temp file is left behind")
+end)
+
+test.it("bundle: a bytecode bundle extracts beside its file from another cwd and is not rewritten", function()
+	const fixture = makeNativeFixture("bytecode")
+	const source = bundlePackage(fixture.app, { bytecode = true }) --[[@as string]]
+	const extracted = runNativeBundleFromElsewhere(source, "bytecode", fixture.depName)
+
+	const touched = process.exec("touch", { "-t", "200001010000", extracted })
+	test.truthy(touched == 0, "could not give the extracted library an old mtime")
+	const mtime = assert(fs.stat(extracted) --[[@as fs.Stat]]).modifyTime
+
+	runNativeBundleFromElsewhere(source, "bytecode", fixture.depName)
+	test.equal(assert(fs.stat(extracted) --[[@as fs.Stat]]).modifyTime, mtime, "the unchanged library was left alone")
+end)
+
+test.it("bundle: a source bundle still extracts beside its file from another cwd", function()
+	const fixture = makeNativeFixture("source")
+	const source = bundlePackage(fixture.app, {}) --[[@as string]]
+	runNativeBundleFromElsewhere(source, "source", fixture.depName)
 end)
