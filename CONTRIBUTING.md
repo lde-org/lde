@@ -8,6 +8,11 @@ I (David Cruz) do not have much time to spend on reviews and managing pull reque
 
 Regardless, pull requests are welcome, but if the quality of the code would require more effort in terms of reviewing and maintaining, I may prefer to make my own changes instead.
 
+## Architecture
+
+Start with the [architecture map](./ARCHITECTURE.md) for package roles and the
+main CLI, install, and build paths.
+
 ## Style
 
 Follow the [STYLE.md](./STYLE.md) guide.
