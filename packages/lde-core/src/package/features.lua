@@ -19,6 +19,7 @@ const PLATFORM_FLAG_NAMES = {
 	windows = true,
 	linux = true,
 	macos = true,
+	ios = true,
 	bsd = true,
 	unix = true,
 }
@@ -53,6 +54,14 @@ end
 
 --- @param defs table<string, lde.Package.Config.FeatureDefinition>? # the package's own flags, when known
 function features.platformFlags(defs)
+	if currentTarget and currentTarget.ios then
+		-- iOS is Darwin, but it is not macOS: jit.os stays "OSX" there, so a
+		-- package that only names `macos` (AppKit, winit-macos) must not get
+		-- that flag on an iOS target. The `ios` flag selects iOS-specific
+		-- dependencies (winit-ios, ...); POSIX-only packages keep `unix`.
+		return { "ios", "unix" }
+	end
+
 	if currentTarget and currentTarget.android then
 		-- Android runs Linux, but not every Linux dependency is an Android one:
 		-- an X11 window backend is not. A package that names an `android` flag

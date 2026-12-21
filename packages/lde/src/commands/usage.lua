@@ -175,7 +175,7 @@ local commands = {
 		options = {
 			["--outfile"] = { arg = "path", desc = "Output path (defaults to ./<project-name>)" },
 			["--shared"] = { desc = "Build a shared library (.so/.dll/.dylib) exporting the project's ---@export functions" },
-			["--target"] = { arg = "target", desc = "Cross-compile for a release target (linux-x86-64, linux-aarch64, windows-x86-64, windows-aarch64, macos-x86-64, macos-aarch64, freebsd-x86-64, freebsd-aarch64, android-aarch64, android-x86-64, android-aarch64-apk, android-x86-64-apk); defaults to the host" },
+			["--target"] = { arg = "target", desc = "Cross-compile for a release target (linux-x86-64, linux-aarch64, windows-x86-64, windows-aarch64, macos-x86-64, macos-aarch64, freebsd-x86-64, freebsd-aarch64, android-aarch64, android-x86-64, android-aarch64-apk, android-x86-64-apk, ios-aarch64, ios-aarch64-app, ios-sim-aarch64, ios-sim-aarch64-app, ios-sim-x86-64, ios-sim-x86-64-app); defaults to the host" },
 			["--timings"] = { desc = "Write a build timings HTML report to target/timings.html" },
 			["--json"] = { desc = "With --timings: write the report as JSON (target/timings.json) instead of HTML" },
 		},
@@ -185,7 +185,7 @@ local commands = {
 		description = "Bundle the current project into a single Lua file.",
 		options = {
 			["--outfile"] = { arg = "path", desc = "Output path (defaults to ./<name>.lua, or ./<name>-<target>.lua with --target)" },
-			["--target"] = { arg = "target", desc = "Build native dependencies for another platform and embed those (e.g. android-aarch64, windows-x86-64)" },
+			["--target"] = { arg = "target", desc = "Build native dependencies for another platform and embed those (e.g. android-aarch64, windows-x86-64, ios-sim-aarch64)" },
 			["--bytecode"] = { desc = "Precompile bundled modules to bytecode" },
 		},
 	},
@@ -242,7 +242,7 @@ local valueFlags = { "-C", "--cwd", "--tree", "--path", "--git", "--branch", "--
 -- Known values for these flags; the completion backend offers them at the value position.
 ---@type table<string, string[]>
 local flagValues = {
-	["--target"] = { "linux-x86-64", "linux-aarch64", "windows-x86-64", "windows-aarch64", "macos-x86-64", "macos-aarch64", "freebsd-x86-64", "freebsd-aarch64", "android-aarch64", "android-x86-64", "android-aarch64-apk", "android-x86-64-apk" },
+	["--target"] = { "linux-x86-64", "linux-aarch64", "windows-x86-64", "windows-aarch64", "macos-x86-64", "macos-aarch64", "freebsd-x86-64", "freebsd-aarch64", "android-aarch64", "android-x86-64", "android-aarch64-apk", "android-x86-64-apk", "ios-aarch64", "ios-aarch64-app", "ios-sim-aarch64", "ios-sim-aarch64-app", "ios-sim-x86-64", "ios-sim-x86-64-app" },
 }
 
 -- Canonical command names in display order.

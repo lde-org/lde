@@ -18,6 +18,9 @@ local function bundle(args)
 		end ---@cast resolved -nil
 		if resolved.kind == "apk" then
 			lde.error.raise("Cannot bundle for " .. targetName .. ": an APK is made by `lde compile`, use android-aarch64 or android-x86-64")
+		elseif resolved.kind == "app" then
+			lde.error.raise("Cannot bundle for " .. targetName
+				.. ": an iOS app bundle is made by `lde compile`, use ios-aarch64-app, ios-sim-aarch64-app or ios-sim-x86-64-app")
 		end
 	end
 

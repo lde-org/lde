@@ -24,6 +24,12 @@ This is desirable when you don't care about running the binary and want fast bui
 - `android-aarch64-apk`
 - `android-x86-64`
 - `android-x86-64-apk`
+- `ios-aarch64`
+- `ios-aarch64-app`
+- `ios-sim-aarch64`
+- `ios-sim-aarch64-app`
+- `ios-sim-x86-64`
+- `ios-sim-x86-64-app`
 
 > [!NOTE]
 > You will likely require some additional setup or dependencies on your system such as Windows libraries when targeting that platform.
@@ -75,6 +81,68 @@ The app is laid out edge to edge: it draws under the status bar and the
 navigation bar, which stay visible, so it should pad its UI by their heights.
 `fullscreen: true` hides the status bar instead, for a game or a video player
 that wants the whole screen.
+
+## iOS App
+
+`ios-aarch64-app`, `ios-sim-aarch64-app` and `ios-sim-x86-64-app` package the
+program as an iOS `.app` bundle (iOS 15 or later). The plain `ios-aarch64`,
+`ios-sim-aarch64` and `ios-sim-x86-64` targets build a static executable
+instead. iOS builds run only on macOS with Xcode: lde resolves the compiler and
+sysroot with `xcrun --sdk iphoneos|iphonesimulator` and passes
+`-target <triple> -isysroot <sdk>` to clang and to package build scripts.
+
+```sh
+lde compile --target ios-sim-aarch64-app --outfile app.app
+xcrun simctl install booted app.app
+xcrun simctl launch --console-pty booted dev.example.app
+```
+
+The bundle is ad-hoc signed for the simulator. For a device, set
+`LDE_IOS_SIGN_IDENTITY` (and `LDE_IOS_PROVISIONING_PROFILE` to embed the
+profile and derive its entitlements); without an identity the device `.app`
+is left unsigned and lde prints a warning.
+
+iOS forbids loading code at run time, so every native library is statically
+linked into the app executable; a native artifact with no recoverable objects
+is a build error. A package build script detects iOS with
+`build.target:find("-apple-ios", 1, true)` and the simulator with
+`build.target:find("simulator", 1, true)`.
+
+In the built app, `main()` calls `UIApplicationMain` with lde's app and scene
+delegates (`LdeAppDelegate`, `LdeSceneDelegate`; the scene delegate creates no
+window). The Lua program starts on a 16 MB-stack secondary thread once the app
+has finished launching, and the process exits with its exit code when the Lua
+entry returns. stdout/stderr are forwarded to the unified log (`os_log`) and to
+the original stream, so `xcrun simctl launch --console-pty` shows them.
+`ffi.C.lde_ios_window_scene(seconds)` returns the connected `UIWindowScene*`
+(or `NULL` after the timeout) and `ffi.C.lde_ios_documents_dir()` returns the
+absolute Documents path. Both are registered in lde's symbol table and are
+plain exported symbols.
+
+The bundle's `Info.plist` is generated from the `ios` section of `lde.json`;
+keys under `plist` are merged last, so any Info.plist key can be added or
+overridden (for example `UIFileSharingEnabled` and
+`LSSupportsOpeningDocumentsInPlace`):
+
+```json
+{
+  "ios": {
+    "bundleId": "dev.example.app",
+    "displayName": "Example",
+    "version": "1.0.0",
+    "build": "1",
+    "icon": "assets/icon.png",
+    "plist": {
+      "UIFileSharingEnabled": true,
+      "LSSupportsOpeningDocumentsInPlace": true
+    }
+  }
+}
+```
+
+The `ios` feature flag is on for all iOS targets (device and simulator) and
+`macos` stays off there, so dependencies can choose an iOS backend with
+`"features": { "ios": ["some-dep"] }`.
 
 ## Using another compiler
 

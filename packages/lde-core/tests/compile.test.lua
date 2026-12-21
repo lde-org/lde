@@ -28,10 +28,12 @@ end
 --- Whether a target is a genuine cross compile through a plain clang
 --- (`--target=<triple>`). Android targets are left out: their native code
 --- needs the NDK's clang wrapper (it carries the bionic sysroot), which CI
---- hosts and most dev machines don't install.
+--- hosts and most dev machines don't install. iOS targets are left out too:
+--- they only compile through Xcode's SDK on macOS (xcrun), which Linux CI
+--- hosts do not have.
 ---@param target sea.Target
 local function isPlainCrossTarget(target)
-	return not target.android and target.libc ~= "android" and not sea.isHostTarget(target)
+	return not target.android and not target.ios and target.libc ~= "android" and not sea.isHostTarget(target)
 end
 
 --- Any release target that is not the host and cross-compiles through a plain
@@ -64,7 +66,9 @@ end
 ---@param targetName string
 local function fakeDistCache(targetName)
 	local target = assert(sea.getTarget(targetName))
-	local distName = table.concat({ "libluajit", target.platform, target.arch, target.libc or "" }, "-")
+	local parts = { "libluajit", target.platform, target.arch }
+	if target.libc then parts[#parts + 1] = target.libc end
+	local distName = table.concat(parts, "-")
 	local distDir = path.join(sea.getLuajitCacheDir(), distName)
 	if fs.exists(path.join(distDir, "include", "lua.h")) then
 		return nil
@@ -498,6 +502,12 @@ test.it("compile: sea targets match the LuaJIT dist release assets", function()
 		["android-aarch64-apk"] = "libluajit-linux-aarch64-android",
 		["android-x86-64"] = "libluajit-linux-x86-64-android",
 		["android-x86-64-apk"] = "libluajit-linux-x86-64-android",
+		["ios-aarch64"] = "libluajit-ios-aarch64",
+		["ios-aarch64-app"] = "libluajit-ios-aarch64",
+		["ios-sim-aarch64"] = "libluajit-ios-simulator-aarch64",
+		["ios-sim-aarch64-app"] = "libluajit-ios-simulator-aarch64",
+		["ios-sim-x86-64"] = "libluajit-ios-simulator-x86-64",
+		["ios-sim-x86-64-app"] = "libluajit-ios-simulator-x86-64",
 	}
 
 	for name in pairs(sea.targets) do
@@ -522,6 +532,36 @@ test.it("compile: sea targets match the LuaJIT dist release assets", function()
 	-- Unknown targets are rejected with the valid list.
 	local _, err = sea.getTarget("x86_64-pc-linux-gnu")
 	test.includes(tostring(err or ""), "expected one of")
+end)
+
+test.it("compile: iOS targets carry the contract's platforms, triples, SDKs and app kinds", function()
+	local expected = {
+		["ios-aarch64"] = { platform = "ios", arch = "aarch64", triple = "arm64-apple-ios15.0", sdk = "iphoneos", kind = nil },
+		["ios-aarch64-app"] = { platform = "ios", arch = "aarch64", triple = "arm64-apple-ios15.0", sdk = "iphoneos", kind = "app" },
+		["ios-sim-aarch64"] = { platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = nil },
+		["ios-sim-aarch64-app"] = { platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = "app" },
+		["ios-sim-x86-64"] = { platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = nil },
+		["ios-sim-x86-64-app"] = { platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = "app" },
+	}
+	for name, want in pairs(expected) do
+		local target = assert(sea.getTarget(name))
+		test.equal(target.platform, want.platform, name .. " platform")
+		test.equal(target.arch, want.arch, name .. " arch")
+		test.equal(target.triple, want.triple, name .. " triple")
+		test.equal(sea.getIOSSdk(target), want.sdk, name .. " sdk")
+		test.equal(target.kind, want.kind, name .. " kind")
+		test.truthy(target.ios, name .. " must be flagged ios")
+		test.equal(sea.isHostTarget(target), false, name .. " is never a host build")
+	end
+end)
+
+test.skipIf(jit.os == "OSX")("compile: iOS targets fail clearly on a non-mac host", function()
+	local dir = makeApp("ios-host")
+	local app = lde.Package.open(dir) ---@cast app -nil
+	local ok, err = pcall(function() app:compile("ios-aarch64-app") end)
+	test.falsy(ok, "an iOS build must fail on a non-mac host")
+	test.includes(tostring(err), "require macOS", tostring(err))
+	test.includes(tostring(err), "ios-aarch64-app", "the error must name the target: " .. tostring(err))
 end)
 
 --- Move the compiled binary beside the package and make it executable.

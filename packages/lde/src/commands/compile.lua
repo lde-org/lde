@@ -48,11 +48,19 @@ local function compile(args)
 	end
 
 	const isAPK = target ~= nil and target.kind == "apk"
+	const isApp = target ~= nil and target.kind == "app"
+
+	if isApp and isShared then
+		lde.error.raise("Cannot build a shared library for " .. assert(target).name
+			.. ": iOS forbids loading code at run time")
+	end
 
 	if not outFile then
 		outFile = path.join(pkg:getDir(), pkg:getName())
 		if isAPK then
 			outFile = outFile .. ".apk"
+		elseif isApp then
+			outFile = outFile .. ".app"
 		elseif isCross and targetName then
 			outFile = outFile .. "-" .. targetName
 		end
@@ -80,6 +88,18 @@ local function compile(args)
 
 	-- Stage beside the destination so the final move is a same-device rename (a cross-device copy would fail with ETXTBSY).
 	local staged = outFile .. ".tmp"
+	if isApp then
+		-- The compiled artifact is a .app directory. A rename cannot replace an
+		-- existing directory, so clear the previous bundle and any interrupted
+		-- staging directory first.
+		for _, existing in ipairs({ staged, outFile }) do
+			if fs.isdir(existing) then
+				fs.rmdir(existing)
+			elseif fs.exists(existing) then
+				fs.delete(existing)
+			end
+		end
+	end
 	local ok, moveErr = fs.move(executable, staged)
 	if not ok then
 		lde.error.raise("Failed to move executable: " .. (moveErr or "unknown error"))
@@ -96,6 +116,9 @@ local function compile(args)
 			fs.chmod(outFile, tonumber("644", 8))
 		end
 		ansi.printf("{green}APK created: %s", outFile)
+		return
+	elseif isApp then
+		ansi.printf("{green}App bundle created: %s", outFile)
 		return
 	elseif jit.os ~= "Windows" then ---@cast fs fs.raw.posix
 		fs.chmod(outFile, tonumber("755", 8))

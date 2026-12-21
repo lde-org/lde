@@ -5,7 +5,7 @@
 	"definitions": {
 		"featureFlag": {
 			"anyOf": [
-				{ "type": "string", "enum": ["windows", "linux", "android", "macos", "bsd", "unix"] },
+				{ "type": "string", "enum": ["windows", "linux", "android", "macos", "ios", "bsd", "unix"] },
 				{ "type": "string" }
 			]
 		},
@@ -227,6 +227,24 @@
 					"description": "`<service>` entries for the manifest, for services implemented in `dex`"
 				}
 			},
+			"additionalProperties": false
+		},
+		"ios": {
+			"type": "object",
+			"description": "iOS .app bundle metadata for `lde compile --target ios-aarch64-app` / `ios-sim-aarch64-app` / `ios-sim-x86-64-app`",
+			"properties": {
+				"bundleId": { "type": "string", "pattern": "^[A-Za-z0-9.-]+$", "description": "CFBundleIdentifier, e.g. dev.example.app" },
+				"displayName": { "type": "string", "description": "CFBundleDisplayName and CFBundleName shown under the app icon" },
+				"version": { "type": "string", "description": "CFBundleShortVersionString; defaults to the package version" },
+				"build": { "type": "string", "description": "CFBundleVersion build number, e.g. 1 or 1.2.3; defaults to 1" },
+				"icon": { "type": "string", "description": "PNG app icon, relative to the package" },
+				"plist": {
+					"type": "object",
+					"description": "Extra Info.plist keys (strings, booleans, numbers, arrays, dicts), merged last over the generated keys",
+					"additionalProperties": true
+				}
+			},
+			"required": ["bundleId", "displayName"],
 			"additionalProperties": false
 		}
 	},

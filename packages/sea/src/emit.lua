@@ -615,10 +615,29 @@ end
 ---@param main string # name used as the chunk label
 ---@param source string|{ name: string, modules: { name: string, code: string, aliases: string[]? }[] } # see emit.buildParts
 ---@param sharedLibs { name: string, content: string }[]
----@param platform string # "linux" | "windows" | "macos" | "freebsd"
+---@param platform string # "linux" | "windows" | "macos" | "freebsd" | "ios" | "ios-simulator"
 ---@param staticLink sea.StaticLink? # native code linked into the image
-function emit.buildSource(main, source, sharedLibs, platform, staticLink)
+---@param opts? { ios: boolean? } # ios: emit `lde_ios_run` (the app glue calls it on its secondary thread) instead of `main`
+function emit.buildSource(main, source, sharedLibs, platform, staticLink, opts)
 	const parts = emit.buildParts(main, source, sharedLibs, platform, nil, staticLink, true)
+	const isIos = opts ~= nil and opts.ios == true
+
+	-- The entry differs by platform: a desktop executable is its own process and
+	-- exits from main; an iOS app is owned by UIApplicationMain on the main thread,
+	-- so the Lua program runs in `lde_ios_run` on a secondary thread and returns its
+	-- exit code to the glue, which ends the process.
+	local entryHeader, exitCode, successCode
+	if isIos then
+		entryHeader = "/* Runs the Lua program on the secondary thread the iOS app glue starts after launch.\n"
+			.. " * Returns the program's exit code; the glue exits the process with it. */\n"
+			.. "int lde_ios_run(int argc, char** argv) {"
+		exitCode = "\t\tfflush(NULL);\n\t\treturn 1;\n"
+		successCode = "\tfflush(NULL);\n\treturn 0;\n"
+	else
+		entryHeader = "int main(int argc, char** argv) {"
+		exitCode = "\t\tfflush(NULL);\n#ifdef _WIN32\n\t\treturn 1;\n#else\n\t\t_exit(1);\n#endif\n"
+		successCode = "\tfflush(NULL);\n#ifdef _WIN32\n\treturn 0;\n#else\n\t_exit(0);\n#endif\n"
+	end
 
 	return parts.includes .. [[
 #include <stdio.h>
@@ -676,7 +695,7 @@ void lde_preload(lua_State* L) {
 	if (lde_register(L, 1) != 0) lua_pop(L, 1);
 }
 
-int main(int argc, char** argv) {
+	]] .. entryHeader .. [[
 	]] .. (parts.syms or "") .. [[
 	]] .. parts.startup .. [[
 
@@ -710,23 +729,14 @@ int main(int argc, char** argv) {
 	int result = lua_pcall(L, argc - 1, 0, base);
 	if (result != LUA_OK) {
 		fprintf(stderr, "%s\n", lua_tostring(L, -1));
-		fflush(NULL);
-#ifdef _WIN32
-		return 1;
-#else
-		_exit(1);
-#endif
+		]] .. exitCode .. [[
 	}
 
 	/* Skip lua_close: the OS reclaims the Lua state at exit, and lua_close's
-	 * GC teardown costs ~0.2ms on every run. Flush stdio explicitly since
-	 * _exit bypasses the C runtime's atexit flushing. */
-	fflush(NULL);
-#ifdef _WIN32
-	return 0;
-#else
-	_exit(0);
-#endif
+	 * GC teardown costs ~0.2ms on every run. Flush stdio explicitly: on
+	 * desktop _exit bypasses the C runtime's atexit flushing, and on iOS the
+	 * stdio forwarder threads must see the last bytes before the glue exits. */
+	]] .. successCode .. [[
 }
 ]]
 end

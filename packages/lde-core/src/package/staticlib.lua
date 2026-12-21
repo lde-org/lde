@@ -567,6 +567,21 @@ function staticlib.collect(package, files)
 		end
 	end
 
+	-- iOS forbids loading code at run time: an artifact lde cannot link into the
+	-- executable has no way to reach the app, and shipping a .dylib would only
+	-- fail at load. Fail the build naming the package and the artifact instead of
+	-- falling back to extract-and-dlopen (which cannot work there).
+	local buildTarget = lde.global.getTarget()
+	if buildTarget and buildTarget.ios and #collected.fellBack > 0 then
+		const details = {}
+		for _, fallback in ipairs(collected.fellBack) do
+			details[#details + 1] = "'" .. fallback.name .. "' (" .. fallback.reason .. ")"
+		end
+		lde.error.raise("Cannot build '" .. package:getName() .. "' for " .. buildTarget.name
+			.. ": iOS forbids loading code at run time, so every native library must be statically linked, "
+			.. "but no linkable objects were found for " .. table.concat(details, ", "))
+	end
+
 	return collected
 end
 

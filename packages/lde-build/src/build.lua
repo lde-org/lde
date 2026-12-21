@@ -223,6 +223,10 @@ end
 local CC_VALUE_FLAGS = {
 	["-I"] = true, ["-D"] = true, ["-U"] = true, ["-isystem"] = true,
 	["-include"] = true, ["-iquote"] = true, ["-x"] = true, ["-target"] = true,
+	-- Darwin/iOS and cross flags: a separate value token must travel with its
+	-- flag into the static object rebuild, not be mistaken for a source file.
+	["-isysroot"] = true, ["--sysroot"] = true, ["-arch"] = true, ["-iframework"] = true,
+	["-F"] = true,
 }
 
 --- After a successful shared-library link, record the objects the link used

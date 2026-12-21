@@ -31,6 +31,9 @@ sea.isHostTarget = seaTarget.isHostTarget
 sea.getTriple = seaTarget.getTriple
 sea.getLuajitCacheDir = seaTarget.getLuajitCacheDir
 sea.getLuajitPath = seaTarget.getLuajitPath
+sea.getIOSSdk = seaTarget.getIOSSdk
+sea.getIOSClang = seaTarget.getIOSClang
+sea.getIOSSysroot = seaTarget.getIOSSysroot
 
 --- Compile a package to an Android APK. Kept lazy so the host build path does
 --- not load the APK toolchain until an APK target asks for it.
@@ -42,6 +45,18 @@ sea.getLuajitPath = seaTarget.getLuajitPath
 ---@return string
 function sea.compileAPK(main, source, compiler, targetName, opts)
 	return require("sea.android").compileAPK(main, source, compiler, targetName, opts)
+end
+
+--- Compile a package to a signed iOS .app bundle. Kept lazy like compileAPK so
+--- the host build path never loads the plist writer or the app glue.
+---@param main string
+---@param source string
+---@param compiler string
+---@param targetName string
+---@param opts table?
+---@return string
+function sea.compileApp(main, source, compiler, targetName, opts)
+	return require("sea.ios").compileApp(main, source, compiler, targetName, opts)
 end
 
 ---@param compiler string
@@ -120,6 +135,19 @@ local function build(main, source, sharedLibs, compiler, targetName, exports, op
 	-- Cross compilation goes through clang's -target; a bare gcc can't do it.
 	-- The normal pipeline resolves a clang via lde.global.getCCBin(); this is a
 	-- backstop for direct sea.compile callers.
+	if target and target.ios then
+		if jit.os ~= "OSX" then
+			error("iOS builds require macOS with Xcode (xcrun), but the host is " .. jit.os
+				.. ". Compile iOS targets on a macOS runner.", 0)
+		end
+		-- iOS forbids loading code at run time: a shared library could never be
+		-- loaded by the app it was built for.
+		if isShared then
+			error("Cannot build a shared library for '" .. target.name
+				.. "': iOS forbids loading code at run time; link native code statically into the executable instead.", 0)
+		end
+	end
+
 	if target and not isClang(compiler) then
 		error("Cross-compiling to '" .. target.name .. "' requires clang, but the resolved compiler is '"
 			.. compiler .. "'. Install clang, or set SEA_CC to a clang with a sysroot for '" .. target.triple .. "'.")
@@ -164,11 +192,21 @@ local function build(main, source, sharedLibs, compiler, targetName, exports, op
 	-- target's LuaJIT headers/libs come from the downloaded dist; the compiler
 	-- (resolved by lde.global.getCCBin) supplies the rest of the toolchain.
 	if target then
-		args[#args + 1] = "--target=" .. target.triple
-		-- Prefer lld and clang's own runtime so the link doesn't need the
-		-- target's gcc (libgcc) to be installed and detected.
-		for _, flag in ipairs(crossLinkArgs(compiler, target)) do
-			args[#args + 1] = flag
+		if target.ios then
+			-- Xcode's clang driver takes the triple and SDK sysroot directly (ld64
+			-- comes with the toolchain, so the lld/compiler-rt dance for the gcc/libgcc
+			-- platforms does not apply here).
+			args[#args + 1] = "-target"
+			args[#args + 1] = target.triple
+			args[#args + 1] = "-isysroot"
+			args[#args + 1] = seaTarget.getIOSSysroot(target)
+		else
+			args[#args + 1] = "--target=" .. target.triple
+			-- Prefer lld and clang's own runtime so the link doesn't need the
+			-- target's gcc (libgcc) to be installed and detected.
+			for _, flag in ipairs(crossLinkArgs(compiler, target)) do
+				args[#args + 1] = flag
+			end
 		end
 	end
 
@@ -260,7 +298,7 @@ local function build(main, source, sharedLibs, compiler, targetName, exports, op
 		-- Lua/curl loaded later binds to itself.
 		args[#args + 1] = "-Wl,--export-dynamic-symbol=lde_sym"
 		args[#args + 1] = "-Wl,--export-dynamic-symbol=lde_preload"
-	elseif platform == "macos" then
+	elseif platform == "macos" or platform == "ios" or platform == "ios-simulator" then
 		args[#args + 1] = "-Wl,-export_dynamic"
 	elseif platform == "windows" then
 		-- Export symbols so C code can resolve them from the process image
@@ -279,6 +317,13 @@ local function build(main, source, sharedLibs, compiler, targetName, exports, op
 	if responseFile then fs.delete(responseFile) end
 	if code ~= 0 or string.find(stderr or "", "is not recognized as an internal", 1, true) then
 		local err = (stderr and stderr ~= "" and stderr) or (stdout and stdout ~= "" and stdout) or ""
+		-- A missing UIKit/Foundation header usually means the iOS SDK platform
+		-- is not installed; say so instead of leaving a bare "file not found".
+		if target?.ios and (err:find("'UIKit/", 1, true) or err:find("'Foundation/", 1, true)) then
+			err = err .. "\n[sea] the iOS SDK was not found; install Xcode and its iOS platform "
+				.. "(xcodebuild -downloadPlatform iOS), and check `xcrun --sdk "
+				.. seaTarget.getIOSSdk(target) .. " --show-sdk-path`."
+		end
 		-- A clang that still links libgcc (no compiler-rt builtins for the
 		-- target) fails with "cannot find -lgcc" when the target's gcc runtime
 		-- isn't installed or wasn't detected — point at the missing piece.

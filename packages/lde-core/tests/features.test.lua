@@ -68,6 +68,49 @@ test.it("platform flags: an Android target takes an android flag over linux", fu
 	assert(ok, err)
 end)
 
+test.it("platform flags: an iOS target enables ios and unix, never macos", function()
+	features.setTarget({
+		name = "ios-sim-aarch64-app", platform = "ios-simulator", arch = "aarch64",
+		triple = "arm64-apple-ios15.0-simulator", kind = "app", ios = true, sdk = "iphonesimulator",
+	})
+
+	local ok, err = pcall(function()
+		local defs = features.parse({
+			ios = { "ios-dep" },
+			macos = { "macos-dep" },
+			unix = { "unix-dep" },
+		}, "pkg")
+		local enabled = features.enabledDependencies(defs, nil)
+		test.truthy(enabled["ios-dep"])
+		test.truthy(enabled["unix-dep"])
+		test.falsy(enabled["macos-dep"], "iOS is Darwin but not macOS; macos-only deps must stay off")
+
+		local flags = features.enabledFlags(defs, nil)
+		local hasIos, hasMacos = false, false
+		for _, flag in ipairs(flags) do
+			if flag == "ios" then hasIos = true end
+			if flag == "macos" then hasMacos = true end
+		end
+		test.truthy(hasIos)
+		test.falsy(hasMacos)
+	end)
+
+	features.setTarget(nil)
+	assert(ok, err)
+end)
+
+test.it("platform flags: a device iOS target also enables ios, not macos", function()
+	features.setTarget({
+		name = "ios-aarch64-app", platform = "ios", arch = "aarch64",
+		triple = "arm64-apple-ios15.0", kind = "app", ios = true, sdk = "iphoneos",
+	})
+	local defs = features.parse({ macos = { "macos-dep" } }, "pkg")
+	local flags = features.platformFlags(defs)
+	features.setTarget(nil)
+	test.equal(flags[1], "ios")
+	test.equal(flags[2], "unix")
+end)
+
 test.it("platform flags: an Android target falls back to linux when no android flag exists", function()
 	features.setTarget({
 		name = "android-aarch64-apk", platform = "linux", arch = "aarch64",

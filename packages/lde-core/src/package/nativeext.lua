@@ -12,7 +12,7 @@ const nativeext = {}
 ---@param platform string # sea target platform name
 function nativeext.extsFor(platform)
 	if platform == "windows" then return { "dll" } end
-	if platform == "macos" then return { "so", "dylib" } end
+	if platform == "macos" or platform == "ios" or platform == "ios-simulator" then return { "so", "dylib" } end
 	return { "so" }
 end
 

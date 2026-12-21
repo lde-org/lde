@@ -40,6 +40,13 @@ local function compilePackage(package, targetName, opts)
 	const nativeExts = nativeext.extsFor(target ? target.platform : nativeext.hostPlatform())
 
 	const ok, result = pcall(function()
+		-- iOS compiles only through Xcode's SDK on a Mac; fail before building
+		-- dependencies with a message that says what the host is missing.
+		if target and target.ios and jit.os ~= "OSX" then
+			lde.error.raise("Cannot compile for '" .. target.name
+				.. "': iOS builds require macOS with Xcode (xcrun), but the host is " .. jit.os
+				.. ". Compile iOS targets on a macOS runner.")
+		end
 		-- The package builds after its dependencies: a build script may run them.
 		package:installDependencies()
 		const rootBuild = timings.active()
@@ -119,6 +126,55 @@ local function compilePackage(package, targetName, opts)
 			})
 			if seaHandle then timings.finish(seaHandle) end
 			return apk
+		end
+
+		if target and target.kind == "app" then
+			const bundleHandle = timings.active()
+				? timings.start("bundle " .. package:getName(), "bundle") : nil
+			-- Native code is linked into the app executable (iOS forbids loading
+			-- code at run time), so the Lua bundle carries no native libraries.
+			local bundle = bundlePackage(package, { native = false })
+			if bundleHandle then timings.finish(bundleHandle) end
+			if type(bundle) ~= "string" then
+				lde.error.raise("Cannot compile an iOS app: bundle did not produce a Lua chunk")
+			end
+			assert(type(bundle) == "string")
+			local source = bundle
+
+			const config = package:readConfig()
+			const iosConfig = config.ios or {}
+			const seaHandle = timings.active() ? timings.start("ios app", "compile") : nil
+			assert(target ~= nil)
+
+			---@type lde.nativeext.File[]
+			local nativeFiles = nativeext.scan(package:getModulesDir(), {
+				exts = nativeExts,
+				rootName = package:getName(),
+				excludesFor = features.resolverFor(package),
+			})
+
+			-- Link the dependency tree's native code into the app executable. iOS
+			-- cannot load libraries at run time, so an artifact with no recoverable
+			-- objects is a hard error inside collect (naming this package).
+			const staticlib = require("lde-core.package.staticlib")
+			const collected = staticlib.collect(package, nativeFiles)
+			const staticLink = {
+				objects = collected.objects,
+				libs = collected.libs,
+				artifacts = collected.artifacts,
+			}
+
+			local app = sea.compileApp(package:getName(), source, lde.global.getCCBin(), target.name, {
+				bundleId = iosConfig.bundleId,
+				displayName = iosConfig.displayName or package:getName(),
+				version = iosConfig.version or config.version,
+				build = iosConfig.build,
+				icon = iosConfig.icon and path.join(package:getDir(), iosConfig.icon) or nil,
+				plist = iosConfig.plist,
+				staticLink = staticLink,
+			})
+			if seaHandle then timings.finish(seaHandle) end
+			return app
 		end
 
 		-- Raw bytecode: sea embeds it as a blob and registers lazy preload loaders, so startup only deserializes the modules a command actually requires.

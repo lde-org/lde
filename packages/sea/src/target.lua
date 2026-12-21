@@ -89,15 +89,18 @@ end
 ---@field arch string # "x86-64" | "aarch64"
 ---@field libc? string # "gnu" | "musl" | "android"; nil on macos/freebsd (no libc component in the dist name)
 ---@field triple string # clang -target used for cross compilation
----@field kind? "exe" | "apk" # artifact the target produces
+---@field kind? "exe" | "apk" | "app" # artifact the target produces
 ---@field android? boolean # Android target (bionic); used by the APK builder
 ---@field apiLevel? number # Android API level for APK targets
 ---@field abi? string # Android ABI directory, e.g. arm64-v8a
+---@field ios? boolean # iOS target (device or simulator); used by the app builder
+---@field sdk? "iphoneos" | "iphonesimulator" # Xcode SDK an iOS target compiles against
 
 -- The targets lde ships in GitHub releases (see .github/workflows/release.yml).
--- Cross-compiling to one of these uses clang's --target with the target's
--- LuaJIT dist; the compiler (and its sysroot, when the target needs one) is
--- resolved automatically — the bundled toolchain covers Windows targets.
+-- Cross-compiling to one of these uses clang's --target (or, for iOS, Xcode's
+-- SDK through xcrun with -target/-isysroot) and the target's LuaJIT dist; the
+-- compiler (and its sysroot, when the target needs one) is resolved
+-- automatically — the bundled toolchain covers Windows targets.
 Target.targets = {
 	["linux-x86-64"]    = { name = "linux-x86-64",    platform = "linux",   arch = "x86-64",  libc = "gnu",     triple = "x86_64-linux-gnu" },
 	["linux-aarch64"]   = { name = "linux-aarch64",   platform = "linux",   arch = "aarch64", libc = "gnu",     triple = "aarch64-linux-gnu" },
@@ -111,6 +114,15 @@ Target.targets = {
 	["android-aarch64-apk"] = { name = "android-aarch64-apk", platform = "linux", arch = "aarch64", libc = "android", triple = "aarch64-linux-android24", kind = "apk", android = true, apiLevel = 24, abi = "arm64-v8a" },
 	["android-x86-64"] = { name = "android-x86-64", platform = "linux",   arch = "x86-64",  libc = "android", triple = "x86_64-linux-android24", android = true, apiLevel = 24, abi = "x86_64" },
 	["android-x86-64-apk"] = { name = "android-x86-64-apk", platform = "linux", arch = "x86-64", libc = "android", triple = "x86_64-linux-android24", kind = "apk", android = true, apiLevel = 24, abi = "x86_64" },
+	-- iOS. The platform doubles as the LuaJIT dist platform name, so a simulator
+	-- target resolves libluajit-ios-simulator-<arch> and a device target
+	-- libluajit-ios-<arch> (the release layout: libluajit-<platform>-<arch>).
+	["ios-aarch64"] = { name = "ios-aarch64", platform = "ios", arch = "aarch64", triple = "arm64-apple-ios15.0", ios = true, sdk = "iphoneos" },
+	["ios-aarch64-app"] = { name = "ios-aarch64-app", platform = "ios", arch = "aarch64", triple = "arm64-apple-ios15.0", kind = "app", ios = true, sdk = "iphoneos" },
+	["ios-sim-aarch64"] = { name = "ios-sim-aarch64", platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", ios = true, sdk = "iphonesimulator" },
+	["ios-sim-aarch64-app"] = { name = "ios-sim-aarch64-app", platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", kind = "app", ios = true, sdk = "iphonesimulator" },
+	["ios-sim-x86-64"] = { name = "ios-sim-x86-64", platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", ios = true, sdk = "iphonesimulator" },
+	["ios-sim-x86-64-app"] = { name = "ios-sim-x86-64-app", platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", kind = "app", ios = true, sdk = "iphonesimulator" },
 }
 
 --- Look up a release target by name.
@@ -140,7 +152,7 @@ end
 --- Whether a target matches the host (a native build, not a cross compile).
 ---@param target sea.Target
 function Target.isHostTarget(target)
-	if target.kind == "apk" then return false end
+	if target.kind == "apk" or target.kind == "app" or target.ios then return false end
 	const host = Target.getHostTarget()
 	return target.platform == host.platform
 		and target.arch == host.arch
@@ -229,7 +241,16 @@ local function getLuajitPath(compiler, target)
 	})
 	if not ok then
 		bar:fail("Downloading " .. ljLabel)
-		error("Failed to download LuaJIT from " .. downloadUrl .. ": " .. (dlErr or ""))
+		-- The iOS dists are published by the LuaJIT fork's `latest` release like
+		-- every other platform; when they are missing the raw download error is
+		-- just a status code, so name the tarball that was expected.
+		const iosHint = target?.ios
+			and ("\n[sea] iOS LuaJIT dist '" .. tarballName .. "' was not found at " .. downloadUrl
+				.. ". The iOS dists (libluajit-ios-aarch64, libluajit-ios-simulator-aarch64, "
+				.. "libluajit-ios-simulator-x86-64) are published by the LuaJIT fork's 'latest' release; "
+				.. "if they are missing there they have not been published yet.")
+			or ""
+		error("Failed to download LuaJIT from " .. downloadUrl .. ": " .. (dlErr or "") .. iosHint)
 	end
 	bar:done("Downloaded " .. ljLabel)
 
@@ -263,5 +284,58 @@ local function getLuajitPath(compiler, target)
 end
 
 Target.getLuajitPath = getLuajitPath
+
+--- Trim leading/trailing whitespace from command output.
+---@param value string?
+local function trim(value)
+	return (value or ""):match("^%s*(.-)%s*$")
+end
+
+--- The Xcode SDK name an iOS target builds against ("iphoneos" for device,
+--- "iphonesimulator" for the simulator).
+---@param target sea.Target
+---@return string
+function Target.getIOSSdk(target)
+	return target.sdk or (target.platform == "ios" and "iphoneos" or "iphonesimulator")
+end
+
+--- Run xcrun for the target's SDK, returning trimmed stdout. iOS builds only
+--- exist on macOS with Xcode installed: everywhere else this raises a clear error
+--- instead of a missing-tool failure deep in a compile.
+---@param target sea.Target
+---@param args string[]
+---@return string
+local function xcrun(target, args)
+	if jit.os ~= "OSX" then
+		error("iOS builds require macOS with Xcode (xcrun), but the host is " .. jit.os .. ". Compile iOS targets on a macOS runner.", 0)
+	end
+	const sdk = Target.getIOSSdk(target)
+	local argv = { "--sdk", sdk }
+	for _, arg in ipairs(args) do argv[#argv + 1] = arg end
+	local code, stdout, stderr = process.exec("xcrun", argv)
+	if code ~= 0 then
+		error("xcrun --sdk " .. sdk .. " " .. table.concat(args, " ") .. " failed: " .. trim(stderr or stdout), 0)
+	end
+	const value = trim(stdout)
+	if value == "" then
+		error("xcrun --sdk " .. sdk .. " " .. table.concat(args, " ") .. " printed nothing; is Xcode installed?", 0)
+	end
+	return value
+end
+
+--- The SDK's clang binary (`xcrun --sdk <sdk> --find clang`).
+---@param target sea.Target
+---@return string
+function Target.getIOSClang(target)
+	return xcrun(target, { "--find", "clang" })
+end
+
+--- The SDK sysroot (`xcrun --sdk <sdk> --show-sdk-path`): passed as -isysroot so
+--- a bare clang finds UIKit, Foundation and the Darwin libc.
+---@param target sea.Target
+---@return string
+function Target.getIOSSysroot(target)
+	return xcrun(target, { "--show-sdk-path" })
+end
 
 return Target
