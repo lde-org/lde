@@ -537,7 +537,13 @@ function staticlib.collect(package, files)
 			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = reason or "no objects" }
 		else ---@cast exports -nil
 			for _, object in ipairs(objects) do addUnique(collected.objects, seenObjects, object) end
-			for _, lib in ipairs(info.libs or {}) do addUnique(collected.libs, seenLibs, lib) end
+			for _, lib in ipairs(info.libs or {}) do
+				-- The dev library's link carried the fork's import stub, which reaches lua_*
+				-- through lde_sym from a separate image. Linked into the executable it would
+				-- define the LuaJIT API a second time beside libluajit.a: PE links fail on the
+				-- duplicates, and ELF and Mach-O only escape them by link order.
+				if path.basename(lib) ~= "liblde_stub.a" then addUnique(collected.libs, seenLibs, lib) end
+			end
 			for _, libdir in ipairs(info.libdirs or {}) do
 				if not seenLibdirs[libdir] then
 					seenLibdirs[libdir] = true

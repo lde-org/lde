@@ -2049,6 +2049,9 @@ build:delete("thing.o")
 	const object = collected.objects[1] or ""
 	test.truthy(fs.exists(object), "the copied object must exist")
 	test.includes(object, ".lde-static", "the object must be copied beside the artifact")
+	for _, lib in ipairs(collected.libs) do
+		test.falsy(path.basename(lib) == "liblde_stub.a", "the dev link's import stub must not reach the executable")
+	end
 end)
 
 ---@param list string[]
