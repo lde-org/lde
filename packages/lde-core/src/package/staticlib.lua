@@ -294,6 +294,12 @@ local function fromCmake(pkgDir, soBase)
 	---@return boolean
 	local function matches(name)
 		if name == soBase or name:sub(1, #soBase + 1) == soBase .. "." then return true end
+		-- A Mac puts the version before the extension: the edge that links libcurl.dylib
+		-- is named libcurl.4.8.0.dylib, and libcurl.dylib is only a symlink to it.
+		if soBase:match("%.dylib$") and name:sub(1, #stem + 1) == stem .. "."
+			and name:match("^[%d.]+%.dylib$", #stem + 2) then
+			return true
+		end
 		-- MinGW names a CMake DLL `libfoo.dll`, the installed module `foo.dll`
 		-- (or the other way around); compare with the prefix dropped.
 		if soBase:match("%.dll$") and stem ~= "" then

@@ -2215,6 +2215,43 @@ EXPORT int probe_value(void) { return 42; }
 		"objects were built for x86_64, not aarch64")
 end)
 
+test.it("collect recovers a CMake library a Mac names with its version", function()
+	const dir = path.join(tmpBase, "staticlib-cmake-dylib")
+	const outputDir = path.join(dir, "target", "cmake-dylib")
+	const buildDir = path.join(outputDir, "build")
+	fs.mkdirAll(path.join(dir, "src"))
+	fs.mkdirAll(path.join(buildDir, "lib"))
+	fs.write(path.join(dir, "src", "init.lua"), "return true")
+	fs.write(path.join(dir, "lde.json"), json.encode({ name = "cmake-dylib", version = "0.1.0", dependencies = {} }))
+	fs.write(path.join(dir, "src", "probe.c"), "int probe_value(void) { return 42; }\n")
+	const ccArgs = { "-shared", "-o", path.join(outputDir, "libprobe.dylib"), path.join(dir, "src", "probe.c") }
+	if jit.os ~= "Windows" then table.insert(ccArgs, 1, "-fPIC") end
+	const code, _, stderr = process.exec(lde.global.getCCBin(), ccArgs)
+	test.equal(code, 0, "shared library compile failed: " .. tostring(stderr))
+	const object = elfHeader(jit.arch == "x64" and 62 or 183)
+	fs.write(path.join(buildDir, "CMakeCache.txt"), "CMAKE_BUILD_TYPE:STRING=Release\n")
+	fs.write(path.join(buildDir, "probe.o"), object)
+	fs.write(path.join(buildDir, "other.o"), object)
+	-- libprobe-extra shares the stem and libprobe.dylib is only a symlink: neither is the edge.
+	fs.write(path.join(buildDir, "build.ninja"),
+		"build lib/libprobe.4.8.0.dylib: C_LINKER probe.o\n\tLINK_LIBRARIES = -framework Foo\n"
+		.. "build lib/libprobe-extra.1.dylib: C_LINKER other.o\n\tLINK_LIBRARIES = -lz\n"
+		.. "build lib/libprobe.4.dylib lib/libprobe.dylib: CMAKE_SYMLINK_LIBRARY lib/libprobe.4.8.0.dylib\n")
+
+	const pkg = assert(lde.Package.open(dir))
+	const files = require("lde-core.package.nativeext").scan(outputDir, {
+		exts = { "dylib" },
+		rootName = pkg:getName(),
+		excludesFor = function() return {} end,
+	})
+	const collected = require("lde-core.package.staticlib").collect(pkg, files)
+	test.equal(collected.fellBack[1] and collected.fellBack[1].reason, nil)
+	test.equal(#collected.objects, 1)
+	test.equal(path.basename(assert(collected.objects[1])), "probe.o")
+	test.truthy(hasArg(collected.libs, "-Wl,-framework,Foo"))
+	test.falsy(hasArg(collected.libs, "-lz"), "another library's link line must not leak in")
+end)
+
 test.it("collect rejects objects built for another architecture", function()
 	const dir = path.join(tmpBase, "staticlib-arch")
 	fs.mkdir(dir)
