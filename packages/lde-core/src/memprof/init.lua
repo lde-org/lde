@@ -115,12 +115,30 @@ function Memory:record(nowMs, bytes, growth, stack)
 	end
 end
 
+-- Growth sampled before any stack was seen: the first samples can all land inside the GC, and a timer that delivers late and coarsely puts most of a short run in them. The first stack to show up is the closest there is to the code that ran.
+---@param stack string
+function Memory:claimUnattributed(stack)
+	const bytes = self.stacks[NO_STACK]
+	if not bytes then return end
+	self.stacks[NO_STACK] = nil
+	self.stacks[stack] = (self.stacks[stack] or 0) + bytes
+	for _, bucket in ipairs(self.timeline) do
+		const sites = bucket.sites
+		const early = sites[NO_STACK]
+		if early then
+			sites[NO_STACK] = nil
+			sites[stack] = (sites[stack] or 0) + early
+		end
+	end
+end
+
 ---@param nowMs number
 ---@param stack string?
 function Memory:account(nowMs, stack)
 	const now = self.state:memory()
 	const growth = now - self.current
 	const site = stack or self.lastStack or NO_STACK
+	if stack and not self.lastStack then self:claimUnattributed(stack) end
 	self.current = now
 	if now > self.peak then self.peak = now end
 	if growth > 0 then
@@ -131,7 +149,7 @@ function Memory:account(nowMs, stack)
 	self:record(nowMs, now, growth, site)
 end
 
---- Called on each profiler sample. `stack` is the running Lua stack, innermost frame first, or nil inside the GC or without Lua frames: growth then goes to the previous stack, which ran the code that triggered it.
+--- Called on each profiler sample. `stack` is the running Lua stack, innermost frame first, or nil inside the GC or without Lua frames: growth then goes to the previous stack, which ran the code that triggered it, or to the first one seen when there is none yet.
 ---@param nowMs number # profiled CPU time
 ---@param stack string?
 function Memory:sample(nowMs, stack)

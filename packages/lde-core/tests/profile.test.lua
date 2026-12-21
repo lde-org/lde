@@ -365,7 +365,13 @@ test.it("memprof charges allocations to the function and line that ran", functio
 		local function grow(n)
 			for i = 1, n do keep[#keep + 1] = { i } end
 		end
-		for _ = 1, 300 do grow(2000) end
+		-- Long enough that a timer delivering late and coarsely (Windows on ARM) still lands
+		-- samples outside the GC: a run of a few of them can be all GC and name no stack.
+		local stopAt = os.clock() + 0.6
+		while os.clock() < stopAt do
+			keep = {}
+			for _ = 1, 100 do grow(2000) end
+		end
 	]])
 	local growBytes = 0
 	for stack, bytes in pairs(mem.stacks) do
@@ -373,6 +379,35 @@ test.it("memprof charges allocations to the function and line that ran", functio
 	end
 	test.truthy(growBytes > mem.allocated / 2,
 		"expected most growth at grow@mem_sites.lua:<line>, got " .. growBytes .. " of " .. mem.allocated)
+end)
+
+test.it("memprof charges growth sampled before any stack to the first one seen", function()
+	const Memory = require("lde-core.memprof")
+	const state = require("lua-sys").new()
+	const mem = Memory.new(state, 1)
+	local bytes = 1000
+	---@diagnostic disable-next-line: assign-type-mismatch
+	mem.state = { memory = function() return bytes end } --[[@as lua.State]]
+	-- The first samples land inside the GC, where there is no stack to read.
+	bytes = 5000
+	mem:account(1, nil)
+	bytes = 8000
+	mem:account(2, nil)
+	bytes = 9000
+	mem:account(3, "grow@a.lua:1")
+	bytes = 9500
+	mem:account(4, "other@a.lua:9")
+	state:close()
+	test.equal(mem.stacks["(no Lua frame)"], nil)
+	test.equal(mem.stacks["grow@a.lua:1"], 9000)
+	test.equal(mem.stacks["other@a.lua:9"], 500)
+	test.equal(mem.allocated, 9500)
+	local sites = 0
+	for _, bucket in ipairs(mem.timeline) do
+		test.equal(bucket.sites["(no Lua frame)"], nil)
+		for _, grown in pairs(bucket.sites) do sites += grown end
+	end
+	test.equal(sites, 9500, "the timeline's sites keep the total")
 end)
 
 test.it("memprof shortens Windows and POSIX locations the same way", function()
