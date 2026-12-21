@@ -1,5 +1,5 @@
 --- Minimal Android APK builder: compile the NativeActivity bootstrap, embed
---- the Lua bundle and package it with aapt2/apksigner.
+--- the Lua bundle and package it with aapt2/apksigner, or with bundletool as the App Bundle a store takes.
 
 local fs = require("fs")
 local path = require("path")
@@ -468,6 +468,11 @@ local function themeStyle(fullscreen, cutout)
 		cutout and '\t\t<item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n' or "")
 end
 
+-- The Android version the app says it was made for: what a store asks of a new app. From this one on the
+-- system stops sending the back key to an app that has not opted out of its predictive gesture, and a
+-- NativeActivity has no other way to hear it, so the manifest opts out (`enableOnBackInvokedCallback`).
+const TARGET_SDK = 36
+
 ---@param opts table
 local function manifest(opts)
 	local permissions = {}
@@ -488,7 +493,7 @@ local function manifest(opts)
 	package="%s" android:versionCode="%d" android:versionName="%s">
 %s	<uses-feature android:name="android.hardware.vulkan.version" android:required="false" />
 	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-	<application android:hasCode="%s" android:extractNativeLibs="true"%s
+	<application android:hasCode="%s" android:extractNativeLibs="true" android:enableOnBackInvokedCallback="false"%s
 		android:label="%s" android:theme="@style/LdeTheme">
 		<activity android:name="android.app.NativeActivity" android:exported="true"
 			android:screenOrientation="fullSensor"
@@ -504,6 +509,32 @@ local function manifest(opts)
 ]], opts.packageName, opts.versionCode, xmlEscape(opts.versionName), table.concat(permissions),
 		opts.hasCode and "true" or "false", opts.icon and ' android:icon="@mipmap/ic_launcher"' or "",
 		xmlEscape(opts.label), table.concat(services))
+end
+
+--- The key an app is signed with, and where its passwords are. They are named to the signing tools rather
+--- than written on their command lines, which every process on the machine can read.
+---@class sea.android.Signing
+---@field keystore string
+---@field alias string
+---@field storePassword string # The environment variable it is in, or nothing for the debug key's own
+---@field keyPassword string
+---@field isDebug boolean
+
+---@return sea.android.Signing
+local function signing()
+	const keystore = env.var("LDE_ANDROID_KEYSTORE")
+	const isDebug = keystore == nil or keystore == ""
+	const hasStore = (env.var("LDE_ANDROID_KEYSTORE_PASSWORD") or "") ~= ""
+	const hasKey = (env.var("LDE_ANDROID_KEY_PASSWORD") or "") ~= ""
+	local alias = env.var("LDE_ANDROID_KEY_ALIAS")
+	if alias == nil or alias == "" then alias = "androiddebugkey" end
+	return {
+		keystore = isDebug and path.join(os.getenv("HOME") or ".", ".android", "debug.keystore") or keystore --[[@as string]],
+		alias = alias,
+		storePassword = hasStore and "LDE_ANDROID_KEYSTORE_PASSWORD" or "",
+		keyPassword = hasKey and "LDE_ANDROID_KEY_PASSWORD" or hasStore and "LDE_ANDROID_KEYSTORE_PASSWORD" or "",
+		isDebug = isDebug,
+	}
 end
 
 ---@param keystore string
@@ -607,27 +638,107 @@ end
 ]], table.concat(entries, ", "))
 end
 
+--- Lays an app linked as protocol buffers out as the one module of an App Bundle, and builds the bundle:
+--- what a store takes, and makes each device's APK from.
+---@param stage string
+---@param linked string # The directory aapt2 linked the manifest and the resources into
+---@param entries string[] # What else the app has, in `stage`: `lib`, and `classes.dex`
+---@param zip string
+---@param out string
+local function buildBundle(stage, linked, entries, zip, out)
+	const module = path.join(stage, "base")
+	fs.mkdirAll(path.join(module, "manifest"))
+	fs.move(path.join(linked, "AndroidManifest.xml"), path.join(module, "manifest", "AndroidManifest.xml"))
+	fs.move(path.join(linked, "resources.pb"), path.join(module, "resources.pb"))
+	if fs.isdir(path.join(linked, "res")) then fs.move(path.join(linked, "res"), path.join(module, "res")) end
+	for _, entry in ipairs(entries) do
+		if entry == "classes.dex" then
+			fs.mkdirAll(path.join(module, "dex"))
+			fs.move(path.join(stage, entry), path.join(module, "dex", entry))
+		else
+			fs.move(path.join(stage, entry), path.join(module, entry))
+		end
+	end
+
+	const base = path.join(stage, "base.zip")
+	run(zip, { "-q", "-r", base, "." }, { cwd = module })
+	-- Libraries are unpacked when the app is installed, as an APK's are here: one that could not be
+	-- linked in is opened by its path.
+	fs.write(path.join(stage, "BundleConfig.json"),
+		'{ "optimizations": { "uncompressNativeLibraries": { "enabled": false } } }')
+
+	const args = {
+		"build-bundle",
+		"--modules=" .. base,
+		"--config=" .. path.join(stage, "BundleConfig.json"),
+		"--output=" .. out,
+	}
+	local bundletool = env.var("LDE_BUNDLETOOL")
+	if bundletool == nil or bundletool == "" then
+		if process.exec("bundletool", { "version" }) ~= 0 then
+			error("android: an App Bundle is built by bundletool: put it on PATH, or set LDE_BUNDLETOOL to the jar from "
+				.. "https://github.com/google/bundletool/releases")
+		end
+		bundletool = "bundletool"
+	end
+	if bundletool:sub(-4) == ".jar" then
+		table.insert(args, 1, "-jar")
+		table.insert(args, 2, bundletool)
+		bundletool = "java"
+	end
+	run(bundletool, args, { cwd = stage })
+end
+
+--- Signs an App Bundle with the key its store knows the app by. Without one it is left unsigned: the debug
+--- key is refused by every store, and one made here would be a key nobody kept.
+---@param bundle string
+local function signBundle(bundle)
+	const key = signing()
+	if key.isDebug then
+		io.stderr:write("[sea] warning: the App Bundle is unsigned: set LDE_ANDROID_KEYSTORE, LDE_ANDROID_KEYSTORE_PASSWORD "
+			.. "and LDE_ANDROID_KEY_ALIAS to sign it for a store\n")
+		return
+	end
+	const args = { "-keystore", key.keystore, "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256" }
+	if key.storePassword ~= "" then
+		args[#args + 1] = "-storepass:env"
+		args[#args + 1] = key.storePassword
+		args[#args + 1] = "-keypass:env"
+		args[#args + 1] = key.keyPassword
+	end
+	args[#args + 1] = bundle
+	args[#args + 1] = key.alias
+	run(findTool("jarsigner", { "-help" }), args)
+end
+
 ---@param main string
 ---@param source string # Lua source bundle, without native libraries
 ---@param compiler string
 ---@param targetName string
 ---@param opts? { packageName: string?, label: string?, versionName: string?, versionCode: number?, icon: string?, fullscreen: boolean?, permissions: string[]?, libs: string[]?, dex: string?, services: { name: string, foregroundServiceType: string? }[]?, modules: { name: string, path: string }[]?, staticLink: sea.StaticLink? } # icon: a PNG shown in the launcher; fullscreen: hide the status bar; permissions: `uses-permission` names for the manifest; dex: a prebuilt classes.dex with the app's Java code; services: `<service>` entries for classes in that dex; modules: artifacts with no recoverable objects, still shipped in lib/<abi> and reached through the prologue; staticLink: native code linked into libmain.so
----@return string apkPath
+---@return string path # The APK, or the App Bundle for an `aab` target
 function android.compileAPK(main, source, compiler, targetName, opts)
 	opts = opts or {}
 	local target = assert(targetModule.getTarget(targetName))
-	if target.kind ~= "apk" then
-		error("android: " .. targetName .. " is not an APK target")
+	const isBundle = target.kind == "aab"
+	if target.kind ~= "apk" and not isBundle then
+		error("android: " .. targetName .. " is not an APK or App Bundle target")
 	end
 
-	local packageName = opts.packageName or ("dev.lde." .. main:gsub("[^%w_]", "_"):lower())
+	-- An app given out in two places needs an id for each: a store signs what it gives out with a key of its
+	-- own, and Android neither installs two apps of one id nor updates one with the other's.
+	local packageName = env.var("LDE_ANDROID_PACKAGE")
+	if packageName == nil or packageName == "" then
+		packageName = opts.packageName or ("dev.lde." .. main:gsub("[^%w_]", "_"):lower())
+	end
 	local label = opts.label or main
 	local versionName = opts.versionName or "0.1.0"
-	local versionCode = tonumber(opts.versionCode) or 1
+	-- A store takes each version code once, so a build server names its own.
+	local versionCode = tonumber(env.var("LDE_ANDROID_VERSION_CODE")) or tonumber(opts.versionCode) or 1
 
 	local token = tostring({}):match("0x(%x+)$") or tostring(os.time())
 	local stage = path.join(env.tmpdir(), "lde-apk-" .. token)
-	local out = path.join(env.tmpdir(), "lde-apk-" .. token .. ".apk")
+	local out = path.join(env.tmpdir(), "lde-apk-" .. token .. (isBundle and ".aab" or ".apk"))
 	fs.mkdirAll(stage)
 
 	-- Only artifacts with no recoverable objects still ship as files: static code is
@@ -667,8 +778,6 @@ lde_bundle_end:
 	compileShim(target, compiler, stage, opts.staticLink)
 
 	local aapt2 = findTool("aapt2", { "version" })
-	local apksigner = findTool("apksigner", { "version" })
-	local keytool = findTool("keytool", { "-help" })
 	local zip = findTool("zip", { "-h" })
 	local jarPath = androidJar()
 
@@ -696,16 +805,23 @@ lde_bundle_end:
 	local resources = { "--auto-add-overlay", "-R", compiled }
 
 	local unsigned = path.join(stage, "unsigned.apk")
+	const linked = path.join(stage, "linked")
 	local linkArgs = {
 		"link",
-		"-o", unsigned,
+		"-o", isBundle and linked or unsigned,
 		"-I", jarPath,
 		"--manifest", path.join(stage, "AndroidManifest.xml"),
 		"--min-sdk-version", tostring(target.apiLevel or 24),
-		"--target-sdk-version", "35",
+		"--target-sdk-version", tostring(TARGET_SDK),
 		"--version-code", tostring(versionCode),
 		"--version-name", versionName,
 	}
+	if isBundle then
+		-- What bundletool reads: protocol buffers, in a directory rather than in an APK.
+		fs.mkdirAll(linked)
+		linkArgs[#linkArgs + 1] = "--proto-format"
+		linkArgs[#linkArgs + 1] = "--output-to-dir"
+	end
 	for _, arg in ipairs(resources) do linkArgs[#linkArgs + 1] = arg end
 	run(aapt2, linkArgs, { cwd = stage })
 
@@ -741,6 +857,13 @@ lde_bundle_end:
 		fs.copy(opts.dex, path.join(stage, "classes.dex"))
 		entries[#entries + 1] = "classes.dex"
 	end
+	if isBundle then
+		buildBundle(stage, linked, entries, zip, out)
+		signBundle(out)
+		fs.rmdir(stage)
+		return out
+	end
+
 	local zipArgs = { "-q", "-r", unsigned }
 	for _, entry in ipairs(entries) do zipArgs[#zipArgs + 1] = entry end
 	run(zip, zipArgs, { cwd = stage })
@@ -758,16 +881,16 @@ lde_bundle_end:
 		end
 	end
 
-	local keystore = env.var("LDE_ANDROID_KEYSTORE")
-		or path.join(os.getenv("HOME") or ".", ".android", "debug.keystore")
-	ensureKeystore(keystore, keytool)
+	local apksigner = findTool("apksigner", { "version" })
+	const key = signing()
+	ensureKeystore(key.keystore, findTool("keytool", { "-help" }))
 
 	run(apksigner, {
 		"sign",
-		"--ks", keystore,
-		"--ks-pass", "pass:android",
-		"--key-pass", "pass:android",
-		"--ks-key-alias", "androiddebugkey",
+		"--ks", key.keystore,
+		"--ks-pass", key.storePassword ~= "" and "env:" .. key.storePassword or "pass:android",
+		"--key-pass", key.keyPassword ~= "" and "env:" .. key.keyPassword or "pass:android",
+		"--ks-key-alias", key.alias,
 		"--out", out,
 		aligned,
 	}, { cwd = stage })

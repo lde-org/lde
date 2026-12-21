@@ -24,6 +24,8 @@ This is desirable when you don't care about running the binary and want fast bui
 - `android-aarch64-apk`
 - `android-x86-64`
 - `android-x86-64-apk`
+- `android-aarch64-aab`
+- `android-x86-64-aab`
 - `ios-aarch64`
 - `ios-aarch64-app`
 - `ios-sim-aarch64`
@@ -81,6 +83,28 @@ The app is laid out edge to edge: it draws under the status bar and the
 navigation bar, which stay visible, so it should pad its UI by their heights.
 `fullscreen: true` hides the status bar instead, for a game or a video player
 that wants the whole screen.
+
+### App Bundles for Google Play
+
+Google Play takes an Android App Bundle rather than an APK. The `-aab` targets
+build one from the same configuration:
+
+```sh
+export LDE_BUNDLETOOL=bundletool.jar # from github.com/google/bundletool/releases
+export LDE_ANDROID_KEYSTORE=upload.keystore LDE_ANDROID_KEY_ALIAS=upload
+export LDE_ANDROID_KEYSTORE_PASSWORD=... LDE_ANDROID_VERSION_CODE=42
+lde compile --target android-aarch64-aab --outfile app.aab
+```
+
+The key is your upload key, which `keytool -genkeypair` makes; `LDE_ANDROID_KEY_PASSWORD`
+is needed only when it differs from the keystore's. Without a keystore the bundle is left
+unsigned. The same variables sign an APK, which otherwise uses the debug key. Play takes
+each version code once, so `LDE_ANDROID_VERSION_CODE` replaces the one in `lde.json`.
+
+Play signs what it gives out with its own key, so an app that is also downloaded from
+elsewhere needs another id there: `LDE_ANDROID_PACKAGE` replaces `package`.
+
+An App Bundle also needs a JDK (`jarsigner`), and is not installable itself.
 
 ## iOS App
 

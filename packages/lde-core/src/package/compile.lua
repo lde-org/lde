@@ -54,7 +54,7 @@ local function compilePackage(package, targetName, opts)
 		package:build()
 		if rootBuild then timings.finish(rootBuild) end
 
-		if target and target.kind == "apk" then
+		if target and (target.kind == "apk" or target.kind == "aab") then
 			const bundleHandle = timings.active()
 				? timings.start("bundle " .. package:getName(), "bundle") : nil
 			-- Native libraries are not embedded in the bundle: they are linked into

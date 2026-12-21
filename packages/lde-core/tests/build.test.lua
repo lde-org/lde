@@ -160,6 +160,35 @@ f:close()
 	test.equal(count(), "xxxy", "a build.lua change must re-run the script")
 end)
 
+test.it("build script runs again when an environment variable it reads changes", function()
+	local dir = makePackageWithSrc("build-env", { ["init.lua"] = 'return 1' })
+	fs.write(path.join(dir, "build.lua"), [[
+local flavor = os.getenv("LDE_TEST_FLAVOR") or "none"
+local f = assert(io.open("flavors.txt", "a"))
+f:write(flavor .. ";")
+f:close()
+]])
+	local pkg = assert(lde.Package.open(dir))
+	local built = function() return fs.read(path.join(dir, "flavors.txt")) end
+	const previous, unrelated = env.var("LDE_TEST_FLAVOR"), env.var("LDE_TEST_UNRELATED")
+
+	env.set("LDE_TEST_FLAVOR", nil)
+	pkg:build()
+	pkg:build()
+	env.set("LDE_TEST_FLAVOR", "store")
+	pkg:build()
+	env.set("LDE_TEST_UNRELATED", "x")
+	pkg:build()
+	env.set("LDE_TEST_FLAVOR", nil)
+	pkg:build()
+	env.set("LDE_TEST_FLAVOR", previous)
+	env.set("LDE_TEST_UNRELATED", unrelated)
+
+	test.equal(built(), "none;store;none;", "only the variable the script names is an input")
+	const kept = assert(fs.read(path.join(dir, "target", pkg:getName(), ".lde-build-stamp")))
+	test.falsy(kept:find("store", 1, true), "a value is not written down")
+end)
+
 --
 -- Package:installDependencies with path dependencies
 --

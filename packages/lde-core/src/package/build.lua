@@ -10,6 +10,7 @@ const asyncBuild = require("lde-core.util.async-build")
 const buildLog = require("lde-core.util.build-log")
 const childPool = require("lde-core.util.childpool")
 const stamp = require("lde-core.util.stamp")
+const util = require("util")
 const featureFlags = require("lde-core.package.features")
 
 ---@type table<lde.Package, boolean>
@@ -134,6 +135,37 @@ local function collectInputFiles(package)
 	return inputs
 end
 
+--- What a build depends on besides its files: the compile target, and the environment variables its
+--- script names. `os.getenv("X")` in a build script is an input like any other, and a build kept from
+--- when X was something else is a build of something else. Their values are hashed, not kept: one can
+--- be a secret.
+---@param package lde.Package
+---@return string
+local function stampKey(package)
+	const target = lde.global.getTargetKey()
+	const source = fs.read(package:getBuildScriptPath())
+	if not source then return target end
+
+	---@type table<string, boolean>, string[]
+	const seen, names = {}, {}
+	for name in source:gmatch("getenv%s*%(?%s*[\"']([%w_]+)[\"']") do
+		-- lde sets these itself for the script it runs, to the directory being built.
+		if not seen[name] and name ~= "LDE_OUTPUT_DIR" and name ~= "LPM_OUTPUT_DIR" then
+			seen[name] = true
+			names[#names + 1] = name
+		end
+	end
+	if #names == 0 then return target end
+
+	table.sort(names)
+	const values = {}
+	for i, name in ipairs(names) do
+		const value = os.getenv(name)
+		values[i] = name .. (value and "=" .. value or "")
+	end
+	return target .. " env:" .. util.hash(table.concat(values, "\0"))
+end
+
 --- A stored stamp for a different compile target is always stale.
 ---@param package lde.Package
 ---@param stampPath string
@@ -142,7 +174,7 @@ end
 local function checkInputs(package, stampPath)
 	const stored, storedTarget = stamp.read(stampPath, STAMP_VERSION)
 	const changed, current = stamp.check(collectInputFiles(package), stored)
-	return storedTarget ~= lde.global.getTargetKey() or changed, current
+	return storedTarget ~= stampKey(package) or changed, current
 end
 
 --- Points `dest` at `src` with no moment where `dest` is missing. Every `lde run` relinks the
@@ -298,7 +330,7 @@ local function buildPackage(package, destinationPath, opts)
 				if current then
 					fs.write(stampPath, json.encode({
 						version = STAMP_VERSION,
-						target = lde.global.getTargetKey(),
+						target = stampKey(package),
 						files = current,
 					}))
 				end

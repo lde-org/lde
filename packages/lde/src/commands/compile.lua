@@ -47,7 +47,7 @@ local function compile(args)
 		isCross = true
 	end
 
-	const isAPK = target ~= nil and target.kind == "apk"
+	const isAPK = target ~= nil and (target.kind == "apk" or target.kind == "aab")
 	const isApp = target ~= nil and target.kind == "app"
 
 	if isApp and isShared then
@@ -58,7 +58,7 @@ local function compile(args)
 	if not outFile then
 		outFile = path.join(pkg:getDir(), pkg:getName())
 		if isAPK then
-			outFile = outFile .. ".apk"
+			outFile = outFile .. "." .. assert(assert(target).kind)
 		elseif isApp then
 			outFile = outFile .. ".app"
 		elseif isCross and targetName then
@@ -115,7 +115,7 @@ local function compile(args)
 		if jit.os ~= "Windows" then ---@cast fs fs.raw.posix
 			fs.chmod(outFile, tonumber("644", 8))
 		end
-		ansi.printf("{green}APK created: %s", outFile)
+		ansi.printf("{green}%s created: %s", assert(target).kind == "aab" and "App Bundle" or "APK", outFile)
 		return
 	elseif isApp then
 		ansi.printf("{green}App bundle created: %s", outFile)

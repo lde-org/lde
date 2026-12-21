@@ -502,6 +502,8 @@ test.it("compile: sea targets match the LuaJIT dist release assets", function()
 		["android-aarch64-apk"] = "libluajit-linux-aarch64-android",
 		["android-x86-64"] = "libluajit-linux-x86-64-android",
 		["android-x86-64-apk"] = "libluajit-linux-x86-64-android",
+		["android-aarch64-aab"] = "libluajit-linux-aarch64-android",
+		["android-x86-64-aab"] = "libluajit-linux-x86-64-android",
 		["ios-aarch64"] = "libluajit-ios-aarch64",
 		["ios-aarch64-app"] = "libluajit-ios-aarch64",
 		["ios-sim-aarch64"] = "libluajit-ios-simulator-aarch64",

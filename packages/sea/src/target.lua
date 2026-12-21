@@ -89,7 +89,7 @@ end
 ---@field arch string # "x86-64" | "aarch64"
 ---@field libc? string # "gnu" | "musl" | "android"; nil on macos/freebsd (no libc component in the dist name)
 ---@field triple string # clang -target used for cross compilation
----@field kind? "exe" | "apk" | "app" # artifact the target produces
+---@field kind? "exe" | "apk" | "aab" | "app" # artifact the target produces
 ---@field android? boolean # Android target (bionic); used by the APK builder
 ---@field apiLevel? number # Android API level for APK targets
 ---@field abi? string # Android ABI directory, e.g. arm64-v8a
@@ -112,8 +112,10 @@ Target.targets = {
 	["freebsd-aarch64"] = { name = "freebsd-aarch64", platform = "freebsd", arch = "aarch64",                 triple = "aarch64-unknown-freebsd" },
 	["android-aarch64"] = { name = "android-aarch64", platform = "linux",   arch = "aarch64", libc = "android", triple = "aarch64-linux-android24", android = true, apiLevel = 24, abi = "arm64-v8a" },
 	["android-aarch64-apk"] = { name = "android-aarch64-apk", platform = "linux", arch = "aarch64", libc = "android", triple = "aarch64-linux-android24", kind = "apk", android = true, apiLevel = 24, abi = "arm64-v8a" },
+	["android-aarch64-aab"] = { name = "android-aarch64-aab", platform = "linux", arch = "aarch64", libc = "android", triple = "aarch64-linux-android24", kind = "aab", android = true, apiLevel = 24, abi = "arm64-v8a" },
 	["android-x86-64"] = { name = "android-x86-64", platform = "linux",   arch = "x86-64",  libc = "android", triple = "x86_64-linux-android24", android = true, apiLevel = 24, abi = "x86_64" },
 	["android-x86-64-apk"] = { name = "android-x86-64-apk", platform = "linux", arch = "x86-64", libc = "android", triple = "x86_64-linux-android24", kind = "apk", android = true, apiLevel = 24, abi = "x86_64" },
+	["android-x86-64-aab"] = { name = "android-x86-64-aab", platform = "linux", arch = "x86-64", libc = "android", triple = "x86_64-linux-android24", kind = "aab", android = true, apiLevel = 24, abi = "x86_64" },
 	-- iOS. The platform doubles as the LuaJIT dist platform name, so a simulator
 	-- target resolves libluajit-ios-simulator-<arch> and a device target
 	-- libluajit-ios-<arch> (the release layout: libluajit-<platform>-<arch>).
@@ -152,7 +154,7 @@ end
 --- Whether a target matches the host (a native build, not a cross compile).
 ---@param target sea.Target
 function Target.isHostTarget(target)
-	if target.kind == "apk" or target.kind == "app" or target.ios then return false end
+	if target.kind == "apk" or target.kind == "aab" or target.kind == "app" or target.ios then return false end
 	const host = Target.getHostTarget()
 	return target.platform == host.platform
 		and target.arch == host.arch
