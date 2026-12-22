@@ -174,7 +174,9 @@ end
 local function run(bin, args, opts)
 	local code, stdout, stderr = process.exec(bin, args, opts or {})
 	if code ~= 0 then
-		error(bin .. " failed (" .. tostring(code) .. "): " .. (stderr or stdout or ""))
+		-- jarsigner says what went wrong on stdout.
+		const said = stderr ~= nil and stderr:find("%S") and stderr or stdout or ""
+		error(bin .. " failed (" .. tostring(code) .. "): " .. said)
 	end
 	return stdout or ""
 end
