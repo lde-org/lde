@@ -211,7 +211,7 @@
 				},
 				"dex": {
 					"type": "string",
-					"description": "A prebuilt classes.dex with the app's own Java code, relative to the package. Shipped as the APK's classes.dex; required for `services`"
+					"description": "A prebuilt classes.dex with the app's own Java code, relative to the package. Shipped as the APK's classes.dex; required for `services` and `providers`"
 				},
 				"services": {
 					"type": "array",
@@ -225,6 +225,23 @@
 						"additionalProperties": false
 					},
 					"description": "`<service>` entries for the manifest, for services implemented in `dex`"
+				},
+				"providers": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"name": { "type": "string", "description": "Fully qualified class name of the provider, in `dex`" },
+							"authority": { "type": "string", "description": "The authority after the app's package name: `documents` becomes `dev.example.app.documents`" },
+							"exported": { "type": "boolean", "description": "Whether other apps may use it; defaults to false" },
+							"grantUriPermissions": { "type": "boolean", "description": "Whether access to single URIs may be granted; defaults to false" },
+							"permission": { "type": "string", "description": "The permission another app needs to use it" },
+							"actions": { "type": "array", "items": { "type": "string" }, "description": "Intent filter actions, e.g. android.content.action.DOCUMENTS_PROVIDER" }
+						},
+						"required": ["name", "authority"],
+						"additionalProperties": false
+					},
+					"description": "`<provider>` entries for the manifest, for content providers implemented in `dex`"
 				}
 			},
 			"additionalProperties": false

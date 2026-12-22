@@ -121,6 +121,7 @@ local function compilePackage(package, targetName, opts)
 				libs = libs,
 				dex = androidConfig.dex and path.join(package:getDir(), androidConfig.dex) or nil,
 				services = androidConfig.services,
+				providers = androidConfig.providers,
 				modules = modules,
 				staticLink = staticLink,
 			})

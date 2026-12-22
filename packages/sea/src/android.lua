@@ -483,12 +483,27 @@ local function manifest(opts)
 	end
 	-- Services the app's own Java code implements. Android starts a service from the APK's
 	-- classes.dex and nowhere else, which is why an app with services ships `dex` too.
-	local services = {}
+	local components = {}
 	for _, service in ipairs(opts.services or {}) do
 		local kind = service.foregroundServiceType
-		services[#services + 1] = string.format('\t\t<service android:name="%s" android:exported="false"%s />\n',
+		components[#components + 1] = string.format('\t\t<service android:name="%s" android:exported="false"%s />\n',
 			xmlEscape(service.name),
 			kind and string.format(' android:foregroundServiceType="%s"', xmlEscape(kind)) or "")
+	end
+	-- Content providers the same dex implements. An authority belongs to one installed app, so it
+	-- starts with this app's id: two editions of an app under different ids can then be installed
+	-- side by side.
+	for _, provider in ipairs(opts.providers or {}) do
+		local actions = {}
+		for _, action in ipairs(provider.actions or {}) do
+			actions[#actions + 1] = string.format('\t\t\t\t<action android:name="%s" />\n', xmlEscape(action))
+		end
+		components[#components + 1] = string.format(
+			'\t\t<provider android:name="%s" android:authorities="%s.%s" android:exported="%s" android:grantUriPermissions="%s"%s>\n%s\t\t</provider>\n',
+			xmlEscape(provider.name), opts.packageName, xmlEscape(provider.authority),
+			provider.exported and "true" or "false", provider.grantUriPermissions and "true" or "false",
+			provider.permission and string.format(' android:permission="%s"', xmlEscape(provider.permission)) or "",
+			#actions > 0 and "\t\t\t<intent-filter>\n" .. table.concat(actions) .. "\t\t\t</intent-filter>\n" or "")
 	end
 	return string.format([[
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -510,7 +525,7 @@ local function manifest(opts)
 </manifest>
 ]], opts.packageName, opts.versionCode, xmlEscape(opts.versionName), table.concat(permissions),
 		opts.hasCode and "true" or "false", opts.icon and ' android:icon="@mipmap/ic_launcher"' or "",
-		xmlEscape(opts.label), table.concat(services))
+		xmlEscape(opts.label), table.concat(components))
 end
 
 --- The key an app is signed with, and where its passwords are. They are named to the signing tools rather
@@ -717,7 +732,7 @@ end
 ---@param source string # Lua source bundle, without native libraries
 ---@param compiler string
 ---@param targetName string
----@param opts? { packageName: string?, label: string?, versionName: string?, versionCode: number?, icon: string?, fullscreen: boolean?, permissions: string[]?, libs: string[]?, dex: string?, services: { name: string, foregroundServiceType: string? }[]?, modules: { name: string, path: string }[]?, staticLink: sea.StaticLink? } # icon: a PNG shown in the launcher; fullscreen: hide the status bar; permissions: `uses-permission` names for the manifest; dex: a prebuilt classes.dex with the app's Java code; services: `<service>` entries for classes in that dex; modules: artifacts with no recoverable objects, still shipped in lib/<abi> and reached through the prologue; staticLink: native code linked into libmain.so
+---@param opts? { packageName: string?, label: string?, versionName: string?, versionCode: number?, icon: string?, fullscreen: boolean?, permissions: string[]?, libs: string[]?, dex: string?, services: { name: string, foregroundServiceType: string? }[]?, providers: { name: string, authority: string, exported: boolean?, grantUriPermissions: boolean?, permission: string?, actions: string[]? }[]?, modules: { name: string, path: string }[]?, staticLink: sea.StaticLink? } # icon: a PNG shown in the launcher; fullscreen: hide the status bar; permissions: `uses-permission` names for the manifest; dex: a prebuilt classes.dex with the app's Java code; services: `<service>` entries for classes in that dex; providers: `<provider>` entries for classes in that dex; modules: artifacts with no recoverable objects, still shipped in lib/<abi> and reached through the prologue; staticLink: native code linked into libmain.so
 ---@return string path # The APK, or the App Bundle for an `aab` target
 function android.compileAPK(main, source, compiler, targetName, opts)
 	opts = opts or {}
@@ -775,6 +790,7 @@ lde_bundle_end:
 		icon = opts.icon ~= nil,
 		hasCode = opts.dex ~= nil,
 		services = opts.services,
+		providers = opts.providers,
 	}))
 
 	compileShim(target, compiler, stage, opts.staticLink)
