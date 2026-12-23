@@ -138,6 +138,7 @@ end
 
 ---@class sea.emit.Artifact
 ---@field name string # module name, as the native scan names it
+---@field path string? # the shared library
 ---@field symbols { name: string, kind: "func" | "data" }[] # every export, sorted by name
 ---@field module string? # `luaopen_*` symbol when the artifact is a C module
 

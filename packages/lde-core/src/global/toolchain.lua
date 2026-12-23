@@ -68,6 +68,11 @@ function M.getTargetFlag()
 		return nil
 	end
 
+	-- The web's LuaJIT dist carries the C library, and a file with the options to use it.
+	if target.kind == "web" then
+		return "--config=" .. path.join(sea().getLuajitPath(nil, target), "clang.cfg")
+	end
+
 	return "--target=" .. target.triple
 end
 
@@ -153,6 +158,10 @@ function M.getCCBin()
 			lde.error.raise("Android builds need the NDK's clang (it carries the bionic sysroot), "
 				.. "but no NDK was found. Set ANDROID_NDK_HOME or LDE_ANDROID_CC.")
 		end
+
+		-- Not installed here: most web apps have no C code of their own, so
+		-- ensureWasm runs right before the compiler does.
+		if currentTarget.kind == "web" then return require("lde-core.global.wasmcc").getClang() end
 
 		-- Cross compile: clang only (it carries -target). Prefer the bundled
 		-- clang toolchain on Windows — it is llvm-mingw and cross-compiles

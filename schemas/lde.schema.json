@@ -5,7 +5,7 @@
 	"definitions": {
 		"featureFlag": {
 			"anyOf": [
-				{ "type": "string", "enum": ["windows", "linux", "android", "macos", "ios", "bsd", "unix"] },
+				{ "type": "string", "enum": ["windows", "linux", "android", "macos", "ios", "bsd", "unix", "web"] },
 				{ "type": "string" }
 			]
 		},
@@ -262,6 +262,19 @@
 				}
 			},
 			"required": ["bundleId", "displayName"],
+			"additionalProperties": false
+		},
+		"web": {
+			"type": "object",
+			"description": "Page made by `lde compile --target web`",
+			"properties": {
+				"title": { "type": "string", "description": "Title of the page; defaults to the package name" },
+				"files": {
+					"type": "array",
+					"items": { "type": "string" },
+					"description": "Files and directories the app opens at run time, relative to the package"
+				}
+			},
 			"additionalProperties": false
 		}
 	},

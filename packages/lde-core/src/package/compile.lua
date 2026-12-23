@@ -129,6 +129,37 @@ local function compilePackage(package, targetName, opts)
 			return apk
 		end
 
+		if target and target.kind == "web" then
+			const source = bundlePackage(package, { raw = "source" })
+			assert(type(source) == "table")
+			const config = package:readConfig()
+			const webConfig = config.web or {}
+
+			const staticlib = require("lde-core.package.staticlib")
+			const collected = staticlib.collect(package, nativeext.scan(package:getModulesDir(), {
+				exts = nativeExts,
+				rootName = package:getName(),
+				excludesFor = features.resolverFor(package),
+			}))
+
+			---@type string?
+			local compiler
+			if #collected.objects > 0 then
+				require("lde-core.global.wasmcc").ensure()
+				compiler = lde.global.getCCBin()
+			end
+
+			const seaHandle = timings.active() ? timings.start("web app", "compile") : nil
+			const app = sea.compileWeb(source, compiler, {
+				title = webConfig.title or package:getName(),
+				dir = package:getDir(),
+				files = webConfig.files or {},
+				staticLink = { objects = collected.objects, libs = collected.libs, artifacts = collected.artifacts },
+			})
+			if seaHandle then timings.finish(seaHandle) end
+			return app
+		end
+
 		if target and target.kind == "app" then
 			const bundleHandle = timings.active()
 				? timings.start("bundle " .. package:getName(), "bundle") : nil

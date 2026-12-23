@@ -105,7 +105,7 @@ local function entryModuleName(package)
 end
 
 ---@param package lde.Package
----@param opts { bytecode: boolean?, raw: boolean?, native: boolean?, features: lde.Package.Config.FeatureFlag[]?, transform: (fun(content: string, chunkName: string): string)?, platform: string? }
+---@param opts { bytecode: boolean?, raw: (boolean|"source")?, native: boolean?, features: lde.Package.Config.FeatureFlag[]?, transform: (fun(content: string, chunkName: string): string)?, platform: string? }
 ---@return string|{ name: string, modules: { name: string, code: string }[] }
 local function bundleModules(package, opts)
 	const useBytecode = opts.bytecode or opts.raw
@@ -189,7 +189,7 @@ local function bundleModules(package, opts)
 		for moduleName, content in pairs(files) do
 			modules[#modules + 1] = {
 				name = moduleName,
-				code = compileBytecode(content, moduleName),
+				code = raw == "source" and content or compileBytecode(content, moduleName),
 				aliases = fileAliases[moduleName]
 			}
 		end
@@ -314,7 +314,7 @@ local function bundleModules(package, opts)
 end
 
 ---@param package lde.Package
----@param opts { bytecode: boolean?, raw: boolean?, native: boolean?, features: lde.Package.Config.FeatureFlag[]?, transform: (fun(content: string, chunkName: string): string)?, target: string? }? # transform rewrites each of the package's own modules (not its dependencies) before bundling; native = false leaves native libraries out, for a caller that ships them itself; target builds the package and its dependencies for another machine (e.g. "android-aarch64") first and embeds the native libraries built for it
+---@param opts { bytecode: boolean?, raw: (boolean|"source")?, native: boolean?, features: lde.Package.Config.FeatureFlag[]?, transform: (fun(content: string, chunkName: string): string)?, target: string? }? # transform rewrites each of the package's own modules (not its dependencies) before bundling; native = false leaves native libraries out, for a caller that ships them itself; target builds the package and its dependencies for another machine (e.g. "android-aarch64") first and embeds the native libraries built for it
 ---@return string|{ name: string, modules: { name: string, code: string }[] }
 local function bundlePackage(package, opts)
 	opts = opts or {}

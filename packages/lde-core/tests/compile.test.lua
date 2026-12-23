@@ -487,7 +487,8 @@ end)
 
 test.it("compile: sea targets match the LuaJIT dist release assets", function()
 	-- Each release target must resolve to the libluajit-* tarball that
-	-- lde-org/luajit actually publishes (verified against the release assets).
+	-- lde-org/luajit actually publishes (verified against the release assets),
+	-- or lunajit/lunajit for the web.
 	---@type table<string, string>
 	const expectedDists = {
 		["linux-x86-64"]    = "libluajit-linux-x86-64-gnu",
@@ -510,6 +511,7 @@ test.it("compile: sea targets match the LuaJIT dist release assets", function()
 		["ios-sim-aarch64-app"] = "libluajit-ios-simulator-aarch64",
 		["ios-sim-x86-64"] = "libluajit-ios-simulator-x86-64",
 		["ios-sim-x86-64-app"] = "libluajit-ios-simulator-x86-64",
+		["web"] = "libluajit-web-wasm32",
 	}
 
 	for name in pairs(sea.targets) do

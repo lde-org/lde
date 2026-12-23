@@ -3,13 +3,16 @@
 --- toolchains deliberately ship none), so the file is read once into a Lua
 --- string and its headers are parsed through ffi struct casts.
 ---
---- Supported formats: ELF64 (little-endian), PE32+ and 64-bit Mach-O. The
+--- Supported formats: ELF64 (little-endian), PE32+, 64-bit Mach-O and
+--- WebAssembly objects. The
 --- result maps every export name to "func" or "data", which is what the
 --- static-link symbol registry needs to declare it.
 
 const fs = require("fs")
 const ffi = require("ffi")
 const bit = require("bit")
+
+const wasm = require("sea.wasm")
 
 ffi.cdef[[
 typedef struct {
@@ -594,6 +597,15 @@ function dylibExports.exports(path)
 	if not data then return nil, "could not read " .. path end
 	const length = #data
 	if length < 4 then return nil, "file is too small: " .. path end
+
+	if wasm.isWasm(data) then
+		const ok, symbols = pcall(wasm.symbols, data)
+		if not ok then return nil, tostring(symbols) end
+		---@type table<string, "func"|"data">
+		const kinds = {}
+		for name, signature in pairs(symbols) do kinds[name] = signature == "data" and "data" or "func" end
+		return kinds
+	end
 
 	const raw = ffi.cast(u8Ptr, data)
 	const magic = tonumber(ffi.cast(u32Ptr, raw).value)

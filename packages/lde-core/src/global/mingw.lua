@@ -1,4 +1,4 @@
---- Windows toolchain bootstrap.
+--- Downloads the compilers lde brings: the Windows toolchain and the one for the web.
 
 const fs = require("fs")
 const path = require("path")
@@ -49,31 +49,105 @@ local function heartbeat(handle, progress)
 	return onProgress
 end
 
+---@class lde.toolchain.Download
+---@field name string # asset name without extension
+---@field dir string # where it goes
+---@field marker string # file whose presence means that it is installed
+
+--- Downloads a toolchain from toolchain-dist: a .7z on Windows, which needs an
+--- extractor of its own, and a .tar.xz for the system's tar everywhere else.
+--- Each has a single top-level directory.
+---@param toolchain lde.toolchain.Download
+function M.install(toolchain)
+	if fs.exists(toolchain.marker) then return end
+
+	-- Parallel native builds (test shards, concurrent installs) can reach
+	-- first-run setup together. One process installs while the others wait;
+	-- without the lock they all download and one may remove the shared temp
+	-- directory while another is still writing into it.
+	const handle = installLock.acquire(toolchain.dir)
+	-- The lock holder may have installed the toolchain while we waited.
+	if fs.exists(toolchain.marker) then
+		installLock.release(handle)
+		return
+	end
+
+	-- A unique temp dir keeps a retry after a stale-lock steal from writing
+	-- over the files another process is reading.
+	const token = (path.basename(os.tmpname()):gsub("[^%w]", ""))
+	const tmpDir = toolchain.dir .. "-tmp-" .. (token ~= "" and token or tostring(os.time()))
+	local ok, err = pcall(function()
+		fs.mkdir(tmpDir)
+
+		---@param url string
+		---@param dest string
+		---@param what string
+		local function download(url, dest, what)
+			const bar = lde.isVerbose ? ansi.progress("Downloading " .. what) : nil
+			const downloaded, dlErr = curl().download(url, dest,
+				{ progress = heartbeat(handle, bar and ansi.downloadProgress(bar) or nil) })
+			if not downloaded then
+				if bar then bar:fail("Downloading " .. what) end
+				lde.error.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))
+			end
+			if bar then bar:done("Downloaded " .. what) end
+		end
+
+		const isWindows = jit.os == "Windows"
+		const archivePath = path.join(tmpDir, isWindows and "toolchain.7z" or "toolchain.tar.xz")
+		const extractDir = path.join(tmpDir, "extract")
+		local extractor, extractArgs = "tar", { "-xJf", archivePath, "-C", extractDir }
+		if isWindows then
+			extractor = path.join(tmpDir, "7z.exe")
+			extractArgs = { "x", archivePath, "-o" .. extractDir, "-y" }
+			download(TOOLCHAIN_BASE .. "/7z-" .. (jit.arch == "arm64" and "aarch64" or "x86_64") .. ".exe", extractor,
+				"7z extractor")
+		end
+		download(TOOLCHAIN_BASE .. "/" .. toolchain.name .. (isWindows and ".7z" or ".tar.xz"), archivePath, "toolchain")
+
+		const bar = lde.isVerbose ? ansi.progress("Extracting toolchain") : nil
+		installLock.touch(handle)
+		fs.mkdir(extractDir)
+		const code, _, stderr = process.exec(extractor, extractArgs)
+		if code ~= 0 then
+			if bar then bar:fail() end
+			lde.error.raise("Failed to extract toolchain archive"
+				.. (isWindows and "" or " (this needs tar and xz)") .. ": " .. (stderr or ""))
+		end
+
+		const iter = fs.readdir(extractDir)
+		const first = iter and iter()
+		const sourceDir = first and first.type == "dir" and path.join(extractDir, first.name) or extractDir
+
+		-- A crash mid-install can leave a partial tree; replace it under the lock.
+		if fs.exists(toolchain.dir) then fs.rmdir(toolchain.dir) end
+		const moved, moveErr = fs.move(sourceDir, toolchain.dir)
+		if not moved and not fs.exists(toolchain.marker) then
+			lde.error.raise("Failed to install toolchain: " .. (moveErr or "move failed"))
+		end
+
+		if bar then bar:done("Extracted toolchain") end
+	end)
+
+	fs.rmdir(tmpDir)
+	installLock.release(handle)
+	if not ok then error(err, 0) end
+end
+
 --- Ensures a toolchain exists at ~/.lde/mingw (Windows only).
---- Downloads a 7z extractor temporarily to extract the .7z archive.
 --- Supports x86-64 and aarch64 (ARM64) Windows.
 ---@param opts? { arch?: string } # override jit.arch for cross-compilation
 function M.ensureMingw(opts)
 	if jit.os ~= "Windows" then return end
 
 	const arch = opts?.arch ?? jit.arch
-	-- Map LuaJIT arch to URL arch names
-	local urlArch, sevenZArch
-	if arch == "x64" then
-		urlArch = "x86-64"
-		sevenZArch = "x86_64"
-	elseif arch == "arm64" then
-		urlArch = "aarch64"
-		sevenZArch = "aarch64"
-	else
+	const urlArch = arch == "x64" and "x86-64" or arch == "arm64" and "aarch64" or nil
+	if not urlArch then
 		lde.error.raise("Unsupported architecture for toolchain: " .. arch)
 	end
 
-	local TOOLCHAIN_URL = TOOLCHAIN_BASE .. "/toolchain-windows-" .. urlArch .. ".7z"
-	local SEVENZ_URL = TOOLCHAIN_BASE .. "/7z-" .. sevenZArch .. ".exe"
-
-	local mingwDir = dirs.getMingwDir()
-	local gccPath = path.join(mingwDir, "bin", "gcc.exe")
+	const mingwDir = dirs.getMingwDir()
+	const gccPath = path.join(mingwDir, "bin", "gcc.exe")
 	if fs.exists(gccPath) then return end
 
 	-- A `gcc` on PATH is not a substitute: getCCBin prefers clang for Windows
@@ -85,74 +159,7 @@ function M.ensureMingw(opts)
 	-- the test run.
 	if hasSeaCc() then return end
 
-	-- Parallel native builds (test shards, concurrent installs) can reach
-	-- first-run setup together. One process installs while the others wait;
-	-- without the lock they all download and one may remove the shared temp
-	-- directory while another is still writing into it.
-	const handle = installLock.acquire(mingwDir)
-	-- The lock holder may have installed the toolchain while we waited.
-	if fs.exists(gccPath) then
-		installLock.release(handle)
-		return
-	end
-
-	-- A unique temp dir keeps a retry after a stale-lock steal from writing
-	-- over the files another process is reading.
-	const token = (path.basename(os.tmpname()):gsub("[^%w]", ""))
-	const tmpDir = path.join(dirs.getDir(), "mingw-tmp-" .. (token ~= "" and token or tostring(os.time())))
-	local ok, err = pcall(function()
-		fs.mkdir(tmpDir)
-
-		local sevenzPath = path.join(tmpDir, "7z.exe")
-		local archivePath = path.join(tmpDir, "toolchain.7z")
-
-		const p1 = lde.isVerbose ? ansi.progress("Downloading 7z extractor") : nil
-		local ok1, dlErr = curl().download(SEVENZ_URL, sevenzPath,
-			{ progress = heartbeat(handle, p1 and ansi.downloadProgress(p1) or nil) })
-		if not ok1 then
-			if p1 then p1:fail("Downloading 7z extractor") end
-			lde.error.raise("Failed to download 7z extractor: " .. (dlErr or ""))
-		end
-		if p1 then p1:done("Downloaded 7z extractor") end
-
-		const p2 = lde.isVerbose ? ansi.progress("Downloading toolchain") : nil
-		local ok2, dlErr2 = curl().download(TOOLCHAIN_URL, archivePath,
-			{ progress = heartbeat(handle, p2 and ansi.downloadProgress(p2) or nil) })
-		if not ok2 then
-			if p2 then p2:fail("Downloading toolchain") end
-			lde.error.raise("Failed to download toolchain archive: " .. (dlErr2 or ""))
-		end
-		if p2 then p2:done("Downloaded toolchain") end
-
-		const p3 = lde.isVerbose ? ansi.progress("Extracting toolchain") : nil
-		installLock.touch(handle)
-		const extractDir = path.join(tmpDir, "extract")
-		fs.mkdir(extractDir)
-		local code, _, stderr = process.exec(sevenzPath, { "x", archivePath, "-o" .. extractDir, "-y" })
-		if code ~= 0 then
-			if p3 then p3:fail() end
-			lde.error.raise("Failed to extract toolchain archive: " .. (stderr or ""))
-		end
-
-		-- The 7z contains a single top-level folder (toolchain); flatten it.
-		const iter = fs.readdir(extractDir)
-		local first = iter and iter()
-		const sourceDir = first and first.type == "dir" and path.join(extractDir, first.name) or extractDir
-
-		-- A crash mid-install can leave a partial tree (no gcc.exe); replace it
-		-- under the lock.
-		if fs.exists(mingwDir) then fs.rmdir(mingwDir) end
-		local moved, moveErr = fs.move(sourceDir, mingwDir)
-		if not moved and not fs.exists(gccPath) then
-			lde.error.raise("Failed to install toolchain: " .. (moveErr or "move failed"))
-		end
-
-		if p3 then p3:done("Extracted toolchain") end
-	end)
-
-	fs.rmdir(tmpDir)
-	installLock.release(handle)
-	if not ok then error(err, 0) end
+	M.install({ name = "toolchain-windows-" .. urlArch, dir = mingwDir, marker = gccPath })
 end
 
 return M

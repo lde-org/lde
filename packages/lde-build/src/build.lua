@@ -23,6 +23,7 @@ const process = require("process")
 ---@field captureLog lde.buildLog.Capture? # non-nil: capture build:sh/build:cc output instead of streaming it
 ---@field features table<string, boolean> # enabled feature flags, keyed by flag name
 ---@field stubLib (string|fun():string)? # LuaJIT fork's liblde_stub.a; resolved lazily on the first shared link
+---@field ensureWasm (fun(): string)? # non-nil: the target is WebAssembly; installs its compiler and returns the linker
 const Instance = {}
 Instance.__index = Instance
 
@@ -237,6 +238,7 @@ local CC_VALUE_FLAGS = {
 ---@param execArgs string[] # the exact compiler arguments the link used
 ---@param execEnv table<string, string>?
 local function writeStaticObjects(self, execArgs, execEnv)
+	---@type string?, boolean
 	local outPath, isShared = nil, false
 	---@type string[]
 	local sources, compile, libs, inputs, archives = {}, {}, {}, {}, {}
@@ -317,6 +319,7 @@ local function writeStaticObjects(self, execArgs, execEnv)
 		return name
 	end
 
+	---@type table<string, boolean>, table<string, boolean>
 	local usedObjects, usedLibs = {}, {}
 	local objects = {}
 	for _, source in ipairs(sources) do
@@ -330,8 +333,9 @@ local function writeStaticObjects(self, execArgs, execEnv)
 		cargs[#cargs + 1] = source
 		cargs[#cargs + 1] = "-o"
 		cargs[#cargs + 1] = object
-		const code = process.exec(self.gccBin, cargs, { cwd = self.outDir, env = execEnv })
-		if code ~= 0 then return end -- best effort: the compile reports the embed fallback
+		const code, stdout, stderr = process.exec(self.gccBin, cargs, { cwd = self.outDir, env = execEnv })
+		-- best effort: the compile reports the embed fallback
+		if code ~= 0 then return nil, (stderr or "") .. (stdout or "") end
 	end
 
 	-- Build scripts delete their objects after linking, so keep a copy here.
@@ -378,11 +382,42 @@ local function writeStaticObjects(self, execArgs, execEnv)
 	if not fs.isdir(staticDir) then fs.mkdirAll(staticDir) end
 	assert(fs.write(path.join(staticDir, (artifact:gsub("[\\/]", "_")) .. ".meta"),
 		table.concat(lines, "\n") .. "\n"), "failed to write static-link metadata for " .. artifact)
+	return { path = outAbs, objects = objects, archives = libs }
+end
+
+--- WebAssembly has no shared libraries. The library a build script asks for is
+--- an object file with all of its code, which has the names of what it exports.
+---@param self lde.build.Instance
+---@param linker string
+---@param execArgs string[]
+---@param execEnv table<string, string>?
+---@return string output
+local function linkWasmObject(self, linker, execArgs, execEnv)
+	-- There is no address to be independent of: this only makes the code slower.
+	const args = {}
+	for _, arg in ipairs(execArgs) do
+		if arg ~= "-fPIC" and arg ~= "-fpic" then args[#args + 1] = arg end
+	end
+
+	const linked, err = writeStaticObjects(self, args, execEnv)
+	if not linked then error("cc failed: " .. (err or "nothing to link"), 0) end ---@cast linked -nil
+
+	const linkArgs = { "-r", "-o", linked.path }
+	for _, object in ipairs(linked.objects) do linkArgs[#linkArgs + 1] = object end
+	linkArgs[#linkArgs + 1] = "--whole-archive"
+	for _, lib in ipairs(linked.archives) do
+		if lib:sub(1, 1) ~= "-" then linkArgs[#linkArgs + 1] = lib end
+	end
+	const code, stdout, stderr = process.exec(linker, linkArgs, { cwd = self.outDir, env = execEnv })
+	const output = (stderr or "") .. (stdout or "")
+	if code ~= 0 then error("linking failed: " .. output, 0) end
+	return output
 end
 
 --- Compile with clang, prepending the cross-compile -target flag and (on Windows) the mingw bin dir to PATH.
 ---@param args string[] # compiler arguments, e.g. {"-c", "foo.c", "-o", "foo.o"}
 function Instance:cc(args)
+	const wasmLinker = self.ensureWasm ? self.ensureWasm() : nil
 	local bin = self.gccBin
 	local execArgs = args
 	if self.targetFlag then
@@ -397,6 +432,12 @@ function Instance:cc(args)
 			execEnv = { PATH = mingwBinDir .. ";" .. curPath }
 		end
 	end
+	if wasmLinker then
+		for _, arg in ipairs(execArgs) do
+			if arg == "-shared" then return "", linkWasmObject(self, wasmLinker, execArgs, execEnv) end
+		end
+	end
+
 	-- A dev module (.so/.dylib/.dll) that calls lua_* links the fork's hidden
 	-- trampolines instead of a LuaJIT copy: the calls go through the process's
 	-- lde_sym registry, keeping one runtime. Static object builds (the compile
@@ -516,10 +557,12 @@ local GUEST_SOURCE = [==[
 ---@param captureLog lde.buildLog.Capture? # non-nil in compact mode: sh/cc output is captured instead of streamed
 ---@param featureFlags string[]? # enabled feature flags, for build:feature(name)
 ---@param stubLib (string|fun():string)? # liblde_stub.a for the build target
+---@param ensureWasm (fun(): string)? # non-nil for a WebAssembly target: installs its compiler and returns the linker
 ---@param pkgName string? # package being built, for build:dependency() errors
 ---@param deps table<string, string>? # alias -> absolute output dir of each direct dependency
-function Instance.setup(state, outputDir, gccBin, target, targetFlag, captureLog, featureFlags, stubLib, pkgName, deps)
+function Instance.setup(state, outputDir, gccBin, target, targetFlag, captureLog, featureFlags, stubLib, pkgName, deps, ensureWasm)
 	const inst = Instance.new(outputDir, gccBin, target, targetFlag, captureLog, stubLib)
+	inst.ensureWasm = ensureWasm
 	table.sort(featureFlags or {})
 	inst:setFeatures(featureFlags or {})
 

@@ -41,6 +41,7 @@ staticlib.META_VERSION = "v1"
 
 ---@class lde.staticlib.Artifact
 ---@field name string # module name, as the native scan names it
+---@field path string # the shared library
 ---@field symbols lde.staticlib.Symbol[] # every export, sorted by name
 ---@field module string? # `luaopen_*` symbol when the artifact is a C module
 
@@ -567,24 +568,26 @@ function staticlib.collect(package, files)
 			const canonical = "luaopen_" .. file.name:gsub("[%.-]", "_")
 			collected.artifacts[#collected.artifacts + 1] = {
 				name = file.name,
+				path = file.path,
 				symbols = symbols,
 				module = exports[canonical] ~= nil and canonical or nil,
 			}
 		end
 	end
 
-	-- iOS forbids loading code at run time: an artifact lde cannot link into the
+	-- iOS and the web cannot load code at run time: an artifact lde cannot link into the
 	-- executable has no way to reach the app, and shipping a .dylib would only
 	-- fail at load. Fail the build naming the package and the artifact instead of
 	-- falling back to extract-and-dlopen (which cannot work there).
 	local buildTarget = lde.global.getTarget()
-	if buildTarget and buildTarget.ios and #collected.fellBack > 0 then
+	if buildTarget and (buildTarget.ios or buildTarget.kind == "web") and #collected.fellBack > 0 then
 		const details = {}
 		for _, fallback in ipairs(collected.fellBack) do
 			details[#details + 1] = "'" .. fallback.name .. "' (" .. fallback.reason .. ")"
 		end
 		lde.error.raise("Cannot build '" .. package:getName() .. "' for " .. buildTarget.name
-			.. ": iOS forbids loading code at run time, so every native library must be statically linked, "
+			.. ": " .. (buildTarget.ios and "iOS forbids loading code" or "a web app cannot load native code")
+			.. " at run time, so every native library must be statically linked, "
 			.. "but no linkable objects were found for " .. table.concat(details, ", "))
 	end
 

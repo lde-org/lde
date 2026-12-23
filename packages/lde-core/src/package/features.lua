@@ -20,6 +20,7 @@ const PLATFORM_FLAG_NAMES = {
 	linux = true,
 	macos = true,
 	ios = true,
+	web = true,
 	bsd = true,
 	unix = true,
 }
@@ -61,6 +62,9 @@ function features.platformFlags(defs)
 		-- dependencies (winit-ios, ...); POSIX-only packages keep `unix`.
 		return { "ios", "unix" }
 	end
+
+	-- A browser is no Unix: there are no processes, and files are in memory.
+	if currentTarget and currentTarget.kind == "web" then return { "web" } end
 
 	if currentTarget and currentTarget.android then
 		-- Android runs Linux, but not every Linux dependency is an Android one:

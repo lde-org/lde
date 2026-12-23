@@ -63,4 +63,9 @@ function M.getMingwDir()
 	return path.join(M.getDir(), "mingw")
 end
 
+--- The clang which compiles C code for the web.
+function M.getWasmDir()
+	return path.join(M.getDir(), "wasm")
+end
+
 return M

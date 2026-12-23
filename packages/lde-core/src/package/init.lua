@@ -213,7 +213,15 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 		local sea = require("sea")
 		return path.join(sea.getLuajitPath(ccBin, global.getTarget()), "lib", "liblde_stub.a")
 	end
-	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures(), stubLib, pkg:getName(), deps)
+	-- The build script's state only passes on errors which are strings.
+	local function ensureWasm()
+		const ok, result = pcall(require("lde-core.global.wasmcc").ensure)
+		if not ok then error(tostring(result), 0) end
+		return result
+	end
+	const isWeb = global.getTarget()?.kind == "web"
+	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures(),
+		stubLib, pkg:getName(), deps, isWeb and ensureWasm or nil)
 
 	local cwd = pkg:getDir()
 	const oldCwd = env.cwd()

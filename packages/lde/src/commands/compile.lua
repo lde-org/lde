@@ -48,11 +48,16 @@ local function compile(args)
 	end
 
 	const isAPK = target ~= nil and (target.kind == "apk" or target.kind == "aab")
+	const isWeb = target ~= nil and target.kind == "web"
 	const isApp = target ~= nil and target.kind == "app"
 
 	if isApp and isShared then
 		lde.error.raise("Cannot build a shared library for " .. assert(target).name
 			.. ": iOS forbids loading code at run time")
+	end
+
+	if isWeb and isShared then
+		lde.error.raise("Cannot build a shared library for the web")
 	end
 
 	if not outFile then
@@ -88,8 +93,8 @@ local function compile(args)
 
 	-- Stage beside the destination so the final move is a same-device rename (a cross-device copy would fail with ETXTBSY).
 	local staged = outFile .. ".tmp"
-	if isApp then
-		-- The compiled artifact is a .app directory. A rename cannot replace an
+	if isApp or isWeb then
+		-- The compiled artifact is a directory. A rename cannot replace an
 		-- existing directory, so clear the previous bundle and any interrupted
 		-- staging directory first.
 		for _, existing in ipairs({ staged, outFile }) do
@@ -119,6 +124,9 @@ local function compile(args)
 		return
 	elseif isApp then
 		ansi.printf("{green}App bundle created: %s", outFile)
+		return
+	elseif isWeb then
+		ansi.printf("{green}Web app created: %s", outFile)
 		return
 	elseif jit.os ~= "Windows" then ---@cast fs fs.raw.posix
 		fs.chmod(outFile, tonumber("755", 8))

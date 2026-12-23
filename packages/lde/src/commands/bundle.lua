@@ -21,6 +21,8 @@ local function bundle(args)
 		elseif resolved.kind == "app" then
 			lde.error.raise("Cannot bundle for " .. targetName
 				.. ": an iOS app bundle is made by `lde compile`, use ios-aarch64-app, ios-sim-aarch64-app or ios-sim-x86-64-app")
+		elseif resolved.kind == "web" then
+			lde.error.raise("Cannot bundle for the web: a web app is made by `lde compile --target web`")
 		end
 	end
 

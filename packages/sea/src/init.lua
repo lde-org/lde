@@ -59,6 +59,15 @@ function sea.compileApp(main, source, compiler, targetName, opts)
 	return require("sea.ios").compileApp(main, source, compiler, targetName, opts)
 end
 
+--- Build the static files of a web app. Kept lazy like compileAPK.
+---@param source { name: string, modules: sea.web.Module[] }
+---@param compiler string?
+---@param opts sea.web.Options
+---@return string
+function sea.compileWeb(source, compiler, opts)
+	return require("sea.web").compileWeb(source, compiler, opts)
+end
+
 ---@param compiler string
 local function isClang(compiler)
 	local _, out = process.exec(compiler, { "--version" })

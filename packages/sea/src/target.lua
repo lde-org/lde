@@ -17,6 +17,9 @@ const Archive = util.lazy(|| -> require("archive"))
 
 local ljDistRepo = "lde-org/luajit"
 local ljDistTag = "latest"
+-- LuaJIT has no port to WebAssembly: web targets use lunajit, a compatible VM.
+const lunajitDistRepo = "lunajit/lunajit"
+const lunajitDistTag = "nightly"
 
 local function getPlatformArch()
 	local platform = jit.os == "Linux" and "linux"
@@ -89,7 +92,7 @@ end
 ---@field arch string # "x86-64" | "aarch64"
 ---@field libc? string # "gnu" | "musl" | "android"; nil on macos/freebsd (no libc component in the dist name)
 ---@field triple string # clang -target used for cross compilation
----@field kind? "exe" | "apk" | "aab" | "app" # artifact the target produces
+---@field kind? "exe" | "apk" | "aab" | "app" | "web" # artifact the target produces
 ---@field android? boolean # Android target (bionic); used by the APK builder
 ---@field apiLevel? number # Android API level for APK targets
 ---@field abi? string # Android ABI directory, e.g. arm64-v8a
@@ -125,6 +128,8 @@ Target.targets = {
 	["ios-sim-aarch64-app"] = { name = "ios-sim-aarch64-app", platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", kind = "app", ios = true, sdk = "iphonesimulator" },
 	["ios-sim-x86-64"] = { name = "ios-sim-x86-64", platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", ios = true, sdk = "iphonesimulator" },
 	["ios-sim-x86-64-app"] = { name = "ios-sim-x86-64-app", platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", kind = "app", ios = true, sdk = "iphonesimulator" },
+	-- A directory of static files for a web server.
+	["web"] = { name = "web", platform = "web", arch = "wasm32", triple = "wasm32-unknown-emscripten", kind = "web" },
 }
 
 --- Look up a release target by name.
@@ -154,7 +159,7 @@ end
 --- Whether a target matches the host (a native build, not a cross compile).
 ---@param target sea.Target
 function Target.isHostTarget(target)
-	if target.kind == "apk" or target.kind == "aab" or target.kind == "app" or target.ios then return false end
+	if target.kind == "apk" or target.kind == "aab" or target.kind == "app" or target.kind == "web" or target.ios then return false end
 	const host = Target.getHostTarget()
 	return target.platform == host.platform
 		and target.arch == host.arch
@@ -222,8 +227,8 @@ local function getLuajitPath(compiler, target)
 	const tarballName = distName .. ".tar.gz"
 	local downloadUrl = string.format(
 		"https://github.com/%s/releases/download/%s/%s",
-		ljDistRepo,
-		ljDistTag,
+		target?.kind == "web" and lunajitDistRepo or ljDistRepo,
+		target?.kind == "web" and lunajitDistTag or ljDistTag,
 		tarballName
 	)
 	-- Both paths are private to this process: the cache dir is shared (parallel
