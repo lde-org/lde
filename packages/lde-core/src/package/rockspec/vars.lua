@@ -34,7 +34,7 @@ function vars.standard(modulesDir, luajitPath, makePath)
 		-- CPPFLAGS for -I dirs; without it they pick up system Lua headers and
 		-- link against APIs LuaJIT does not export.
 		CPPFLAGS    = makePath("-I" .. path.join(luajitPath, "include")),
-		LIBFLAG     = jit.os == "OSX" and "-bundle -undefined dynamic_lookup" or "-shared",
+		LIBFLAG     = lde.global.getTarget()?.kind == "web" and "-r -nostdlib" or jit.os == "OSX" and "-bundle -undefined dynamic_lookup" or "-shared",
 		INST_LIBDIR = makePath(modulesDir),
 		INST_LUADIR = makePath(modulesDir),
 		LUADIR      = makePath(modulesDir),
@@ -54,7 +54,8 @@ end
 
 --- Whether the build must pass -fPIC (POSIX host and target).
 function vars.exportFPic()
-	return jit.os ~= "Windows" and lde.global.getTarget()?.platform ~= "windows"
+	const platform = lde.global.getTarget()?.platform
+	return jit.os ~= "Windows" and platform ~= "windows" and platform ~= "web"
 end
 
 function vars.ensureMingw()

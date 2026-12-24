@@ -128,10 +128,14 @@ local function isWindowsBuild(ctx)
 	return target ~= nil and target:lower():find("windows", 1, true) ~= nil
 end
 
+local function isWebBuild()
+	return lde.global.getTarget()?.kind == "web"
+end
+
 ---@param ctx lde.rockspec.NativeGccContext
 local function shouldUseFPIC(ctx)
 	const hostOS = ctx.jitOS or jit.os
-	return hostOS ~= "Windows" and not isWindowsBuild(ctx)
+	return hostOS ~= "Windows" and not isWindowsBuild(ctx) and not isWebBuild()
 end
 
 --- Placeholder-aware incdir/libdir resolution shared by the link and object
@@ -184,7 +188,13 @@ function native.gccArgs(src, ctx)
 	if ctx.targetFlag then
 		args[#args + 1] = ctx.targetFlag
 	end
-	args[#args + 1] = "-shared"
+	-- WebAssembly has no shared libraries: this makes one object file of all sources.
+	if isWebBuild() then
+		args[#args + 1] = "-r"
+		args[#args + 1] = "-nostdlib"
+	else
+		args[#args + 1] = "-shared"
+	end
 	if shouldUseFPIC(ctx) then
 		args[#args + 1] = "-fPIC"
 	end
@@ -224,6 +234,8 @@ function native.gccArgs(src, ctx)
 	args[#args + 1] = "-L" .. path.join(ljPath, "lib")
 	const libdirs = src.libdirs or {} ---@cast libdirs string[]
 	for _, flag in ipairs(dirArgs(libdirs, "-L", dir, dirVars, makePath)) do args[#args + 1] = flag end
+	-- The libraries of a web module are for the link of the app.
+	if isWebBuild() then return args end
 	if jitOS == "OSX" then
 		args[#args + 1] = "-undefined"; args[#args + 1] = "dynamic_lookup"
 	end

@@ -212,3 +212,30 @@ test.it("bundle: a source bundle still extracts beside its file from another cwd
 	const source = bundlePackage(fixture.app, {}) --[[@as string]]
 	runNativeBundleFromElsewhere(source, "source", fixture.depName)
 end)
+
+test.it("bundle: X.lua comes before X/init.lua, as in package.path", function()
+	const dir = path.join(tmpBase, "bundle-order-app")
+	fs.mkdirAll(path.join(dir, "src", "thing"))
+	fs.write(path.join(dir, "lde.json"), json.encode({ name = "bundle-order-app", version = "0.1.0" }))
+	fs.write(path.join(dir, "src", "thing.lua"), 'return "file"')
+	fs.write(path.join(dir, "src", "thing", "init.lua"), 'return "directory"')
+	fs.write(path.join(dir, "src", "init.lua"),
+		'return require("bundle-order-app.thing") .. " " .. require("bundle-order-app.thing.init")')
+	const app = lde.Package.open(dir) ---@cast app -nil
+	app:build()
+	const chunk = assert(loadstring(bundlePackage(app, {}) --[[@as string]]))
+	test.equal(chunk(), "file directory")
+end)
+
+test.it("bundle: a syntax error names the file and the line", function()
+	const dir = path.join(tmpBase, "bundle-syntax-app")
+	fs.mkdirAll(path.join(dir, "src"))
+	fs.write(path.join(dir, "lde.json"), json.encode({ name = "bundle-syntax-app", version = "0.1.0" }))
+	fs.write(path.join(dir, "src", "init.lua"), "return {}")
+	fs.write(path.join(dir, "src", "bad.lua"), "local x\nx = = 1")
+	const app = lde.Package.open(dir) ---@cast app -nil
+	app:build()
+	const ok, err = pcall(bundlePackage, app, { raw = true })
+	test.equal(ok, false)
+	test.includes(lde.error.message(err), path.join("src", "bad.lua") .. ":2: ")
+end)

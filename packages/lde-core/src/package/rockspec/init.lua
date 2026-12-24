@@ -272,6 +272,13 @@ local function openRockspec(dir, rockspecPath)
 			fs.mkdirAll(outputDir)
 		end
 
+		-- Only rocks with something to compile need the compiler for the web.
+		if lde.global.getTarget()?.kind == "web" and (next(nativeModules) ~= nil or buildType ~= "builtin" and buildType ~= "module"
+				and buildType ~= "none") then
+			const hasCompiler, ccErr = pcall(require("lde-core.global.wasmcc").ensure)
+			if not hasCompiler then return nil, tostring(ccErr) end
+		end
+
 		local extVars = {}
 		if spec.external_dependencies then
 			const extErr = external.resolve(spec.external_dependencies, extVars, spec.package or "?")

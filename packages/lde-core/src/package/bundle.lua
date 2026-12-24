@@ -47,9 +47,13 @@ end
 ---@param content string
 ---@param chunkName string
 ---@param strip boolean?
-local function compileBytecode(content, chunkName, strip)
+---@param file string? # What the user knows it as
+local function compileBytecode(content, chunkName, strip, file)
 	const fn, err = loadstring(content, chunkName)
 	if not fn then
+		-- The compiler says [string "<name>"]:12: message.
+		const line, message = (err or ""):match("^%[string .-\"%]:(%d+): (.*)$")
+		if file and line then lde.error.raise("Failed to compile " .. file .. ":" .. line .. ": " .. message) end
 		lde.error.raise("Failed to compile " .. chunkName .. ": " .. (err or "unknown error"))
 	end ---@cast fn -nil
 	return string.dump(fn, strip)
@@ -85,7 +89,7 @@ local function bundleDir(projectName, dir, out, excludes, transform)
 			names[#names + 1] = projectName .. "." .. dotted
 		end
 
-		out[#out + 1] = { names = names, content = content }
+		out[#out + 1] = { names = names, content = content, file = path.join(projectName, relativePath) }
 
 		::continue::
 	end
@@ -114,6 +118,7 @@ local function bundleModules(package, opts)
 	---@class lde.bundle.File
 	---@field names string[] # every name this file answers to, best first
 	---@field content string
+	---@field file string? # Its path in target/
 
 	--- When both spellings of a name exist, package.path resolves ?.lua first, so a rock's plain X.lua must claim the plain name before a directory's init.lua can.
 	---@type lde.bundle.File[]
@@ -156,6 +161,9 @@ local function bundleModules(package, opts)
 	-- A file keeps its own body under each name: pointing X.init at module "X" would recurse the moment X.lua forwards to X/init.lua, which is exactly what lgi ships.
 	---@type table<string, string>
 	const files = {}
+	---@type table<string, string>
+	const sourceOf = {}
+	const ownPrefix = package:getName() .. path.separator
 	---@type table<string, string[]>
 	const fileAliases = {}
 	---@type table<string, boolean>
@@ -178,18 +186,33 @@ local function bundleModules(package, opts)
 				end
 			end
 		end
-		if primary then files[primary] = rec.content end
+		if primary then
+			files[primary] = rec.content
+			const file = rec.file
+			if file and file:sub(1, #ownPrefix) == ownPrefix then
+				sourceOf[primary] = path.join("src", file:sub(#ownPrefix + 1))
+			else
+				sourceOf[primary] = file
+			end
+		end
 	end
 	for _, rec in ipairs(topFiles) do claim(rec) end
-	for _, rec in ipairs(dirFiles) do claim(rec) end
+	for _, rec in ipairs(dirFiles) do
+		if #rec.names == 1 then claim(rec) end
+	end
+	for _, rec in ipairs(dirFiles) do
+		if #rec.names > 1 then claim(rec) end
+	end
 
 	if raw then
 		-- Each module's bytecode is kept separate so the C side can deserialize it lazily on first require() instead of parsing the whole module graph at startup.
 		local modules = {}
 		for moduleName, content in pairs(files) do
+			-- Also compiled where the source is what is wanted: a syntax error is for the build to report.
+			const bytecode = compileBytecode(content, moduleName, nil, sourceOf[moduleName])
 			modules[#modules + 1] = {
 				name = moduleName,
-				code = raw == "source" and content or compileBytecode(content, moduleName),
+				code = raw == "source" and content or bytecode,
 				aliases = fileAliases[moduleName]
 			}
 		end
@@ -268,7 +291,7 @@ local function bundleModules(package, opts)
 	end
 	for moduleName, content in pairs(files) do
 		if useBytecode then
-			content = escapeBytes(compileBytecode(content, moduleName))
+			content = escapeBytes(compileBytecode(content, moduleName, nil, sourceOf[moduleName]))
 		else
 			content = escapeString(content)
 		end

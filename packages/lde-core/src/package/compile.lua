@@ -135,12 +135,42 @@ local function compilePackage(package, targetName, opts)
 			const config = package:readConfig()
 			const webConfig = config.web or {}
 
-			const staticlib = require("lde-core.package.staticlib")
-			const collected = staticlib.collect(package, nativeext.scan(package:getModulesDir(), {
+			---@type lde.nativeext.File[]
+			const nativeFiles = {}
+			for _, file in ipairs(nativeext.scan(package:getModulesDir(), {
 				exts = nativeExts,
 				rootName = package:getName(),
 				excludesFor = features.resolverFor(package),
-			}))
+			})) do
+				const handle = io.open(file.path, "rb")
+				const isWasm = handle ~= nil and handle:read(4) == "\0asm"
+				if handle then handle:close() end
+				if isWasm then
+					nativeFiles[#nativeFiles + 1] = file
+				else
+					-- A prebuilt library, or one left by a dependency which is gone. An app may do without it.
+					ansi.warning("Native library '%s' was not built for the web and is left out", file.name)
+				end
+			end
+
+			const staticlib = require("lde-core.package.staticlib")
+			const collected = staticlib.collect(package, nativeFiles)
+
+			-- Natively this is an error of the loader, with the name in it. Here the module would just not be there.
+			for _, artifact in ipairs(collected.artifacts) do
+				for _, symbol in ipairs(artifact.module and {} or artifact.symbols) do
+					if symbol.name:match("^luaopen_") then
+						ansi.warning("'%s' has the function %s, but require(\"%s\") needs it to be named luaopen_%s",
+							path.basename(assert(artifact.path)), symbol.name, artifact.name, (artifact.name:gsub("[%.-]", "_")))
+					end
+				end
+			end
+
+			for _, module in ipairs(source.modules) do
+				if module.name == "web" or module.name == "webgpu" then
+					ansi.warning("The module '%s' of this app is not used: require(\"%s\") is the one of the web host", module.name, module.name)
+				end
+			end
 
 			---@type string?
 			local compiler

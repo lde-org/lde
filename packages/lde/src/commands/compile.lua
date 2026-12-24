@@ -89,11 +89,23 @@ local function compile(args)
 		outFile = outFile .. ext
 	end
 
+	-- The directory of a web app is replaced. Its name may well be one that holds something else.
+	if isWeb and fs.exists(outFile) and not fs.exists(path.join(outFile, "app.wasm")) then
+		local isEmpty = fs.isdir(outFile)
+		if isEmpty then
+			for _ in fs.readdir(outFile) do isEmpty = false end
+		end
+		if not isEmpty then
+			lde.error.raise(outFile .. " exists and is not a web app. Delete it, or choose another --outfile")
+		end
+	end
+
 	local executable = pkg:compile(targetName, { shared = isShared })
 
 	-- Stage beside the destination so the final move is a same-device rename (a cross-device copy would fail with ETXTBSY).
 	local staged = outFile .. ".tmp"
 	if isApp or isWeb then
+		fs.mkdirAll(path.dirname(outFile))
 		-- The compiled artifact is a directory. A rename cannot replace an
 		-- existing directory, so clear the previous bundle and any interrupted
 		-- staging directory first.

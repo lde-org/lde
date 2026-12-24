@@ -220,7 +220,7 @@ end
 --- Libraries which are part of the C library, or which clang adds by itself.
 const SYSTEM_LIBRARIES = {
 	["-lm"] = true, ["-lc"] = true, ["-ldl"] = true, ["-lrt"] = true, ["-lpthread"] = true, ["-pthread"] = true,
-	["-lstdc++"] = true, ["-lc++"] = true, ["-static"] = true,
+	["-lstdc++"] = true, ["-lc++"] = true, ["-lc++abi"] = true, ["-lsupc++"] = true, ["-lunwind"] = true, ["-lgcc_s"] = true, ["-static"] = true,
 }
 
 ---@param staging string
@@ -291,13 +291,25 @@ function web.compileWeb(source, compiler, opts)
 	for _, name in ipairs(opts.files) do addFiles(files, opts.dir, name) end
 	---@type string?
 	local main
+	---@type string?
+	local calledMain
 	for _, module in ipairs(source.modules) do
-		files[modulePath(module)] = module.code
-		if module.name == source.name then main = modulePath(module) end
+		local file = modulePath(module)
+		if module.name == "main" then
+			-- The host starts main.lua, so `require("main")` finds that file first.
+			file = "main/init.lua"
+			calledMain = file
+		end
+		files[file] = module.code
+		if module.name == source.name then main = file end
 	end
-	if not main then error("Cannot compile: no entry module '" .. source.name .. "' in the bundle", 0) end
+	if not main then
+		error("Cannot compile: no entry module '" .. source.name .. "' in the bundle (is src/init.lua present?)", 0)
+	end
 	-- A tail call: with `require` in between, the app could not wait for the next frame.
-	files["main.lua"] = ("return assert(loadfile(%q))()\n"):format(main)
+	files["main.lua"] = (calledMain and main ~= calledMain
+			and ("if ... == \"main\" then return assert(loadfile(%q))(...) end\n"):format(calledMain) or "")
+		.. ("local run, err = loadfile(%q)\nif not run then error(err, 0) end\nreturn run()\n"):format(main)
 	-- Modules of the host. They are files of the app like all others.
 	for _, name in ipairs({ "web.lua", "webgpu.lua" }) do files[name] = readFile(path.join(runtime, name)) end
 

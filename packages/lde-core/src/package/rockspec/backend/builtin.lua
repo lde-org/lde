@@ -43,14 +43,13 @@ local function writeStaticObjects(ctx, records)
 			const source = path.join(ctx.dir, sourceName)
 			const object = path.join(objDir, (path.basename(source):gsub("%.[cC]$", ".o"):gsub("%.[cS]$", ".o")))
 			objects[#objects + 1] = object
-			if not fs.exists(object) then
-				const code, _, stderr = process.exec(ccBin,
-					native.gccObjectArgs(rec.src, objectCtx, source, object),
-					{ env = ctx.toolchainEnv(), stdout = "pipe", stderr = "pipe" })
-				if code ~= 0 then
-					failed = stderr or ("exited with code " .. tostring(code))
-					break
-				end
+			-- One that is there already may be of another target, or of an older version.
+			const code, _, stderr = process.exec(ccBin,
+				native.gccObjectArgs(rec.src, objectCtx, source, object),
+				{ env = ctx.toolchainEnv(), stdout = "pipe", stderr = "pipe" })
+			if code ~= 0 then
+				failed = stderr or ("exited with code " .. tostring(code))
+				break
 			end
 		end
 
