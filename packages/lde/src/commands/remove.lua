@@ -5,13 +5,8 @@ const path = require("path")
 
 const lde = require("lde-core")
 
----@param args clap.Args
-local function remove(args)
-	const name = args:pop()
-	if not name then
-		lde.error.raise("Usage: lde remove <name>")
-	end ---@cast name -nil
-
+---@param name string
+local function removeOne(name)
 	const pkg, err = lde.Package.open()
 	if not pkg then
 		lde.error.raise(err)
@@ -60,6 +55,15 @@ local function remove(args)
 	else
 		ansi.printf("{green}Removed dev dependency: %s", name)
 	end
+end
+
+---@param args clap.Args
+local function remove(args)
+	const names = args:drain()
+	if #names == 0 then
+		lde.error.raise("Usage: lde remove <name>...")
+	end
+	for _, name in ipairs(names) do removeOne(name) end
 end
 
 return remove

@@ -62,18 +62,19 @@ local function fetchGitSource(repoName, repoUrl, branch, commit)
 	return repoDir --[[@as string]]
 end
 
----@param args clap.Args
-local function add(args)
-	-- Consume flags/options before popping the positional name so their order is free.
-	const isDevelopment = args:flag("dev")
+---@class lde.add.Options
+---@field isDevelopment boolean
+---@field git string?
+---@field path string?
+---@field version string?
+---@field branch string?
+---@field commit string?
 
-	const gitUrl = args:option("git")
-	const pathValue = args:option("path")
-
-	const rawName = args:pop()
-	if not rawName then
-		lde.error.raise("Usage: lde add <name>[@<version>] --path <path> | --git <url>")
-	end ---@cast rawName -nil
+---@param rawName string
+---@param opts lde.add.Options
+local function addOne(rawName, opts)
+	const isDevelopment = opts.isDevelopment
+	const gitUrl, pathValue = opts.git, opts.path
 
 	local name, versionFromName = rawName:match("^([^@]+)@(.+)$")
 	if not name then name = rawName end ---@cast name string
@@ -103,7 +104,7 @@ local function add(args)
 		end
 	end
 
-	const registryVersion = args:option("version") or versionFromName
+	const registryVersion = opts.version or versionFromName
 
 	local p, err = lde.Package.open()
 	if not p then
@@ -169,8 +170,8 @@ local function add(args)
 		depSourceDir = path.resolve(p.dir, path.normalize(depValue --[[@as string]]))
 	elseif depType == "git" then
 		---@cast depValue -nil
-		local branch = args:option("branch")
-		local commit = args:option("commit")
+		local branch = opts.branch
+		local commit = opts.commit
 
 		-- Resolve the ref now so a typo'd/dead URL fails at add time; --commit skips resolution.
 		local pin = commit
@@ -286,6 +287,29 @@ local function add(args)
 	lockfile:save()
 
 	fs.delete(path.join(p:getModulesDir(), ".installed"))
+end
+
+---@param args clap.Args
+local function add(args)
+	-- Consume flags/options before the positional names so their order is free.
+	const opts = { ---@type lde.add.Options
+		isDevelopment = args:flag("dev"),
+		git = args:option("git"),
+		path = args:option("path"),
+		version = args:option("version"),
+		branch = args:option("branch"),
+		commit = args:option("commit"),
+	}
+
+	const names = args:drain()
+	if #names == 0 then
+		lde.error.raise("Usage: lde add <name>[@<version>]... | <name> --path <path> | <name> --git <url>")
+	end
+	if #names > 1 and (opts.git or opts.path or opts.version) then
+		lde.error.raise("--git, --path and --version are for one package, but there are " .. #names .. " names: "
+			.. table.concat(names, ", "))
+	end
+	for _, name in ipairs(names) do addOne(name, opts) end
 end
 
 return add

@@ -119,7 +119,7 @@ local commands = {
 		arguments = "<name>  Name of the installed tool",
 	},
 	add = {
-		usage = "lde add <name>[@<version>] [--git <url> | --path <dir>]",
+		usage = "lde add <name>[@<version>]... [--git <url> | --path <dir>]",
 		description = "Add a dependency to lde.json. Always use this instead of editing the manifest by hand, so the lockfile stays in sync.",
 		arguments = "<name>  Dependency key; rocks:<name> adds a luarocks dep, and a git shorthand (gh:owner/repo or gh:<pkg>@owner/repo) adds a git dep",
 		options = {
@@ -132,7 +132,7 @@ local commands = {
 		},
 	},
 	remove = {
-		usage = "lde remove <name>",
+		usage = "lde remove <name>...",
 		description = "Remove a dependency from lde.json.",
 		arguments = "<name>  Dependency key to remove",
 	},

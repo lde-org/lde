@@ -604,3 +604,28 @@ test.it("lde add keeps a written range as-is and saves an exact version as a car
 	test.falsy(ok, "a missing exact version must fail")
 	test.includes(out or "", "not found")
 end)
+
+test.it("add takes several names", function()
+	local treeDir = path.join(tmpBase, "several-tree")
+	fs.mkdirAll(path.join(treeDir, "registry", "packages"))
+	fs.mkdir(path.join(treeDir, "registry", ".git"))
+	for _, name in ipairs({ "several-a", "several-b" }) do
+		fs.write(path.join(treeDir, "registry", "packages", name .. ".json"), json.encode({
+			name = name,
+			git = path.join(tmpBase, "several-repo"),
+			branch = "master",
+			versions = { ["1.0.0"] = "1111111" }
+		}))
+	end
+
+	local dir = makeProject("several-test")
+	local ok, out = ldecli({ "--tree", treeDir, "add", "several-a", "several-b@1.0.0" }, dir)
+	test.truthy(ok, tostring(out))
+	local config = json.decode(assert(fs.read(path.join(dir, "lde.json")))) ---@cast config table<string, any>
+	test.equal(config.dependencies["several-a"].version, "^1.0.0")
+	test.equal(config.dependencies["several-b"].version, "^1.0.0")
+
+	ok, out = ldecli({ "--tree", treeDir, "add", "one", "two", "--path", "../x" }, dir)
+	test.falsy(ok, "one path cannot be for two packages")
+	test.includes(out or "", "one, two")
+end)
