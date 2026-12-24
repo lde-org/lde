@@ -399,6 +399,8 @@ local function printRunError(pkgDir, err, knownFile, remap)
 		ansi.printf("{red}error{reset}: %s", rest)
 		ansi.printf("    at %s:%d%s", mfile, mline, mcol and (":" .. mcol) or "")
 	end
+	const hint = require("lde.util.modulehint")(rest, pkgDir)
+	if hint then ansi.printf("{yellow}hint{reset}: %s", hint) end
 	print()
 	ansi.printf("{gray}%s{reset}", versionFooter())
 	return true

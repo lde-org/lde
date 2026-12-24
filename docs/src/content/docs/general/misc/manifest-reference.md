@@ -81,7 +81,7 @@ VS Code, Zed, and most other JSON tooling also honor a `$schema` key directly in
 	"description": "A small example package",
 	"authors": ["Ada Lovelace"],
 	"engine": "lde",
-	"bin": "src/main.lua",
+	"bin": "main.lua",
 	"scripts": {
 		"dev": "lde run ./src/dev.lua"
 	},
@@ -181,11 +181,11 @@ Tags are normalized, deduplicated and sorted by `lde publish`.
 
 ### `bin`
 
-The entry point of your package, relative to the package root. Defaults to `src/init.lua` when omitted, which is what `lde run` executes when called without a file argument:
+The entry point of your package, relative to `src`. Defaults to `init.lua` when omitted, which is what `lde run` executes when called without a file argument:
 
 ```json
 {
-	"bin": "src/main.lua"
+	"bin": "main.lua"
 }
 ```
 

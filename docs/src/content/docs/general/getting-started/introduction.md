@@ -82,6 +82,16 @@ lde run
 # 'Hello, world!' is printed to the console
 ```
 
+### More than one file
+
+The modules of your package start with its name. `src/player.lua` of a package called `game` is:
+
+```lua title="src/init.lua"
+local player = require("game.player")
+```
+
+`require("game")` is `src/init.lua` itself, which is what other packages get.
+
 ## Running Lua Tools
 
 Run any remote tool easily with `ldx`!
