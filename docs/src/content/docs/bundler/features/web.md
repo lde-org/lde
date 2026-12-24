@@ -1,0 +1,136 @@
+---
+title: Web Apps
+order: 6
+---
+
+lde builds a package for the browser, native code included:
+
+```sh
+lde run --target web --watch                # build, serve and print what the app prints
+lde compile --target web --outfile dist     # a directory of static files
+```
+
+`lde run` serves the app on `http://localhost:8080`, for this machine only. With `--watch`,
+open pages load again after a change of the app, its files, `lde.json`, `build.lua` or a dependency with a `path`. `--port` sets another port.
+
+What `lde compile` makes can go on any web server. A server which compresses `app.wasm` and
+`app.js` makes the download a lot smaller. A browser only allows WebGPU on `https` pages and on
+`localhost`.
+
+> [!WARNING]
+> Support for the web is **experimental**.
+
+## What runs
+
+LuaJIT does not run in a browser. The app runs on [lunajit](https://github.com/lunajit/lunajit),
+an interpreter compiled to WebAssembly which is compatible with LuaJIT 2.1, including the FFI
+and callbacks. There is no JIT compiler: expect loops to be several times slower than on a
+desktop.
+
+A program which prints and ends shows its output on the page, once it has ended: while Lua runs,
+the browser cannot draw, and a computation of a minute is a page which hangs for a minute. Its
+`print` arrives in the console and in the terminal of `lde run` meanwhile. One with a window needs a main
+loop which lets go of the browser once a frame, or nothing is drawn and the page hangs. The
+event loop of `winit` does that by itself, so a program written with `winit`, `hood`,
+`texter` or `wonderland` needs no changes. Its shaders do: `hood` takes WGSL on the web.
+
+| On the web | |
+| --- | --- |
+| `jit.arch`, `jit.os` | `"wasm32"`, `"Other"` |
+| Working directory | `/app`, with the files of the app |
+| `HOME` | `/data`, which the browser keeps |
+| `print`, `io.write`, `printf` | The console, and the terminal of `lde run`, as lines of UTF-8 text |
+| `os.exit(code)`, errors | The app stops. An error is shown on the page |
+| `arg`, `io.read` | Empty: there are no arguments, and standard input has ended |
+| `os.execute`, `io.popen`, `fork`, threads | Fail |
+| Sockets, HTTP clients | Do not work |
+
+## Files
+
+The `web` section of `lde.json` names the page, and the files which the app opens at run time:
+
+```json
+{
+  "web": {
+    "title": "Example",
+    "files": ["assets"]
+  }
+}
+```
+
+They keep their names: `assets/logo.png` of the package is `io.open("assets/logo.png", "rb")`
+in the app. All of them are loaded before the app starts.
+
+Files are in memory. What an app writes lasts until the page is closed, except for files in
+`/data`: these are kept in the browser, for this address of the page and this browser. A file is
+stored as soon as it is closed.
+
+```lua
+local path = (os.getenv("HOME") or ".") .. "/save.json"
+```
+
+## Input
+
+The browser keeps shortcuts like Ctrl+R, Ctrl+T and Ctrl+W for itself, and the keys F1 to F12 do
+what they do in the browser. Ctrl or ⌘ with A, D, F, G, O, P, S, Y or Z is for the app alone.
+
+A program can only read the clipboard when the user pastes.
+
+On a phone and on many laptops, one pixel of the page is two or three of the screen. Window sizes
+and pointer positions are in pixels of the screen: multiply sizes by `window.scale` of `winit`.
+
+## Fonts
+
+There are no fonts of the system. A program which draws text brings its own, or uses the one
+that `wonderland` has.
+
+## Native code
+
+Native code of the package and its dependencies is linked into the app. Build scripts need no
+changes for this: a shared library made with `build:cc` works with `ffi.load` and `require` as
+usual, and so do C modules from LuaRocks. lde downloads a compiler for WebAssembly the first time
+a package has native code. A package without any needs none.
+
+- A library must be built from source. A prebuilt one is left out, with a warning.
+- Libraries of the system do not exist. A binding to one needs a build script which compiles it.
+- All libraries share one set of names, as in other compiled programs. Two of them cannot both
+  have a function called `init`: make it `static`, or give it a prefix.
+- `EM_ASM` and `EM_JS` do not work.
+
+## Code for one platform
+
+The `web` feature flag is on, and `unix` and `linux` are not:
+
+```json
+"features": { "web": ["some-dep"], "linux": ["other-dep"] }
+```
+
+A module detects the web with `jit.arch == "wasm32"`, and `build.lua` with the flag:
+
+```lua
+local build = require("lde-build")
+
+if build:feature("web") then
+	-- ...
+end
+```
+
+## Without a window library
+
+`require("web")` has what `winit` is made of:
+
+```lua
+local web = require("web")
+
+while true do
+	web.poll() -- Waits for the next frame.
+	for name, event in web.events() do
+		if name == "pointerdown" then print(event.x, event.y) end
+	end
+	local width, height, scale = web.size() -- In pixels of the screen, and how many make up one of the page's.
+	local milliseconds = web.now()
+end
+```
+
+Both `web` and `webgpu` are taken: a package with one of these names is not found on the web.
+`require("webgpu")` has the declarations of `webgpu.h`, for `ffi.C`.

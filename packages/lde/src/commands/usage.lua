@@ -18,12 +18,14 @@ local commands = {
 		arguments = "<command>  Show detailed help for this command",
 	},
 	run = {
-		usage = "lde run [<script>] [-- <args>...]",
+		usage = "lde run [--target web] [<script>] [-- <args>...]",
 		description = "Run the project's entry point (src/init.lua or bin), a named script from lde.json, or a Lua file.",
 		arguments = "<script>  Entry point, script name, or path to a Lua file. Args after -- are passed to the script.",
 		options = {
 			["--hot"] = { desc = "Hot-reload: patch require() caches and re-run in the same state (exposes package.hot)" },
 			["--watch"] = { desc = "Re-run on file changes (fresh state each run)" },
+			["--target"] = { arg = "target", desc = "Only web: build the project for browsers and serve it on this machine. With --watch, open pages load again after a change" },
+			["--port"] = { arg = "port", desc = "With --target web: the port to serve on (default: 8080, or the next free one)" },
 			["--profile"] = { desc = "Print a flat call profile on exit" },
 			["--flamegraph"] = { arg = "file", desc = "Also write a flamegraph HTML file (default: profile.html)" },
 			["--json"] = { arg = "file", desc = "Also write the profile data as JSON (default: profile.json)" },

@@ -171,41 +171,7 @@ The `ios` feature flag is on for all iOS targets (device and simulator) and
 
 ## Web
 
-`web` makes a directory of static files, which any web server can serve:
-
-```sh
-lde compile --target web --outfile dist
-```
-
-LuaJIT does not run in a browser. The app runs on
-[lunajit](https://github.com/lunajit/lunajit), an interpreter compiled to WebAssembly
-which is compatible with LuaJIT 2.1, including the FFI. It has no JIT compiler,
-so Lua code is slower than on a desktop.
-
-Native code of the package and its dependencies is linked into the app. Build
-scripts need no changes for this: a shared library made with `build:cc` works
-with `ffi.load` and `require` as usual. lde downloads a compiler for
-WebAssembly the first time a package has native code. A package without any
-needs none. `EM_ASM` and `EM_JS` do not work in native code.
-
-The `web` feature flag is on, and `unix` and `linux` are not. A build script
-detects the web with `build.target:find("^wasm32")`, and a module at run time
-with `jit.arch == "wasm32"`.
-
-The `web` section of `lde.json` names the page, and the files which the app
-opens at run time:
-
-```json
-{
-  "web": {
-    "title": "Example",
-    "files": ["assets"]
-  }
-}
-```
-
-Files the app writes to `/data`, which is also its home directory, are kept in
-the browser. A browser only allows WebGPU on `https` pages and on `localhost`.
+`web` makes a directory of static files which run in a browser. It has [a page of its own](/docs/bundler/features/web).
 
 ## Using another compiler
 

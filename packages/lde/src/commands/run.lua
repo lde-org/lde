@@ -169,6 +169,24 @@ local function run(args)
 	-- JIT diagnostics (LuaJIT -jv style): report trace aborts with source locations and reasons.
 	local jitDiag = args:flag("jit")
 
+	const target, port = args:option("target"), args:option("port")
+	if target then
+		if target ~= "web" then
+			lde.error.raise("Cannot run a program for " .. target .. " here. Only web can be run: `lde run --target web`.")
+		elseif hot or profile or flamegraph or profileJson or memprof or jitDiag then
+			lde.error.raise("--target web cannot be combined with --hot, --jit or the profilers")
+		elseif not pkg then
+			lde.error.raise(pkgErr)
+		end ---@cast pkg -nil
+		const number = port and tonumber(port) or nil
+		if port and (not number or number < 1 or number > 65535 or number % 1 ~= 0) then
+			lde.error.raise("Not a port: " .. port)
+		end
+		require("lde.commands.run-web")(pkg, { port = number, watch = watch }) -- Until it is interrupted.
+	elseif port then
+		lde.error.raise("--port is for the web server of --target web")
+	end
+
 	if (hot or watch) and (profile or flamegraph or profileJson or memprof) then
 		ansi.printf("{red}--profile/--flamegraph/--json/--memprof/--memgraph cannot be combined with --hot or --watch")
 		return
