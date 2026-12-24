@@ -111,6 +111,7 @@ end
 function Instance:copy(rel, dest)
 	local full = path.join(self.outDir, rel)
 	const destAbs = path.join(self.outDir, dest)
+	fs.mkdirAll(path.dirname(destAbs)) -- As for the cache directory, which nothing makes before it is used.
 
 	-- Native outputs can be dlopen'd while a rebuild replaces them; copy atomically.
 	local ok, err
@@ -140,7 +141,9 @@ end
 function Instance:move(rel, dest)
 	local full = path.join(self.outDir, rel)
 
-	local ok, err = fs.move(full, path.join(self.outDir, dest))
+	const destAbs = path.join(self.outDir, dest)
+	fs.mkdirAll(path.dirname(destAbs))
+	local ok, err = fs.move(full, destAbs)
 	if not ok then
 		error("failed to move " .. full .. ": " .. (err or "unknown error"))
 	end
@@ -227,7 +230,7 @@ local CC_VALUE_FLAGS = {
 	-- Darwin/iOS and cross flags: a separate value token must travel with its
 	-- flag into the static object rebuild, not be mistaken for a source file.
 	["-isysroot"] = true, ["--sysroot"] = true, ["-arch"] = true, ["-iframework"] = true,
-	["-F"] = true,
+	["-F"] = true, ["-idirafter"] = true,
 }
 
 --- After a successful shared-library link, record the objects the link used
@@ -430,6 +433,18 @@ function Instance:cc(args)
 		const curPath = os.getenv("PATH") or ""
 		if not curPath:find(mingwBinDir, 1, true) then
 			execEnv = { PATH = mingwBinDir .. ";" .. curPath }
+		end
+	end
+	-- Headers of the Lua API for C modules, after all others. The compiler for the web has them already.
+	if not wasmLinker and self.stubLib then
+		for _, arg in ipairs(args) do
+			if arg:match("%.[cC]$") or arg:match("%.cc$") or arg:match("%.cpp$") or arg:match("%.cxx$") then
+				if type(self.stubLib) == "function" then self.stubLib = self.stubLib() end
+				const withHeaders = { "-idirafter", path.join(path.dirname(path.dirname(self.stubLib --[[@as string]])), "include") }
+				for _, given in ipairs(execArgs) do withHeaders[#withHeaders + 1] = given end
+				execArgs = withHeaders
+				break
+			end
 		end
 	end
 	if wasmLinker then

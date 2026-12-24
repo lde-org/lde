@@ -189,3 +189,5 @@ local out = build.outDir
 build:cc({ "-c", out .. "/foo.c", "-o", out .. "/foo.o" })
 local stdout, stderr = build:cc({ out .. "/foo.o", "-o", out .. "/foo.so" })
 ```
+
+The headers of Lua are found without a flag: a C module just includes `lua.h`.
