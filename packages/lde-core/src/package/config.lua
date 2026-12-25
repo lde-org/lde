@@ -17,7 +17,7 @@
 ---@field dependencies lde.Package.Config.Dependencies?
 ---@field devDependencies lde.Package.Config.Dependencies?
 ---@field features lde.Package.Config.FeatureDeclarations? # a flag and the entries it claims, as the manifest writes them
----@field web { title: string?, files: string[]? }? # what `lde compile --target web` puts on the page
+---@field web lde.webapp.Config? # what `lde compile --target web` puts on the page
 const Config = {}
 Config.__index = Config
 

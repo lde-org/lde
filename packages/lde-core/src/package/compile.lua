@@ -16,7 +16,7 @@ const exportScanner = require("lde-core.package.exports")
 
 ---@param package lde.Package
 ---@param targetName? string # release target to cross-compile for (e.g. "windows-x86-64"); nil = native
----@param opts? { shared: boolean? } # shared: link a shared library exporting the package's `---@export` functions
+---@param opts? { shared: boolean?, isServed: boolean? } # shared: link a shared library exporting the package's `---@export` functions; isServed: a web app for `lde run`
 local function compilePackage(package, targetName, opts)
 	const isShared = opts ~= nil and opts.shared == true
 	-- Resolved up front so a typo'd --target fails before any build/install work; a target matching the host is a native build.
@@ -180,12 +180,15 @@ local function compilePackage(package, targetName, opts)
 			end
 
 			const seaHandle = timings.active() ? timings.start("web app", "compile") : nil
+			const title = webConfig.title or package:getName()
 			const app = sea.compileWeb(source, compiler, {
-				title = webConfig.title or package:getName(),
+				title = title,
 				dir = package:getDir(),
 				files = webConfig.files or {},
 				staticLink = { objects = collected.objects, libs = collected.libs, artifacts = collected.artifacts },
 			})
+			require("lde-core.package.webapp").write(app,
+				{ dir = package:getDir(), title = title, description = config.description }, webConfig, opts)
 			if seaHandle then timings.finish(seaHandle) end
 			return app
 		end

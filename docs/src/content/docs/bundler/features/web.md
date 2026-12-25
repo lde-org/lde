@@ -69,6 +69,42 @@ stored as soon as it is closed.
 local path = (os.getenv("HOME") or ".") .. "/save.json"
 ```
 
+## Installing it
+
+Browsers can install a web app: it gets an icon and a window of its own. Give it an icon of at least
+192x192 pixels, and serve it on an `https` page:
+
+```json
+{
+  "web": {
+    "title": "Example",
+    "description": "An example",
+    "icon": ["assets/icon-512.png", { "file": "assets/icon-round-512.png", "purpose": "maskable" }],
+    "themeColor": "#101418",
+    "backgroundColor": "#101418",
+    "offline": true
+  }
+}
+```
+
+Icons are square PNG files, or SVG. A phone cuts a `maskable` one to the shape of its icons, so that one
+fills the whole square, with all that matters in the middle.
+
+| | |
+| --- | --- |
+| `title`, `shortName`, `description` | What the app is called and is |
+| `icon` | One icon, or several |
+| `themeColor` | The title bar |
+| `backgroundColor` | The page until the app has drawn |
+| `display` | `standalone` by default. `fullscreen`, `minimal-ui` or `browser` |
+| `offline` | Whether it starts without a connection |
+| `manifest` | Anything else for the [manifest](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest), such as `shortcuts` |
+
+With `offline`, a browser keeps the app and starts it from there, also when it is not installed. It looks
+for a new version in the background, and that is what starts the next time, or when the page is loaded
+again. Without it, or once you remove it, browsers load the app from the server as ever. `lde run` never
+keeps one, so you always see the last change.
+
 ## Input
 
 The browser keeps shortcuts like Ctrl+R, Ctrl+T and Ctrl+W for itself, and the keys F1 to F12 do

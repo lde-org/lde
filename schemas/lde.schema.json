@@ -26,6 +26,24 @@
 			"type": "string",
 			"description": "Path to the rockspec file relative to the dependency directory"
 		},
+		"webIcon": {
+			"anyOf": [
+				{ "type": "string", "description": "A square PNG or an SVG, relative to the package" },
+				{
+					"type": "object",
+					"required": ["file"],
+					"properties": {
+						"file": { "type": "string", "description": "A square PNG or an SVG, relative to the package" },
+						"purpose": {
+							"type": "string",
+							"enum": ["any", "maskable", "monochrome", "any maskable"],
+							"description": "maskable: the system cuts the icon to its own shape, so it fills the square, with all that matters in the middle"
+						}
+					},
+					"additionalProperties": false
+				}
+			]
+		},
 		"dependencyObject": {
 			"type": "object",
 			"additionalProperties": {
@@ -268,7 +286,30 @@
 			"type": "object",
 			"description": "Page made by `lde compile --target web`",
 			"properties": {
-				"title": { "type": "string", "description": "Title of the page; defaults to the package name" },
+				"title": { "type": "string", "description": "Title of the page and name of the app; defaults to the package name" },
+				"shortName": { "type": "string", "description": "Name where there is little room, such as under an icon; defaults to the title" },
+				"description": { "type": "string", "description": "What the app is; defaults to the description of the package" },
+				"icon": {
+					"anyOf": [
+						{ "$ref": "#/definitions/webIcon" },
+						{ "type": "array", "items": { "$ref": "#/definitions/webIcon" } }
+					],
+					"description": "Icons of the page and the installed app. Browsers only offer to install one with an icon of 192x192 or more"
+				},
+				"themeColor": { "type": "string", "description": "Color of the installed app's title bar" },
+				"backgroundColor": { "type": "string", "description": "Color of the page until the app has drawn" },
+				"display": {
+					"type": "string",
+					"enum": ["standalone", "fullscreen", "minimal-ui", "browser"],
+					"default": "standalone",
+					"description": "How the installed app is shown: in a window of its own unless this says otherwise"
+				},
+				"offline": {
+					"type": "boolean",
+					"default": false,
+					"description": "Browsers keep the app and start it without a connection. A new version is loaded in the background and starts the next time"
+				},
+				"manifest": { "type": "object", "description": "Anything else for the web app manifest, as it is, such as `shortcuts` or `categories`" },
 				"files": {
 					"type": "array",
 					"items": { "type": "string" },

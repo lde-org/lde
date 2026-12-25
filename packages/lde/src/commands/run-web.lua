@@ -15,7 +15,7 @@ local function runWeb(pkg, opts)
 	const served = path.join(pkg:getModulesDir(), ".lde-web")
 
 	local function build()
-		const app = pkg:compile("web")
+		const app = pkg:compile("web", { isServed = true })
 		fs.rmdir(served)
 		const ok, err = fs.move(app, served)
 		if not ok then lde.error.raise("Failed to move the web app: " .. (err or "unknown error")) end

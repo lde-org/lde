@@ -13,6 +13,9 @@ const CONTENT_TYPES = {
 	html = "text/html; charset=utf-8",
 	js = "text/javascript; charset=utf-8",
 	wasm = "application/wasm",
+	webmanifest = "application/manifest+json",
+	png = "image/png",
+	svg = "image/svg+xml",
 }
 
 --- How long the server waits for a request before it looks at the files again, in milliseconds.
