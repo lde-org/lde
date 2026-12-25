@@ -9,7 +9,7 @@ const ffi = require("ffi")
 local lde = require("lde-core")
 local resolve = require("lde-core.package.install.resolve")
 const timings = require("lde-core.util.timings")
-const lock = require("lde-core.package.install.lock")
+const lock = require("util.lock")
 const asyncBuild = require("lde-core.util.async-build")
 
 --- Output directory a dependency is built into, under the installer's modules

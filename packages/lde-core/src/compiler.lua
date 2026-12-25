@@ -24,7 +24,7 @@ const lua = require("lua-sys")
 
 const errorMod = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
-const installLock = require("lde-core.package.install.lock")
+const installLock = require("util.lock")
 
 ---@param spec lde.CompilerSpec
 function Compiler.new(spec)

@@ -9,7 +9,7 @@ const util = require("util")
 
 const lde = require("lde-core")
 const dirs = require("lde-core.global.dirs")
-const installLock = require("lde-core.package.install.lock")
+const installLock = require("util.lock")
 const curl = util.lazy(|| -> require("curl-sys"))
 
 local M = {}
@@ -28,25 +28,6 @@ local function hasSeaCc()
 			and process.exec(override, { "--version" }) == 0
 	end
 	return seaCcUsable
-end
-
---- Wraps a download progress callback so a long download keeps the install
---- lock fresh. curl aborts only when the callback returns a truthy value.
----@param handle lde.install.Lock?
----@param progress curl.CurlProgressCallback?
-local function heartbeat(handle, progress)
-	local lastTouch = 0
-	---@type curl.CurlProgressCallback
-	local function onProgress(dltotal, dlnow, ultotal, ulnow)
-		local now = os.time()
-		if now ~= lastTouch then
-			installLock.touch(handle)
-			lastTouch = now
-		end
-		if progress then return progress(dltotal, dlnow, ultotal, ulnow) end
-		return nil
-	end
-	return onProgress
 end
 
 ---@class lde.toolchain.Download
@@ -85,7 +66,7 @@ function M.install(toolchain)
 		local function download(url, dest, what)
 			const bar = lde.isVerbose ? ansi.progress("Downloading " .. what) : nil
 			const downloaded, dlErr = curl().download(url, dest,
-				{ progress = heartbeat(handle, bar and ansi.downloadProgress(bar) or nil) })
+				{ progress = installLock.heartbeat(handle, bar and ansi.downloadProgress(bar) or nil) })
 			if not downloaded then
 				if bar then bar:fail("Downloading " .. what) end
 				lde.error.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))

@@ -1,6 +1,7 @@
---- Cross-process build lock. A directory is the lock (mkdir is atomic on every
---- platform), so two `lde install` runs that build the same cached rock into the
---- same directory serialize instead of deleting each other's output mid-link.
+--- Cross-process lock. A directory is the lock (mkdir is atomic on every platform),
+--- so two `lde install` runs that build the same cached rock into the same directory
+--- serialize instead of deleting each other's output mid-link, and parallel builds
+--- download what they share once.
 
 const fs = require("fs")
 const ffi = require("ffi")
@@ -21,8 +22,10 @@ else
 	sleep = function(ms) ffi.C.usleep(ms * 1000) end
 end
 
----@class lde.install.Lock
+---@class util.Lock
 ---@field dir string
+
+---@alias util.ProgressCallback fun(dltotal: number, dlnow: number, ultotal: number, ulnow: number): boolean|number|nil # curl's
 
 ---@param lockDir string
 local function heartbeatPath(lockDir) return path.join(lockDir, "time") end
@@ -38,7 +41,7 @@ end
 --- Waits for the lock guarding `target`, then holds it until release().
 ---@param target string # directory whose build is serialized
 ---@param opts { createParent: boolean? }? # false: never create the parent chain (a cache dir being retired must not be resurrected); returns nil when it is missing
----@return lde.install.Lock?
+---@return util.Lock?
 function lock.acquire(target, opts)
 	const lockDir = target .. ".lde-lock"
 	if opts and opts.createParent == false then
@@ -68,12 +71,31 @@ function lock.acquire(target, opts)
 end
 
 --- Keeps the lock fresh so a long build is not stolen by a waiting process.
----@param handle lde.install.Lock?
+---@param handle util.Lock?
 function lock.touch(handle)
 	if handle then fs.write(heartbeatPath(handle.dir), tostring(os.time())) end
 end
 
----@param handle lde.install.Lock?
+--- Wraps a download progress callback so a long download keeps the install
+--- lock fresh. curl aborts only when the callback returns a truthy value.
+---@param handle util.Lock?
+---@param progress util.ProgressCallback?
+function lock.heartbeat(handle, progress)
+	local lastTouch = 0
+	---@type util.ProgressCallback
+	local function onProgress(dltotal, dlnow, ultotal, ulnow)
+		local now = os.time()
+		if now ~= lastTouch then
+			lock.touch(handle)
+			lastTouch = now
+		end
+		if progress then return progress(dltotal, dlnow, ultotal, ulnow) end
+		return nil
+	end
+	return onProgress
+end
+
+---@param handle util.Lock?
 function lock.release(handle)
 	if handle then fs.rmdir(handle.dir) end
 end

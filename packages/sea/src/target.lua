@@ -11,6 +11,7 @@ const jit = require("jit")
 const ansi = require("ansi")
 
 const util = require("util")
+const lock = require("util.lock")
 
 const curl = util.lazy(|| -> require("curl-sys"))
 const Archive = util.lazy(|| -> require("archive"))
@@ -195,35 +196,14 @@ end
 
 Target.getLuajitCacheDir = getLuajitCacheDir
 
----@param compiler? string
----@param target? sea.Target # cross-compile target; nil = native host build
-local function getLuajitPath(compiler, target)
-	local compiler = compiler or env.var("SEA_CC") or "gcc"
-
-	local cacheDir = getLuajitCacheDir()
-	local platform, hostArch = getPlatformArch()
-	local arch, libc
-	if target then
-		platform = target.platform
-		arch = target.arch
-		libc = target.libc
-	else
-		const compilerArch, probeLibc = getTargetFromCompiler(compiler)
-		arch = compilerArch or hostArch
-		libc = probeLibc
-	end
-
-	local distParts = { "libluajit", platform, arch }
-	if libc then distParts[#distParts + 1] = libc end
-	const distName = table.concat(distParts, "-")
-	local targetDir = path.join(cacheDir, distName)
-
-	if fs.exists(path.join(targetDir, "include", "lua.h")) then
-		return targetDir
-	end
-
-	fs.mkdirAll(cacheDir)
-
+--- Downloads the LuaJIT dist `distName` into the cache.
+---@param distName string
+---@param targetDir string
+---@param ljLabel string
+---@param target? sea.Target
+---@param handle util.Lock?
+local function downloadLuajit(distName, targetDir, ljLabel, target, handle)
+	const cacheDir = getLuajitCacheDir()
 	const tarballName = distName .. ".tar.gz"
 	local downloadUrl = string.format(
 		"https://github.com/%s/releases/download/%s/%s",
@@ -231,23 +211,22 @@ local function getLuajitPath(compiler, target)
 		target?.kind == "web" and lunajitDistTag or ljDistTag,
 		tarballName
 	)
-	-- Both paths are private to this process: the cache dir is shared (parallel
-	-- builds, two terminals), so a shared tarball path means racing downloads
-	-- truncate each other, and one process deleting the tarball another is still
-	-- extracting from. The finished tree is moved in atomically instead.
+	-- Both paths are private to this process: the lock can be taken over from one
+	-- that is only slow, and then racing downloads must not truncate each other or
+	-- delete a tarball that is still being extracted. The finished tree is moved in
+	-- atomically instead.
 	const token = tostring({}):match("0x(%x+)$") or tostring(os.time())
 	local tarballPath = path.join(cacheDir, tarballName .. ".part-" .. token)
 	local tmpDir = path.join(cacheDir, distName .. ".tmp-" .. token)
 
-	local ljLabel = "luajit for " .. (target?.name ?? (platform .. "-" .. arch))
-
 	const bar = ansi.progress("Downloading " .. ljLabel, { indent = false })
 	local ok, dlErr = curl().download(downloadUrl, tarballPath, {
 		url = downloadUrl,
-		progress = ansi.downloadProgress(bar)
+		progress = lock.heartbeat(handle, ansi.downloadProgress(bar))
 	})
 	if not ok then
 		bar:fail("Downloading " .. ljLabel)
+		fs.delete(tarballPath)
 		-- The iOS dists are published by the LuaJIT fork's `latest` release like
 		-- every other platform; when they are missing the raw download error is
 		-- just a status code, so name the tarball that was expected.
@@ -286,6 +265,45 @@ local function getLuajitPath(compiler, target)
 		fs.rmdir(targetDir)
 		error("Failed to extract LuaJIT from " .. tarballPath .. ": " .. (err or "incomplete dist"))
 	end
+end
+
+---@param compiler? string
+---@param target? sea.Target # cross-compile target; nil = native host build
+local function getLuajitPath(compiler, target)
+	local compiler = compiler or env.var("SEA_CC") or "gcc"
+
+	local cacheDir = getLuajitCacheDir()
+	local platform, hostArch = getPlatformArch()
+	local arch, libc
+	if target then
+		platform = target.platform
+		arch = target.arch
+		libc = target.libc
+	else
+		const compilerArch, probeLibc = getTargetFromCompiler(compiler)
+		arch = compilerArch or hostArch
+		libc = probeLibc
+	end
+
+	local distParts = { "libluajit", platform, arch }
+	if libc then distParts[#distParts + 1] = libc end
+	const distName = table.concat(distParts, "-")
+	local targetDir = path.join(cacheDir, distName)
+
+	if fs.exists(path.join(targetDir, "include", "lua.h")) then
+		return targetDir
+	end
+
+	-- Packages build in parallel, and on a clean machine they all get here at once:
+	-- one downloads while the others wait.
+	const handle = lock.acquire(targetDir)
+	local ok, err = true, nil
+	if not fs.exists(path.join(targetDir, "include", "lua.h")) then
+		ok, err = pcall(downloadLuajit, distName, targetDir,
+			"luajit for " .. (target?.name ?? (platform .. "-" .. arch)), target, handle)
+	end
+	lock.release(handle)
+	if not ok then error(err, 0) end
 
 	return targetDir
 end

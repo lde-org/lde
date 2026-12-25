@@ -56,7 +56,7 @@ end
 ---@class lde.install.DeferredBuild
 ---@field poll fun(): boolean? # true once the spawned build finished, nil while still running
 ---@field finalize fun(): boolean?, string? # waits for the build, verifies it, and stamps; true on success
----@field lock lde.install.Lock? # build lock held until finalize (heartbeat target)
+---@field lock util.Lock? # build lock held until finalize (heartbeat target)
 
 ---@class lde.install.ContentPlan
 ---@field kind "src"|"git"|"archive"|"clone"

@@ -15,7 +15,7 @@ const featureFlags = require("lde-core.package.features")
 
 ---@type table<lde.Package, boolean>
 const currentlyBuilding = setmetatable({}, { __mode = "k" })
-const lock = require("lde-core.package.install.lock")
+const lock = require("util.lock")
 
 --- Whether the link at `dest` already leads to `src`; nil where the platform cannot say cheaply.
 --- An up-to-date link is left alone: replacing it is a moment where `dest` may be missing, and on

@@ -129,7 +129,7 @@ test.it("acquiring a build lock for a retired cache entry does not recreate it",
 	-- broken archive. If the lock created its parent chain, a concurrent retire
 	-- left an empty directory that resolution then trusted as a valid cache
 	-- entry ("No rockspec found in src rock", intermittently, on every retry).
-	const lock = require("lde-core.package.install.lock")
+	const lock = require("util.lock")
 	fs.mkdirAll(path.join(userDir, "tar"))
 	local archiveDir = path.join(userDir, "tar", "retired-entry")
 
