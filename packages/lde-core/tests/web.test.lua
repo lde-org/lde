@@ -62,6 +62,16 @@ test.it("web: the symbol table declares a function once and encodes its signatur
 	test.includes(source, '{ "app.native", luaopen_app_native },', source)
 end)
 
+test.it("web: a module is shipped compiled, with its lines and its name as a file", function()
+	const bytecode = web.compileModule("local x = ...\n\nerror('at ' .. x)", "app/init.lua")
+	test.equal(bytecode:sub(1, 3), "\27LJ")
+	const chunk = assert(loadstring(bytecode))
+	test.equal(debug.getinfo(chunk, "S").source, "@./app/init.lua")
+	const ok, err = pcall(chunk, "work")
+	test.equal(ok, false)
+	test.equal(err, "./app/init.lua:3: at work")
+end)
+
 test.it("web: the target turns on the web flag and no other platform", function()
 	features.setTarget(assert(sea.getTarget("web")))
 	const flags = features.platformFlags({ linux = {}, unix = {}, web = {} })

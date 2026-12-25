@@ -69,6 +69,21 @@ local function collectNames(files)
 	return names
 end
 
+const FLAG_FR2 = 0x08
+
+--- A module as the page loads it: compiled, since the browser would do that on every start, with a
+--- compiler that is itself interpreted there. It keeps its lines and the name it has as a file.
+---@param code string
+---@param file string
+---@return string
+function web.compileModule(code, file)
+	const chunk, err = loadstring(code, "@./" .. file)
+	if not chunk then error(err, 0) end ---@cast chunk -nil
+	const bytecode = string.dump(chunk)
+	-- The VM for the web has frames of two slots. Not every LuaJIT which could run lde does.
+	return bit.band(bytecode:byte(5), FLAG_FR2) ~= 0 and bytecode or code
+end
+
 ---@param symbols table<string, string>
 ---@param names table<string, true>
 ---@return { name: string, signature: string }[]
@@ -289,6 +304,8 @@ function web.compileWeb(source, compiler, opts)
 	---@type table<string, string>
 	const files = {}
 	for _, name in ipairs(opts.files) do addFiles(files, opts.dir, name) end
+	---@type table<string, string> # Their source
+	const modules = {}
 	---@type string?
 	local main
 	---@type string?
@@ -300,18 +317,22 @@ function web.compileWeb(source, compiler, opts)
 			file = "main/init.lua"
 			calledMain = file
 		end
-		files[file] = module.code
+		modules[file] = module.code
 		if module.name == source.name then main = file end
 	end
 	if not main then
 		error("Cannot compile: no entry module '" .. source.name .. "' in the bundle (is src/init.lua present?)", 0)
 	end
 	-- A tail call: with `require` in between, the app could not wait for the next frame.
-	files["main.lua"] = (calledMain and main ~= calledMain
+	modules["main.lua"] = (calledMain and main ~= calledMain
 			and ("if ... == \"main\" then return assert(loadfile(%q))(...) end\n"):format(calledMain) or "")
 		.. ("local run, err = loadfile(%q)\nif not run then error(err, 0) end\nreturn run()\n"):format(main)
 	-- Modules of the host. They are files of the app like all others.
-	for _, name in ipairs({ "web.lua", "webgpu.lua" }) do files[name] = readFile(path.join(runtime, name)) end
+	for _, name in ipairs({ "web.lua", "webgpu.lua" }) do
+		modules[name] = readFile(path.join(runtime, name))
+	end
+	const names = collectNames(modules)
+	for file, code in pairs(modules) do files[file] = web.compileModule(code, file) end
 
 	const token = tostring({}):match("0x(%x+)$") or tostring(os.time())
 	const appDir = path.join(env.tmpdir(), "lde-web-" .. token)
@@ -322,7 +343,7 @@ function web.compileWeb(source, compiler, opts)
 	const ok, err = pcall(function()
 		const output = path.join(appDir, "app.wasm")
 		if #opts.staticLink.objects > 0 then
-			link(staging, dist, assert(compiler), opts.staticLink, collectNames(files), output)
+			link(staging, dist, assert(compiler), opts.staticLink, names, output)
 		else
 			fs.copy(path.join(runtime, "app.wasm"), output)
 		end
