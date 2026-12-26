@@ -213,7 +213,7 @@ local function updateLuarocksDependency(package, name, depInfo)
 	const latestUrl = luarocks.getRockspecUrl(manifest --[[@as luarocks.Manifest]], rocksName)
 	if not latestUrl then return false, "not found in luarocks registry" end
 
-	const latest = latestUrl:match(rocksName .. "%-([^/]+)%.rockspec$")
+	const latest = latestUrl:match(rocksName:gsub("%p", "%%%0") .. "%-([^/]+)%.rockspec$")
 	const current = depInfo.version
 
 	if not latest or latest == current then

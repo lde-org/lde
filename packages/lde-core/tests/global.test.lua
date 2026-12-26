@@ -215,6 +215,38 @@ test.it("getOrInitGitRepo heals a partial cache dir and re-fetches", function()
 	test.truthy(tostring(err):find("clone", 1, true) or tostring(err):find("Failed", 1, true))
 end)
 
+test.it("getOrInitGitRepo refuses a tarball which is not the published one", function()
+	const curl = require("curl-sys")
+	const download = curl.download
+	const commit = "hashed123"
+	const repoDir = global.getGitRepoDir("hashedpkg", commit)
+	fs.rmdir(repoDir)
+
+	const staging = path.join(env.tmpdir(), "lde-hashed-repo")
+	fs.rmdir(staging)
+	fs.mkdirAll(path.join(staging, "repo-1"))
+	fs.write(path.join(staging, "repo-1", "lde.json"), '{ "name": "hashedpkg", "version": "0.1.0" }')
+	const tarball = path.join(env.tmpdir(), "lde-hashed-repo.tar.gz")
+	require("process").exec("tar", { "-czf", tarball, "-C", staging, "repo-1" })
+	curl.download = function(_, dest) return fs.copy(tarball, dest), nil end
+
+	const url = "https://github.com/example/hashedpkg.git"
+	local ok, err = pcall(global.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, string.rep("0", 64))
+	const isLeft = fs.exists(repoDir)
+	const hash = require("lde-core.util.sha256").sumhexa(assert(fs.read(tarball)))
+	local good, dir = pcall(global.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, hash)
+	curl.download = download
+
+	test.falsy(ok)
+	test.includes(tostring(err), "SHA-256 check")
+	test.falsy(isLeft, "nothing of it stays in the cache")
+	test.truthy(good, tostring(dir))
+	test.truthy(fs.exists(path.join(repoDir, "lde.json")))
+	fs.rmdir(repoDir)
+	fs.rmdir(staging)
+	fs.delete(tarball)
+end)
+
 --
 -- Dir resolution: --tree override vs LDE_HOME vs ~/.lde
 --

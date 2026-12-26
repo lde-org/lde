@@ -61,7 +61,7 @@ local function new(ctx)
 
 	-- Forward declarations: the functions below reference each other.
 	local pumpQueue ---@type fun()
-	local attemptBuild ---@type fun(node: lde.install.Node)
+	local attemptBuild ---@type fun(node: lde.install.Node, isForced: boolean?)
 
 	--- How many of a dependency's transitive closure (itself included) are
 	--- built so far, and its total size. Shown on that dependency's progress
@@ -162,7 +162,8 @@ local function new(ctx)
 
 	--- Attempt to build one node (spawning gcc async when asyncBuild is active).
 	---@param node lde.install.Node
-	attemptBuild = function(node)
+	---@param isForced boolean? # Without waiting for its dependencies
+	attemptBuild = function(node, isForced)
 		local alias = node.alias
 		if attempted[alias] then return end
 		local entry = ctx.stack[alias]
@@ -180,7 +181,7 @@ local function new(ctx)
 			return
 		end
 
-		if not ready(node) then return end
+		if not isForced and not ready(node) then return end
 		attempted[alias] = true
 
 		local dest = depDest(ctx.modulesDir, alias)
@@ -277,6 +278,7 @@ local function new(ctx)
 	--- progress bars report accurate elapsed times and dependents unblock
 	--- promptly.
 	function scheduler.finish()
+		::again::
 		while #pending > 0 do
 			local hasProgressed = false
 			local i = 1
@@ -304,6 +306,26 @@ local function new(ctx)
 			end
 		end
 		pumpQueue()
+
+		-- Packages which depend on each other wait for each other. One without a build script does not
+		-- need the others to be built, so the circle is opened there if there is one. Where a download
+		-- failed, what waits for it stays out: that is reported by the caller.
+		if #(ctx.failures or {}) == 0 then
+			local first
+			for _, node in ipairs(queue) do
+				if not attempted[node.alias] and ctx.stack[node.alias] then
+					first = first or node
+					if not ctx.stack[node.alias].pkg:hasBuildScript() then
+						first = node
+						break
+					end
+				end
+			end
+			if first then
+				attemptBuild(first, true)
+				goto again
+			end
+		end
 		asyncBuild.finish()
 	end
 

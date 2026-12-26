@@ -1,3 +1,4 @@
+const path = require("path")
 const ansi = require("ansi")
 const lde = require("lde-core")
 
@@ -118,7 +119,8 @@ local function tree(args)
 	---@param depth number
 	---@param prefix string
 	---@param isLast boolean
-	local function printTree(pkg, displayName, cfg, depth, prefix, isLast)
+	---@param inChain table<string, boolean?> # directories from the root to here
+	local function printTree(pkg, displayName, cfg, depth, prefix, isLast, inChain)
 		local connector = depth == 0 ? "" : isLast ? "└── " : "├── "
 		local name = displayName or pkg:getName()
 		-- With --why, everything off the root->target path is dimmed.
@@ -133,6 +135,10 @@ local function tree(args)
 				desc = "path: " .. cfg.path
 			elseif cfg.luarocks then
 				desc = "luarocks: " .. cfg.luarocks
+			elseif cfg.archive then
+				desc = "archive: " .. cfg.archive
+			else
+				desc = "version: " .. (cfg.version or "?")
 			end
 			ansi.printf("%s%s%s {gray}(%s)", prefix, connector, rendered, desc)
 		else
@@ -162,14 +168,19 @@ local function tree(args)
 					local treeChar = last ? "└── " : "├── "
 					local why = derr or "not installed yet — run `lde sync`"
 					ansi.printf("%s%s{red}%s {gray}(%s)", childPrefix, treeChar, dep.name, why)
+				elseif inChain[path.normalize(depPkg:getDir())] then
+					ansi.printf("%s%s%s {gray}(depends on itself, shown above)", childPrefix, last ? "└── " : "├── ", dep.name)
 				else
-					printTree(depPkg, dep.name, info, depth + 1, childPrefix, last)
+					const dir = path.normalize(depPkg:getDir())
+					inChain[dir] = true
+					printTree(depPkg, dep.name, info, depth + 1, childPrefix, last, inChain)
+					inChain[dir] = nil
 				end
 			end
 		end
 	end
 
-	printTree(pkg, nil, nil, 0, "", true)
+	printTree(pkg, nil, nil, 0, "", true, { [path.normalize(pkg:getDir())] = true })
 end
 
 return tree

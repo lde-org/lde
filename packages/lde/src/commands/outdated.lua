@@ -23,14 +23,15 @@ local function outdated(_args)
 			end
 
 			const rocksName = depInfo.name or depInfo.luarocks
+			const pattern = rocksName:gsub("%p", "%%%0") -- "lua-cjson" is no pattern
 			const latestUrl = luarocks.getRockspecUrl(manifest --[[@as luarocks.Manifest]], rocksName)
 			if not latestUrl then goto continue end
 
-			local latest = latestUrl:match(rocksName .. "%-([^/]+)%.rockspec$")
+			local latest = latestUrl:match(pattern .. "%-([^/]+)%.rockspec$")
 			local current
 			if depInfo.archive then
-				current = depInfo.archive:match(rocksName .. "%-([^/]+)%.src%.rock$")
-					or depInfo.archive:match(rocksName .. "%-([^/]+)%.tar%.gz$")
+				current = depInfo.archive:match(pattern .. "%-([^/]+)%.src%.rock$")
+					or depInfo.archive:match(pattern .. "%-([^/]+)%.tar%.gz$")
 			end
 
 			if latest and current and latest ~= current then

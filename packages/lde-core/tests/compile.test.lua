@@ -850,3 +850,58 @@ print("own2=" .. tostring(lua.new():eval("20+22")))
 	end
 	test.truthy(exported and exported.lde_sym ~= nil, "lde_sym must be exported")
 end)
+
+test.it("compile: sources of the same name in different folders are all linked", function()
+	const rockDir = path.join(tmpBase, "samename-rock")
+	const buildDir = path.join(tmpBase, "samename-build")
+	for _, dir in ipairs({ path.join(rockDir, "csrc"), path.join(buildDir, "src") }) do
+		fs.mkdirAll(path.join(dir, "one"))
+		fs.mkdirAll(path.join(dir, "two"))
+	end
+	const module = [[
+#include <stddef.h>
+typedef struct lua_State lua_State;
+extern void lua_pushinteger(lua_State *L, ptrdiff_t n);
+extern int two_value(void);
+int luaopen_samename(lua_State *L) { lua_pushinteger(L, two_value()); return 1; }
+]]
+	fs.write(path.join(rockDir, "csrc", "one", "part.c"), module)
+	fs.write(path.join(rockDir, "csrc", "two", "part.c"), "int two_value(void) { return 7; }\n")
+	fs.write(path.join(rockDir, "samename-1.0.0-1.rockspec"), [[
+		package = "samename"
+		version = "1.0.0-1"
+		source = { url = "git://example.com/samename" }
+		build = { type = "builtin", modules = { samename = { "csrc/one/part.c", "csrc/two/part.c" } } }
+	]])
+
+	fs.write(path.join(buildDir, "src", "one", "part.c"), "int part_two(void);\nint part_one(void) { return part_two() + 1; }\n")
+	fs.write(path.join(buildDir, "src", "two", "part.c"), "int part_two(void) { return 8; }\n")
+	fs.write(path.join(buildDir, "build.lua"), [[
+local build = require("lde-build")
+local out = assert(os.getenv("LDE_OUTPUT_DIR"))
+local ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
+local args = { "-shared", "-O2", "-o", out .. "/libpart." .. ext, out .. "/one/part.c", out .. "/two/part.c" }
+if jit.os ~= "Windows" and jit.os ~= "OSX" then table.insert(args, 1, "-fPIC") end
+build:cc(args)
+]])
+	fs.write(path.join(buildDir, "lde.json"), json.encode({ name = "samenamebuild", version = "0.1.0", dependencies = {} }))
+
+	const appDir = path.join(tmpBase, "samename-app")
+	fs.mkdirAll(path.join(appDir, "src"))
+	fs.write(path.join(appDir, "src", "init.lua"), [[
+local ffi = require("ffi")
+ffi.cdef("int part_one(void);")
+print("rock=" .. require("samename"), "build=" .. ffi.load("libpart").part_one())
+]])
+	fs.write(path.join(appDir, "lde.json"), json.encode({
+		name = "samename-app", version = "0.1.0",
+		dependencies = { samename = { path = "../samename-rock" }, samenamebuild = { path = "../samename-build" } },
+	}))
+
+	const app = assert(lde.Package.open(appDir))
+	app:build()
+	app:installDependencies()
+	const _, stdout, stderr = process.exec(compileBeside(app, "samename-app"), {})
+	test.includes(stdout or "", "rock=7", tostring(stderr))
+	test.includes(stdout or "", "build=9", tostring(stderr))
+end)

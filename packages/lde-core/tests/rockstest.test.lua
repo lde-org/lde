@@ -273,3 +273,18 @@ os.exit(lu.LuaUnit.run())
 	test.falsy(results.exitCode == 0, "a failing suite must not exit 0")
 	test.equal(results.failures, 1)
 end)
+
+test.it("busted is run on the specs of a rockspec package", function()
+	local pkg = openFixture("busted-run", [[
+package = "busted-run"
+version = "1.0-1"
+source = { url = "git://example.com/busted-run" }
+test = { type = "busted" }
+build = { type = "builtin", modules = {} }
+]], { ["spec/a_spec.lua"] = 'describe("it", function() it("adds", function() assert.are.equal(2, 1 + 1) end) end)' })
+	local results = pkg:runTests(nil, nil, {})
+	test.equal(results.exitCode, 0, tostring(results.error))
+	fs.write(path.join(pkg:getDir(), "spec", "a_spec.lua"), 'describe("it", function() it("adds", function() assert.are.equal(3, 1 + 1) end) end)')
+	results = pkg:runTests(nil, nil, {})
+	test.falsy(results.exitCode == 0, "a failing spec fails the run")
+end)

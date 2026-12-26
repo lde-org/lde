@@ -39,9 +39,10 @@ local function writeStaticObjects(ctx, records)
 		}
 
 		local objects, failed = {}, nil
-		for _, sourceName in ipairs(native.asList(rec.src.sources)) do
+		for index, sourceName in ipairs(native.asList(rec.src.sources)) do
 			const source = path.join(ctx.dir, sourceName)
-			const object = path.join(objDir, (path.basename(source):gsub("%.[cC]$", ".o"):gsub("%.[cS]$", ".o")))
+			-- Numbered, as two folders may have a file of the same name.
+			const object = path.join(objDir, index .. "-" .. path.basename(source):gsub("%.%w+$", "") .. ".o")
 			objects[#objects + 1] = object
 			-- One that is there already may be of another target, or of an older version.
 			const code, _, stderr = process.exec(ccBin,

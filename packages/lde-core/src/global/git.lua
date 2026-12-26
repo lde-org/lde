@@ -7,6 +7,7 @@ const util = require("util")
 
 const lde = require("lde-core")
 const dirs = require("lde-core.global.dirs")
+const sha256 = require("lde-core.util.sha256")
 const consts = require("lde-core.global.consts")
 const curl = util.lazy(|| -> require("curl-sys"))
 const Archive = util.lazy(|| -> require("archive"))
@@ -59,7 +60,8 @@ end
 ---@param hostType string
 ---@param repoDir string
 ---@param label string
-local function downloadTarball(url, commit, hostType, repoDir, label)
+---@param expectedSha256 string? # of the tarball, as it was published
+local function downloadTarball(url, commit, hostType, repoDir, label, expectedSha256)
 	local tarballUrl = buildTarballUrl(url, commit, hostType)
 	local bar = lde.isVerbose ? ansi.progress("Downloading " .. label) : nil
 	-- mkdirAll: namespaced names nest the cache dir (git/ns/pkg-<commit>).
@@ -80,6 +82,16 @@ local function downloadTarball(url, commit, hostType, repoDir, label)
 		fs.delete(archiveFile)
 		if bar then bar:fail("Downloading " .. label) end
 		lde.error.raise("Failed to download " .. tarballUrl .. ": " .. (dlErr or ""))
+	end
+
+	if expectedSha256 and expectedSha256 ~= "" then
+		const content = fs.read(archiveFile)
+		if not content or sha256.sumhexa(content) ~= expectedSha256:lower() then
+			fs.rmdir(repoDir)
+			fs.delete(archiveFile)
+			if bar then bar:fail("Downloading " .. label) end
+			lde.error.raise("SHA-256 check for " .. (tarballUrl or url) .. " has failed; the source changed after it was published.")
+		end
 	end
 
 	-- Extract into a sibling temp dir and move it into place: a concurrent
@@ -258,7 +270,8 @@ M.resolveGitRef = resolveGitRef
 ---@param branch string?
 ---@param commit string?
 ---@param isOffline boolean?
-function M.getOrInitGitRepo(repoName, repoUrl, branch, commit, isOffline)
+---@param expectedSha256 string? # published hash of the commit's tarball
+function M.getOrInitGitRepo(repoName, repoUrl, branch, commit, isOffline, expectedSha256)
 	if not commit then
 		if isOffline then
 			lde.error.raise("offline: cannot resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl)
@@ -281,7 +294,10 @@ function M.getOrInitGitRepo(repoName, repoUrl, branch, commit, isOffline)
 	if not M.isGitRepoCached(repoDir, repoName) then
 		local hostType = isRecognizedGitHost(repoUrl)
 		if hostType then
-			downloadTarball(repoUrl, commit, hostType, repoDir, repoName)
+			downloadTarball(repoUrl, commit, hostType, repoDir, repoName, expectedSha256)
+		elseif expectedSha256 and expectedSha256 ~= "" then
+			lde.error.raise("Cannot verify the published SHA-256 for '" .. repoName
+				.. "': this host has no archive endpoint, only git clone")
 		else
 			local progress
 			local bar = lde.isVerbose ? ansi.progress("Cloning " .. repoName) : nil

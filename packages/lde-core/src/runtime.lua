@@ -194,6 +194,11 @@ local function startProfiler(state, collectMemory)
 		if #names == 0 then return end
 		key = key or names[1]
 		if label and not labels[key] then labels[key] = label end
+		-- LuaJIT lists the innermost function first. Folded stacks begin with the outermost.
+		const count = #names
+		for index = 1, math.floor(count / 2) do
+			names[index], names[count + 1 - index] = names[count + 1 - index], names[index]
+		end
 		const nameStack = table.concat(names, ";")
 		stacks[nameStack] = (stacks[nameStack] or 0) + samples
 		counts[key] = (counts[key] or 0) + samples
@@ -312,16 +317,17 @@ local function createState(opts)
 		env.chdir(here --[[@as string]])
 	end
 
-	const oldEnvVars = {}
+	const oldEnvVars = {} ---@type table<string, string|false>
 	if opts.env then
 		for k, v in pairs(opts.env) do
-			oldEnvVars[k] = env.var(k)
+			oldEnvVars[k] = env.var(k) or false
 			env.set(k, v)
 		end
 	end
 
 	local function cleanup()
-		for k, v in pairs(oldEnvVars) do env.set(k, v) end
+		-- One that was not set before is `false` here, and taken away again.
+		for k, v in pairs(oldEnvVars) do env.set(k, v ? v : nil) end
 		if oldCwd then env.chdir(oldCwd) end
 	end
 

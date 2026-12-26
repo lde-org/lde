@@ -53,9 +53,9 @@ local function repl(_args)
 		depth  = depth or 0
 		const t = type(val)
 		if t == "string" then
-			return ansi.format("{green}\"" .. val:gsub('"', '\\"') .. "\"")
+			return ansi.format("{green}%s", '"' .. val:gsub('"', '\\"') .. '"')
 		elseif t ~= "table" then
-			return ansi.format("{yellow}" .. tostring(val))
+			return ansi.format("{yellow}%s", tostring(val))
 		end
 
 		const guest = isGuestValue(val)
@@ -76,8 +76,8 @@ local function repl(_args)
 		const iter  = guest and val.pairs or pairs
 		for k, v in iter(val) do
 			const key = type(k) == "string"
-				and ansi.format("{cyan}" .. k .. "{reset}")
-				or ansi.format("{magenta}[" .. tostring(k) .. "]{reset}")
+				and ansi.format("{cyan}%s{reset}", k)
+				or ansi.format("{magenta}[%s]{reset}", tostring(k))
 			items[#items + 1] = inner .. key .. " = " .. pretty(v, indent + 1, seen, depth + 1)
 		end
 		seen[val] = nil

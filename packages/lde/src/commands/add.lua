@@ -232,8 +232,14 @@ local function addOne(rawName, opts)
 				lde.global.getOrInitArchive, registryArchive, nil, nil, registrySha256)
 			if ok then depSourceDir = sourceDir or archiveDir end
 		elseif registryGit then
-			depSourceDir = fetchGitSource(name, registryGit --[[@as string]], registryBranch --[[@as string?]],
-				resolvedCommit --[[@as string?]])
+			if registrySha256 then
+				-- What was published has to be what arrives, so here a failure is not passed over.
+				depSourceDir = lde.global.getOrInitGitRepo(name, registryGit --[[@as string]],
+					registryBranch --[[@as string?]], resolvedCommit --[[@as string?]], nil, registrySha256)
+			else
+				depSourceDir = fetchGitSource(name, registryGit --[[@as string]], registryBranch --[[@as string?]],
+					resolvedCommit --[[@as string?]])
+			end
 		end
 		if not depSourceDir and registryGit then
 			depSourceDir = localSourceDir(registryGit --[[@as string]])

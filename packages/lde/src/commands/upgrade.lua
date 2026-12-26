@@ -38,8 +38,7 @@ const innerNames = {
 ---@param args clap.Args
 local function upgrade(args)
 	if env.var("BOOTSTRAP") then
-		ansi.printf("{red}Cannot run upgrade during bootstrap")
-		return
+		lde.error.raise("Cannot run upgrade during bootstrap")
 	end
 
 	const shouldForce = args:flag("force")
@@ -57,27 +56,23 @@ local function upgrade(args)
 
 	const res, err = curl.get(releaseUrl, { url = releaseUrl, headers = { ["User-Agent"] = "lde-upgrade" } })
 	if not res then
-		ansi.printf("{red}Failed to fetch latest release: %s", err)
-		return
+		lde.error.raise(("Failed to fetch latest release: %s"):format(err))
 	end
 
 	if res.status ~= 200 then
-		ansi.printf("{red}Failed to fetch release info: HTTP %d", res.status)
-		return
+		lde.error.raise(("Failed to fetch release info: HTTP %d"):format(res.status))
 	end
 
 	const releaseInfo, derr = lde.util.decodeJson(res.body)
 	if not releaseInfo or not releaseInfo.tag_name or not releaseInfo.assets then
-		ansi.printf("{red}Invalid release information received: %s", derr or "missing fields")
-		return
+		lde.error.raise(("Invalid release information received: %s"):format(derr or "missing fields"))
 	end
 
 	local latestVersion = string.match(releaseInfo.tag_name, "v?(%d+%.%d+%.%d+)")
 
 	if not shouldNightly then
 		if not latestVersion then
-			ansi.printf("{red}Invalid version format in release tag")
-			return
+			lde.error.raise("Invalid version format in release tag")
 		end
 
 		const runningVersion = lde.global.currentVersion
@@ -89,14 +84,12 @@ local function upgrade(args)
 
 	local binLocation = env.execPath()
 	if not binLocation then
-		ansi.printf("{red}Could not determine current executable path")
-		return
+		lde.error.raise("Could not determine current executable path")
 	end
 
 	local artifactName = artifactNames[jit.os]
 	if not artifactName then
-		ansi.printf("{red}No artifact available for platform: %s", jit.os)
-		return
+		lde.error.raise(("No artifact available for platform: %s"):format(jit.os))
 	end
 
 	const innerName = innerNames[jit.os]
@@ -110,8 +103,7 @@ local function upgrade(args)
 	end
 
 	if not downloadUrl then
-		ansi.printf("{red}Could not find download URL for artifact: %s", artifactName)
-		return
+		lde.error.raise(("Could not find download URL for artifact: %s"):format(artifactName))
 	end
 
 	local binDir = path.dirname(binLocation)
@@ -129,38 +121,33 @@ local function upgrade(args)
 	})
 	if not dlOk then
 		bar:fail("Downloading " .. artifactName)
-		ansi.printf("{red}Failed to download archive: %s", dlErr)
-		return
+		lde.error.raise(("Failed to download archive: %s"):format(dlErr))
 	end
 
 	bar:done("Downloaded " .. artifactName)
 
 	if not fs.exists(tempZipLocation) then
-		ansi.printf("{red}Failed to download archive: file not created")
-		return
+		lde.error.raise("Failed to download archive: file not created")
 	end
 
 	const extractOk, extractErr = Archive.new(tempZipLocation):extract(tempExtractDir)
 	if not extractOk then
 		fs.delete(tempZipLocation)
-		ansi.printf("{red}Failed to extract archive: %s", extractErr)
-		return
+		lde.error.raise(("Failed to extract archive: %s"):format(extractErr))
 	end
 
 	local extractedBinary = path.join(tempExtractDir, innerName)
 	if not fs.exists(extractedBinary) then
 		fs.delete(tempZipLocation)
 		fs.rmdir(tempExtractDir)
-		ansi.printf("{red}Binary not found in archive: %s", innerName)
-		return
+		lde.error.raise(("Binary not found in archive: %s"):format(innerName))
 	end
 
 	const stageOk, stageErr = fs.move(extractedBinary, tempNewLocation)
 	fs.delete(tempZipLocation)
 	if not stageOk then
 		fs.rmdir(tempExtractDir)
-		ansi.printf("{red}Failed to stage new binary: %s", stageErr)
-		return
+		lde.error.raise(("Failed to stage new binary: %s"):format(stageErr))
 	end
 	fs.rmdir(tempExtractDir)
 
@@ -173,16 +160,14 @@ local function upgrade(args)
 	const moveOldSuccess, moveOldErr = fs.move(binLocation, tempOldLocation)
 	if not moveOldSuccess then
 		fs.delete(tempNewLocation)
-		ansi.printf("{red}Failed to move current binary: %s", moveOldErr)
-		return
+		lde.error.raise(("Failed to move current binary: %s"):format(moveOldErr))
 	end
 
 	const moveNewSuccess, moveNewErr = fs.move(tempNewLocation, binLocation)
 	if not moveNewSuccess then
 		fs.move(tempOldLocation, binLocation)
 		fs.delete(tempNewLocation)
-		ansi.printf("{red}Failed to install new binary: %s", moveNewErr)
-		return
+		lde.error.raise(("Failed to install new binary: %s"):format(moveNewErr))
 	end
 
 	if jit.os ~= "Windows" then ---@cast fs fs.raw.posix

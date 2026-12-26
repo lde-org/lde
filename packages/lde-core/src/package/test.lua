@@ -396,6 +396,7 @@ local function runRockspecTests(package, filters, coverage)
 		return runCustomTests(package, spec, testType, filters, flags, luaBin, luaDir, luaPath, luaCPath)
 	end
 
+	const ldeBin = assert(env.execPath(), "no executable path")
 	local bustedBin = path.join(modulesDir, "busted", "busted")
 	if not fs.exists(bustedBin) then
 		return {
@@ -425,7 +426,7 @@ local function runRockspecTests(package, filters, coverage)
 		runArgs[#runArgs + 1] = filter
 	end
 
-	local exitCode = process.exec(luaBin, runArgs, {
+	local exitCode = process.exec(ldeBin, { "--lua", unpack(runArgs) }, {
 		cwd = package.dir,
 		env = { LUA_PATH = luaPath, LUA_CPATH = luaCPath },
 		stdout = "inherit",
@@ -436,7 +437,7 @@ local function runRockspecTests(package, filters, coverage)
 	if coverage then
 		const luacovCli = path.join(modulesDir, "luacov", "luacov")
 		if fs.exists(luacovCli) then
-			process.exec(luaBin, { luacovCli }, {
+			process.exec(ldeBin, { "--lua", luacovCli }, {
 				cwd = package.dir,
 				env = { LUA_PATH = luaPath, LUA_CPATH = luaCPath },
 				stdout = "inherit",

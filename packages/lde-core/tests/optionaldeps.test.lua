@@ -223,3 +223,67 @@ test.it("deps: a dependency removed from lde.json is removed from target/, dev d
 	test.falsy(fs.exists(path.join(app:getModulesDir(), "linux-dep")), "the dropped dependency is gone")
 	test.truthy(fs.exists(path.join(app:getModulesDir(), "macos-dep")), "the dev dependency is kept")
 end)
+
+--- Packages below one directory, by name, with a file which returns their name.
+---@param base string
+---@param manifests table<string, table>
+local function writePackages(base, manifests)
+	const root = path.join(tmpBase, base)
+	for name, manifest in pairs(manifests) do
+		const dir = path.join(root, name)
+		fs.mkdirAll(path.join(dir, "src"))
+		fs.write(path.join(dir, "src", "init.lua"), 'return "' .. name .. '"')
+		manifest.name, manifest.version = name, "0.1.0"
+		fs.write(path.join(dir, "lde.json"), json.encode(manifest))
+	end
+	return root
+end
+
+test.it("deps: two packages asking one dependency for different features get both", function()
+	const root = writePackages("shared-features", {
+		app = { dependencies = { first = { path = "../first" }, second = { path = "../second" } } },
+		first = { dependencies = { shared = { path = "../shared", features = { "one" } } } },
+		second = { dependencies = { shared = { path = "../shared", features = { "two" } } } },
+		shared = {
+			dependencies = { ["dep-one"] = { path = "../dep-one", optional = true }, ["dep-two"] = { path = "../dep-two", optional = true } },
+			features = { one = { "dep-one" }, two = { "dep-two" } },
+		},
+		["dep-one"] = {}, ["dep-two"] = { dependencies = { below = { path = "../below" } } }, below = {},
+	})
+	const app = assert(lde.Package.open(path.join(root, "app")))
+	app:installDependencies()
+	for _, name in ipairs({ "dep-one", "dep-two", "below" }) do
+		test.truthy(fs.exists(path.join(app:getModulesDir(), name)), name .. " is installed")
+	end
+	const entry = assert(lde.Lockfile.open(app:getLockfilePath())):getDependency("shared")
+	test.deepEqual(entry.features, { "one", "two" })
+	test.falsy(fs.read(path.join(root, "first", "lde.json")):find("two", 1, true), "no manifest was changed")
+end)
+
+test.it("deps: one that is off here and wanted deeper down brings its own dependencies", function()
+	const root = writePackages("wanted-later", {
+		app = { dependencies = { extra = { path = "../extra", optional = true }, a = { path = "../a" } } },
+		a = { dependencies = { b = { path = "../b" } } },
+		b = { dependencies = { extra = { path = "../extra" } } },
+		extra = { dependencies = { below = { path = "../below" } } },
+		below = {},
+	})
+	const app = assert(lde.Package.open(path.join(root, "app")))
+	app:installDependencies()
+	test.truthy(fs.exists(path.join(app:getModulesDir(), "extra")))
+	test.truthy(fs.exists(path.join(app:getModulesDir(), "below")))
+end)
+
+test.it("deps: packages which depend on each other are installed", function()
+	const root = writePackages("circle", {
+		app = { dependencies = { a = { path = "../a" } } },
+		a = { dependencies = { b = { path = "../b" } } },
+		b = { dependencies = { c = { path = "../c" } } },
+		c = { dependencies = { a = { path = "../a" } } },
+	})
+	const app = assert(lde.Package.open(path.join(root, "app")))
+	app:installDependencies()
+	for _, name in ipairs({ "a", "b", "c" }) do
+		test.truthy(fs.exists(path.join(app:getModulesDir(), name)), name .. " is installed")
+	end
+end)

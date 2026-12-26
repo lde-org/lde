@@ -130,3 +130,11 @@ test.it("readCompiledFile compiles a Teal entry point", function()
 	test.truthy(source:find("return", 1, true))
 	test.truthy(source:find("tostring", 1, true))
 end)
+
+test.it("an environment variable which was not set is not set afterwards", function()
+	const name = "LDE_TEST_UNSET_BEFORE"
+	const ok, value = lde.runtime.executeString('return os.getenv("' .. name .. '")', { env = { [name] = "here" } })
+	test.truthy(ok)
+	test.equal(value, "here")
+	test.equal(require("env").var(name), nil)
+end)

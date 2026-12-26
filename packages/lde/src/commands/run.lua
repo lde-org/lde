@@ -67,16 +67,14 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 	const config = pkg:readConfig()
 	if name and config.scripts and config.scripts[name] then
 		if mode == "hot" then
-			ansi.printf("{red}--hot only applies to Lua entry points, not shell scripts ('%s')", name)
-			return
+			lde.error.raise(("--hot only applies to Lua entry points, not shell scripts ('%s')"):format(name))
 		end
 
 		-- --watch can still re-run shell scripts: they're child processes, so the in-process driver's state/hook machinery doesn't apply.
 		local watchDir = pkg:getSrcDir()
 		const watcher = fs.watch(watchDir, function() end, { recursive = true })
 		if not watcher then
-			ansi.printf("{red}Failed to watch: %s", watchDir)
-			return
+			lde.error.raise(("Failed to watch: %s"):format(watchDir))
 		end
 
 		ansi.printf("{cyan}Watching %s for changes...", watchDir)
@@ -95,9 +93,8 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 		entry = path.resolve(pkg:getDir(), name)
 	else
 		if not config.bin and not fs.exists(path.join(pkg:getTargetDir(), "init.lua")) then
-			ansi.printf("{red}%s",
-				"Package '" .. (config.name or "?") .. "' has no runnable entry point (no bin defined — it may be a library)")
-			return
+			lde.error.raise("Package '" .. (config.name or "?")
+				.. "' has no runnable entry point (no bin defined — it may be a library)")
 		end
 
 		entry = config.bin
@@ -188,8 +185,7 @@ local function run(args)
 	end
 
 	if (hot or watch) and (profile or flamegraph or profileJson or memprof) then
-		ansi.printf("{red}--profile/--flamegraph/--json/--memprof/--memgraph cannot be combined with --hot or --watch")
-		return
+		lde.error.raise("--profile/--flamegraph/--json/--memprof/--memgraph cannot be combined with --hot or --watch")
 	end
 
 	const isDash, dashPos = args:flag("")

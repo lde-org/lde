@@ -118,7 +118,7 @@ local function resolvePackage(args, parsed)
 			if not git then
 				return nil, "Registry entry for '" .. packageName .. "' has no git or archive source"
 			end
-			repoDir = lde.global.getOrInitGitRepo(packageName, git, branch, commit)
+			repoDir = lde.global.getOrInitGitRepo(packageName, git, branch, commit, nil, sha256)
 		end
 
 		return lde.util.findNamedPackage(repoDir, packageName)

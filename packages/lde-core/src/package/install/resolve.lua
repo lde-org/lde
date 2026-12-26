@@ -247,6 +247,35 @@ local function registerNode(node, ctx)
 	end
 end
 
+--- Adds the feature flags another package asks for to a node which is in the graph already.
+---@param node lde.install.Node
+---@param requested string[]?
+---@return boolean hasNew
+local function addFeatures(node, requested)
+	if not requested then return false end
+	const flags, seen = {}, {}
+	for _, flag in ipairs(node.depInfo.features or {}) do
+		flags[#flags + 1] = flag
+		seen[flag] = true
+	end
+	const before = #flags
+	for _, flag in ipairs(requested) do
+		if not seen[flag] then
+			flags[#flags + 1] = flag
+			seen[flag] = true
+		end
+	end
+	if #flags == before then return false end
+	table.sort(flags)
+
+	-- The entry is the manifest's own table, so it is copied.
+	const depInfo = {} ---@type table<string, any>
+	for key, value in pairs(node.depInfo) do depInfo[key] = value end
+	depInfo.features = flags
+	node.depInfo = depInfo --[[@as lde.Package.Config.Dependency]]
+	return true
+end
+
 --- Add a batch of deps to the graph, returning the newly created nodes. An
 --- alias already in the graph is verified against the new request's source
 --- instead of being re-created.
@@ -277,8 +306,12 @@ local function addDeps(deps, relativeTo, ctx, graph, order, parent)
 			order[#order + 1] = node
 			newNodes[#newNodes + 1] = node
 		else
-			-- Wanted by anyone means wanted.
-			if wanted then graph[alias].wanted = true end
+			const node = graph[alias]
+			-- Wanted by anyone means wanted, with the features of everyone. Either may need more of
+			-- what the package itself depends on, so it is walked again.
+			const hasMore = wanted and not node.wanted or addFeatures(node, depInfo.features)
+			if wanted then node.wanted = true end
+			if hasMore and node.wanted then newNodes[#newNodes + 1] = node end
 
 			-- Same alias requested from another place: the sources must match (e.g. two path deps under one name).
 			local effective = applyLock(ctx, alias, depInfo)
@@ -601,6 +634,12 @@ local function resolveDependencies(dependencies, ctx)
 				goto continue
 			end
 
+			-- It was walked before, and is here again as more of it is wanted now.
+			if node.deps then
+				expand(node, nextFrontier)
+				goto continue
+			end
+
 			if node.hasMetadata then
 				-- Fetch the published rockspec (tiny) to discover deps.
 				if not fs.exists(node.rockspecFile --[[@as string]]) then
@@ -666,6 +705,14 @@ local function resolveDependencies(dependencies, ctx)
 	end
 
 	-- ── Phase 2: download all remaining content in one parallel batch ──────
+	-- The walk left out what nothing wants, but the lockfile records it, for which its rockspec is read.
+	for _, node in ipairs(order) do
+		if node.hasMetadata and not node.deps and not fs.exists(node.rockspecFile --[[@as string]]) then
+			download.prefetch(node.rockspecUrl --[[@as string]], node.rockspecFile --[[@as string]])
+		end
+	end
+	download.drain()
+
 	---@type lde.install.Node[]
 	const contentNodes = {}
 	---@type table<string, lde.install.Node>

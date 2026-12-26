@@ -54,7 +54,8 @@ local function applyOverrides()
 			ansi.printf("{red}error{gray}:{reset} Failed to change directory: %s", requestedCwd)
 			os.exit(1)
 		end
-	elseif treeOverride then
+	end
+	if treeOverride then
 		local lde = require("lde-core")
 		lde.global.setDir(treeOverride)
 		lde.global.init()

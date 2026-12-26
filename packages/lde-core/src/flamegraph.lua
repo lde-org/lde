@@ -74,6 +74,7 @@ canvas{display:block;cursor:crosshair}
 <div id="tt"></div>
 <canvas id="cv"></canvas>
 <script>
+function escapeHTML(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
 var D=__DATA__,MS=__MS__;
 var ROOT=D,FOC=D,PATH=[],HOV=null;
 var cv=document.getElementById('cv');
@@ -139,7 +140,7 @@ cv.addEventListener('mousemove',function(e){
   HOV=n;
   if(n){
     var pct=(n.v/ROOT.v*100).toFixed(1);
-    tt.innerHTML='<b>'+n.n+'</b>  '+pct+'%  '+fmt(n.v)
+    tt.innerHTML='<b>'+escapeHTML(n.n)+'</b>  '+pct+'%  '+fmt(n.v)
       +'  <span style="color:#666">'+n.v+' samples</span>';
     var tx=Math.min(e.clientX+14,window.innerWidth-280);
     tt.style.cssText='display:block;left:'+tx+'px;top:'+(e.clientY-40)+'px';
@@ -190,7 +191,7 @@ function M.write(stacks, total, intervalMs, path, title)
 	local root = M.buildTree(stacks, title or "root")
 	const json = jsonNode(root):gsub("</%f[a-z]", "<\\/")  -- escape </tag> sequences
 
-	const safeTitle = (title or "profile"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+	const safeTitle = (title or "profile"):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub("%%", "%%%%")
 	const html = TEMPLATE
 		:gsub("__TITLE__", safeTitle)
 		:gsub("__DATA__", (json:gsub("%%", "%%%%")))

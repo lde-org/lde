@@ -128,6 +128,20 @@ local function compile(args)
 		lde.error.raise("Failed to move executable: " .. (finalErr or "unknown error"))
 	end
 
+	if timings then
+		const reportPath = path.join(pkg:getModulesDir(), wantJSON ? "timings.json" : "timings.html")
+		local okWrite, werr
+		if wantJSON then
+			okWrite, werr = timings.writeJSON(reportPath)
+		else
+			okWrite, werr = timings.writeHTML(reportPath)
+		end
+		if not okWrite then
+			lde.error.raise("Failed to write timings report: " .. (werr or "unknown error"))
+		end
+		ansi.printf("{green}Timings report: {bold}%s", reportPath)
+	end
+
 	if isAPK then
 		if jit.os ~= "Windows" then ---@cast fs fs.raw.posix
 			fs.chmod(outFile, tonumber("644", 8))
@@ -142,20 +156,6 @@ local function compile(args)
 		return
 	elseif jit.os ~= "Windows" then ---@cast fs fs.raw.posix
 		fs.chmod(outFile, tonumber("755", 8))
-	end
-
-	if timings then
-		const reportPath = path.join(pkg:getModulesDir(), wantJSON ? "timings.json" : "timings.html")
-		local okWrite, werr
-		if wantJSON then
-			okWrite, werr = timings.writeJSON(reportPath)
-		else
-			okWrite, werr = timings.writeHTML(reportPath)
-		end
-		if not okWrite then
-			lde.error.raise("Failed to write timings report: " .. (werr or "unknown error"))
-		end
-		ansi.printf("{green}Timings report: {bold}%s", reportPath)
 	end
 
 	ansi.printf(isShared and "{green}Shared library created: %s" or "{green}Executable created: %s", outFile)

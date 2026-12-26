@@ -326,9 +326,8 @@ local function writeStaticObjects(self, execArgs, execEnv)
 	local usedObjects, usedLibs = {}, {}
 	local objects = {}
 	for _, source in ipairs(sources) do
-		const name = (path.basename(source):gsub("%.[%w]+$", ".o"))
-		const object = path.join(objDir, name)
-		usedObjects[name] = true
+		-- Two folders may have a file of the same name.
+		const object = path.join(objDir, uniqueName(usedObjects, (path.basename(source):gsub("%.[%w]+$", ".o"))))
 		objects[#objects + 1] = object
 		const cargs = {}
 		for _, flag in ipairs(compile) do cargs[#cargs + 1] = flag end

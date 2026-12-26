@@ -594,7 +594,7 @@ local function test(args)
 				end
 			else
 				anyMatched = true
-				printFileErrors(results, pkg:getDir())
+				printFileErrors(results.files, pkg:getDir(), pkg:getTestDir())
 				totalPassed += (results.total - results.failures)
 				totalFailures += results.failures
 				totalSkipped += (results.skipped or 0)

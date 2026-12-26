@@ -506,3 +506,32 @@ test.it("profiling stays silent while quiet, but still writes artifacts", functi
 		test.truthy(html:find("<!DOCTYPE html>", 1, true))
 	end
 end)
+
+test.it("a profile lists the outermost function first", function()
+	const file = path.join(env.tmpdir(), "lde-profile-order.lua")
+	const out = path.join(env.tmpdir(), "lde-profile-order.json")
+	fs.write(file, [[
+local function innerLeaf(n) local s = 0 for i = 1, n do s = s + math.sin(i) end return s end
+local function outerCaller() local s = 0 for _ = 1, 60 do s = s + innerLeaf(200000) end return s end
+return outerCaller()
+]])
+	const wasQuiet = lde.isQuiet
+	lde.isQuiet = true
+	const ok, err = lde.runtime.executeFile(file, { profileJson = out })
+	lde.isQuiet = wasQuiet
+	test.truthy(ok, tostring(err))
+	const profile = require("json").decode(assert(fs.read(out)))
+	-- The main chunk ends in a call, so its place is taken by the function it calls, which goes by the file.
+	test.truthy(profile.stacks["lde-profile-order.lua;innerLeaf"], "the caller comes before the callee")
+	fs.delete(file)
+	fs.delete(out)
+end)
+
+test.it("a flamegraph shows names with angle brackets as text", function()
+	const out = path.join(env.tmpdir(), "lde-flame-escape.html")
+	test.truthy(fg.write({ ["<b>evil</b>;leaf"] = 3 }, 3, 1, out, "<i>100%1</i>"))
+	const html = assert(fs.read(out))
+	test.includes(html, "<title>Flamegraph · &lt;i&gt;100%1&lt;/i&gt;</title>")
+	test.includes(html, "escapeHTML(n.n)")
+	fs.delete(out)
+end)
