@@ -12,7 +12,7 @@ const jit = require("jit")
 const ansi = require("ansi")
 
 const util = require("util")
-const lock = require("util.lock")
+const lock = require("dirlock")
 
 const curl = util.lazy(|| -> require("curl-sys"))
 const Archive = util.lazy(|| -> require("archive"))
@@ -205,7 +205,7 @@ Target.getLuajitCacheDir = getLuajitCacheDir
 ---@param targetDir string
 ---@param ljLabel string
 ---@param target? sea.Target
----@param handle util.Lock?
+---@param handle dirlock.Lock?
 local function downloadLuajit(distName, targetDir, ljLabel, target, handle)
 	const cacheDir = getLuajitCacheDir()
 	const tarballName = distName .. ".tar.gz"
@@ -224,9 +224,13 @@ local function downloadLuajit(distName, targetDir, ljLabel, target, handle)
 	local tmpDir = path.join(cacheDir, distName .. ".tmp-" .. token)
 
 	const bar = ansi.progress("Downloading " .. ljLabel, { indent = false })
+	const touch, onProgress = lock.toucher(handle), ansi.downloadProgress(bar)
 	local ok, dlErr = curl().download(downloadUrl, tarballPath, {
 		url = downloadUrl,
-		progress = lock.heartbeat(handle, ansi.downloadProgress(bar))
+		progress = function(...)
+			touch()
+			return onProgress(...)
+		end,
 	})
 	if not ok then
 		bar:fail("Downloading " .. ljLabel)

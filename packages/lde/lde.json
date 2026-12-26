@@ -10,11 +10,11 @@
 		"fs": { "version": "0.3" },
 		"env": { "version": "0.1" },
 		"curl-sys": { "version": "0.1" },
-		"semver": { "path": "../semver" },
+		"semver": { "path": "../../../semver" },
 		"lde-core": { "path": "../lde-core" },
 		"winapi": { "version": "^0.1.0", "optional": true },
 		"git2-sys": { "version": "^0.2.0" },
-		"luarocks": { "path": "../luarocks" },
+		"luarocks": { "path": "../../../luarocks" },
 		"readline": { "path": "../readline" }
 	},
 	"features": {

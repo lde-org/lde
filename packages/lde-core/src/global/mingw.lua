@@ -10,7 +10,7 @@ const util = require("util")
 const verbosity = require("lde-core.verbosity")
 const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
-const installLock = require("util.lock")
+const installLock = require("dirlock")
 const curl = util.lazy(|| -> require("curl-sys"))
 
 local M = {}
@@ -66,8 +66,12 @@ function M.install(toolchain)
 		---@param what string
 		local function download(url, dest, what)
 			const bar = verbosity.isVerbose ? ansi.progress("Downloading " .. what) : nil
+			const touch, onProgress = installLock.toucher(handle), bar and ansi.downloadProgress(bar)
 			const downloaded, dlErr = curl().download(url, dest,
-				{ progress = installLock.heartbeat(handle, bar and ansi.downloadProgress(bar) or nil) })
+				{ progress = function(...)
+					touch()
+					return onProgress and onProgress(...)
+				end })
 			if not downloaded then
 				if bar then bar:fail("Downloading " .. what) end
 				errors.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))

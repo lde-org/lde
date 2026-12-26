@@ -482,7 +482,7 @@ while os.clock() < stop do end
 	-- of `lde x`) waited on it for two minutes before treating it as stale.
 	local held = {}
 	for entry in assert(fs.readdir(path.join(mainDir, "target"))) do
-		if entry.name:find(".lde-lock", 1, true) then held[#held + 1] = entry.name end
+		if entry.name:find(".lock", 1, true) then held[#held + 1] = entry.name end
 	end
 	test.equal(#held, 0, "locks left behind: " .. table.concat(held, ", "))
 end)

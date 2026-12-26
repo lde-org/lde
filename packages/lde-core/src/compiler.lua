@@ -24,7 +24,7 @@ const lua = require("lua-sys")
 
 const errorMod = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
-const installLock = require("util.lock")
+const installLock = require("dirlock")
 
 ---@param spec lde.CompilerSpec
 function Compiler.new(spec)
@@ -115,7 +115,7 @@ function Compiler:ensureLocked()
 			-- dir would leave an empty entry that resolution trusts as complete.
 			const retireLock = installLock.acquire(
 				path.join(archiveDir, self.spec.packageName, "target", self.spec.packageName),
-				{ createParent = false })
+				{ isParentNeeded = true })
 			require("lde-core.rocks.unpacked").retire(archiveDir)
 			-- The downloaded .archive is left in place: it is a shared cache entry and
 			-- another process may be extracting those same bytes right now.
