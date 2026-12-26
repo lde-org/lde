@@ -2,6 +2,7 @@
 ---
 --- The answers are in a file which no build can write to, as each of them is locked in. What an answer is for is said
 --- by `origin`, not by the package.
+const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
@@ -95,6 +96,24 @@ end
 ---@return string
 local function clean(text) return (text:gsub("[^\32-\126]", "?"):sub(1, 200)) end
 
+--- GitHub, GitLab and all others set this.
+---@return boolean
+local function isCI()
+	const value = env.var("CI")
+	return value ~= nil and value ~= "" and value ~= "false" and value ~= "0"
+end
+
+--- In CI nobody can answer. What a build starts is locked in there, too, and sees no secrets. A variable may be one, and
+--- the build could send it somewhere.
+---@param actions lde.build.Action[]
+---@return boolean
+local function isHarmlessInCI(actions)
+	for _, action in ipairs(actions) do
+		if action ~= "cc" and action ~= "sh" then return false end
+	end
+	return isCI() and sandbox.isSupported()
+end
+
 --- Raises an error if one of the actions is not allowed.
 ---@param package lde.Package
 ---@param actions lde.build.Action[]
@@ -115,6 +134,7 @@ function permission.require(package, actions)
 	const wants = shown.name .. " wants to " .. table.concat(descriptions, " and to ")
 	const ask = consent.getAsker()
 	if not ask then
+		if isHarmlessInCI(missing) then return end
 		const entry = from.id and (from.id:find("^registry:") and shown.name or from.id)
 		const byName = entry and (', or add "trusted": ["%s"] to your lde.json'):format(entry) or ""
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName

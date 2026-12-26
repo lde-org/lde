@@ -14,6 +14,7 @@ const registry = require("lde-core.fetch.registry")
 
 env.set("LDE_HOME", path.join(env.tmpdir(), "home"))
 consent.isTrustingAll = false
+env.set("CI", nil)
 
 const URL = "https://github.com/someone/native"
 const versions = { ["1.0.0"] = { commit = ("a"):rep(40) }, ["1.1.0"] = { commit = ("b"):rep(40) } }
@@ -54,6 +55,19 @@ test.it("nothing is allowed without an answer, and the message says what to do",
 	test.falsy(isDone)
 	test.includes(errors.message(err), "native wants to run the C compiler and to run shell commands")
 	test.includes(errors.message(err), '"trusted": ["native"]')
+end)
+
+test.it("in CI nobody has to answer, if what it runs is locked in", function()
+	answer(nil)
+	env.set("CI", "true")
+	const isDone = isAllowed(download("native", { git = URL, commit = ("a"):rep(40) }), "sh")
+	const isSecretFine = isAllowed(download("native", { git = URL, commit = ("a"):rep(40) }), "env:LDE_TEST_TOKEN")
+	env.set("CI", "false")
+	const isOff = isAllowed(download("native", { git = URL, commit = ("a"):rep(40) }), "sh")
+	env.set("CI", nil)
+	test.equal(isDone, require("lde-core.sandbox").isSupported())
+	test.falsy(isOff)
+	test.falsy(isSecretFine, "a build could send it somewhere")
 end)
 
 test.it("the text of a build.lua says what to ask for", function()

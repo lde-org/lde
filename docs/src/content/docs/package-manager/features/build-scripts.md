@@ -37,7 +37,9 @@ Your own package and dependencies with a `path` are never asked for, but locked 
 
 ### Without anybody to ask
 
-In CI nobody can answer, and the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
+In CI nobody can answer. If the variable `CI` is set, as it is on GitHub and GitLab, compilers and commands are allowed without a question, as long as the system can lock them in. Downloads never need permission. Reading a variable that is set does, as it could be a secret.
+
+Where nobody can answer and this does not apply, the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
 
 ```json lde.json
 {
@@ -45,7 +47,7 @@ In CI nobody can answer, and the install fails. Say in your `lde.json` which dep
 }
 ```
 
-The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`. In GitHub Actions, `lde-org/setup-lde` does that by default.
+The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`.
 
 ### Scripts for an older lde
 
