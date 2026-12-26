@@ -2,7 +2,7 @@
 
 const guest = {}
 
----@class lde.build.GuestState
+---@interface lde.build.GuestState
 ---@field load fun(self: lde.build.GuestState, code: string, name: string?): { call: fun(self: unknown, ...: unknown) }
 
 --- Runs in the state of the build script, so it can use nothing from here. Only strings and functions get there:

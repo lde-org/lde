@@ -8,6 +8,7 @@ const archiveCache = require("lde-core.fetch.archive")
 const errors = require("lde-core.base.error")
 const findPackage = require("lde-core.package.find")
 const gitCache = require("lde-core.fetch.git")
+const gitUrl = require("lde-core.fetch.git-url")
 const Package = require("lde-core.package")
 const parseName = require("lde.util.package-name")
 const registry = require("lde-core.fetch.registry")
@@ -42,8 +43,8 @@ end
 ---@return lde.Package?
 ---@return string? err
 local function fromGit(url, name)
-	const cloneUrl, branch = gitCache.parseGitUrl(url)
-	return open((gitCache.getOrCloneRepo(gitCache.repoNameFromUrl(cloneUrl), cloneUrl, branch)), name)
+	const cloneUrl, branch = gitUrl.parseGitUrl(url)
+	return open((gitCache.getOrInitGitRepo(gitUrl.repoNameFromUrl(cloneUrl), cloneUrl, branch)), name)
 end
 
 ---@param name string
@@ -98,7 +99,7 @@ local function fetchPackage(args, source)
 		return nil, "Cannot resolve '@latest' offline (it always checks for the newest version)"
 	end
 	if wanted.kind == "registry" then return fromRegistry(name, wanted.version, isOffline) end
-	const pkg, _, openErr = rocks.open(name, wanted.version, isOffline)
+	const pkg, openErr = rocks.open(name, wanted.version, isOffline)
 	return pkg, openErr, not pkg and not isOffline and suggestPackage(name, true) or nil
 end
 

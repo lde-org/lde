@@ -3,37 +3,34 @@ const progress = require("lde-core.base.progress")
 
 const display = {}
 
----@param ctx lde.install.Context
----@param alias string
----@param info string # What happens to it: "downloading", "building".
-function display.show(ctx, alias, info)
-	const activities = ctx.activities
-	if not activities then return end
-	if activities[alias] then
-		activities[alias]:update({ info = info })
-	else
-		activities[alias] = progress.start(alias, { info = info })
-	end
-end
-
----@param ctx lde.install.Context
----@param alias string
----@param message string? # For --verbose
-function display.hide(ctx, alias, message)
-	const activity = ctx.activities and ctx.activities[alias]
+---@param node lde.install.Node
+---@param info "downloading" | "building"
+---@return lde.Activity
+function display.show(node, info)
+	const activity = node.activity
 	if activity then
-		activity:finish(message)
-		ctx.activities[alias] = nil
+		activity:update({ info = info })
+		return activity
 	end
+	const started = progress.start(node.alias, { info = info })
+	node.activity = started
+	return started
 end
 
----@param ctx lde.install.Context
----@param done table<string, boolean> # The packages which are ready.
-function display.count(ctx, done)
-	if not ctx.activities then return end
+---@param node lde.install.Node
+---@param message string? # For --verbose
+function display.hide(node, message)
+	if node.activity then node.activity:finish(message) end
+	node.activity = nil
+end
+
+---@param nodes lde.install.Node[]
+function display.count(nodes)
 	local ready, total = 0, 0
-	for _ in pairs(done) do ready += 1 end
-	for _ in pairs(ctx.stack) do total += 1 end
+	for _, node in ipairs(nodes) do
+		if node.isWanted then total += 1 end
+		if node.state == "done" then ready += 1 end
+	end
 	progress.summarize("Installing", ready, total)
 end
 

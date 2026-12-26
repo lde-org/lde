@@ -1,68 +1,49 @@
---- The lde registry client, built on first use.
-
-local path = require("path")
+--- The registry of lde. The client is made when it is needed for the first time, as most commands never do.
+const path = require("path")
 const util = require("util")
 
 const errors = require("lde-core.base.error")
-const dirs = require("lde-core.home.dirs")
+const json = require("lde-core.base.json")
 const config = require("lde-core.home.config")
+const dirs = require("lde-core.home.dirs")
+
 const git2 = util.lazy(|| -> require("git2-sys"))
 
-local registered
+const getRegistry = util.lazy(function()
+	return require("lde-registry").new({
+		dirFn = || -> path.join(dirs.getDir(), "registry"),
+		url = config().registry,
+		git = git2 --[[@as fun(): lde.Registry.Git]],
+		decodeJson = json.decode,
+		raise = errors.raise,
+	})
+end) --[[@as fun(): lde.Registry]]
 
-local M = {}
+const registry = {}
 
--- The registry client is built on first use, not at module load: wiring it
--- up requires lde-registry, lde-core.util (which pulls in rocked/luarocks)
--- and the config file read, all of which a command that never touches the
--- registry (run, -e, install of already-pinned deps, …) would pay for on
--- every startup. Tests construct their own lde.Registry instances with
--- injected fakes instead.
-local function getRegistry()
-	if not registered then
-		registered = require("lde-registry").new({
-			dirFn = function() return path.join(dirs.getDir(), "registry") end,
-			url = config().registry,
-			git = git2,
-			decodeJson = require("lde-core.base.json").decode,
-			raise = errors.raise,
-		})
-	end
-	return registered
-end
+---@return string
+function registry.getRegistryDir() return getRegistry():getDir() end
 
-function M.getRegistryDir()
-	return getRegistry():getDir()
-end
-
-function M.syncRegistry()
-	getRegistry():sync()
-end
+--- Gets what is new. Does nothing if that was done a moment ago.
+function registry.syncRegistry() getRegistry():sync() end
 
 ---@param name string
 ---@return lde.Portfile?
----@return string? sha
 ---@return string? err
-function M.lookupRegistryPackage(name)
-	return getRegistry():lookup(name)
-end
+function registry.lookupRegistryPackage(name) return getRegistry():lookup(name) end
 
 ---@param portfile lde.Portfile
----@param version string?
+---@param version string? # Or a range. By default the newest one.
 ---@return string version
 ---@return string? commit
----@return string? git # repository the version installs from
+---@return string? git
 ---@return string? branch
----@return string? archive # tarball URL for archive versions
----@return string? sha256 # archive content hash
-function M.resolveRegistryVersion(portfile, version)
-	return getRegistry():resolveVersion(portfile, version)
-end
+---@return string? archive # Instead of the ones before, for a package which is an archive.
+---@return string? sha256
+function registry.resolveRegistryVersion(portfile, version) return getRegistry():resolveVersion(portfile, version) end
 
 ---@param name string
 ---@return string? err
-function M.validatePackageName(name)
-	return getRegistry():validateName(name)
-end
+function registry.validatePackageName(name) return require("lde-registry.name")(name) end
 
-return M
+return registry

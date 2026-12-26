@@ -8,6 +8,7 @@ const archiveCache = require("lde-core.fetch.archive")
 const errors = require("lde-core.base.error")
 const gitCache = require("lde-core.fetch.git")
 const registry = require("lde-core.fetch.registry")
+const repository = require("lde-core.fetch.git-repository")
 const rocks = require("lde-core.install.rocks")
 const rocksClient = require("lde-core.fetch.rocks")
 const suggestPackage = require("lde.util.suggest-package")
@@ -51,7 +52,7 @@ local function fromGit(request)
 	-- With a commit there is nothing to ask the server.
 	if commit then return { entry = entry, pin = { git = url, branch = branch, commit = commit }, dir = localDirectory(url) } end
 
-	const head, err = gitCache.resolveGitRef(url, branch)
+	const head, err = repository.resolveGitRef(url, branch)
 	if not head then
 		errors.raise("Failed to resolve '" .. (branch or "HEAD") .. "' for " .. url .. ": " .. (err or "unknown error"),
 			{ hint = "Double-check the repository URL. It may not exist or may require authentication." })
@@ -68,7 +69,7 @@ end
 ---@return lde.add.Found
 local function fromLuarocks(request)
 	const name = request.name
-	const rock, _, err = rocks.open(name, request.version)
+	const rock, err = rocks.open(name, request.version)
 	if not rock then errors.raise(err, { hint = suggestPackage(name, true) }) end ---@cast rock -nil
 	const version = request.version == "latest" and rocksClient.resolveBest(name, "latest") or request.version
 	return { entry = { luarocks = name, version = version }, dir = rock.dir }

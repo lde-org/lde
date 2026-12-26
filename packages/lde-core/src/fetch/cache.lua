@@ -1,23 +1,64 @@
---- Shared cache constants.
+--- Directories which hold what was downloaded or cloned. Many processes of lde share them, and each of them can
+--- be killed at any time. So a directory is filled under a name of its own, gets its marker, and only then the
+--- name under which it is looked for. One without the marker is never used.
+const fs = require("fs")
+const path = require("path")
 
-local M = {}
+const dirlock = require("dirlock")
+const uniqueSuffix = require("util.system").uniqueSuffix
 
---- Total-time budget for a single download transfer. curl-sys exposes no
---- default timeout, so a server that accepts the connection but never
---- finishes the body (or a half-open connection) would block forever; the
---- timeout turns that into a per-dependency failure instead of a hang.
-M.DOWNLOAD_TIMEOUT = 120 -- seconds
+const MARKER = ".lde-complete"
 
---- Marker written into a cache dir (git checkout, extracted archive) once it is
---- fully materialized. Existence alone is not proof of completeness: a killed
---- run leaves a half-extracted tree that the next run would otherwise trust.
-M.CACHE_MARKER = ".lde-complete"
+--- Older versions of lde wrote no version. Their clones may have the files of another commit.
+const VERSION = "2"
 
---- Layout of an extracted archive, recorded as the marker's content. "1" (and an
---- empty marker) means the legacy layout: the first path component was stripped
---- during extraction, so the extraction root is the source tree. "2" keeps the
---- archive as published and resolves the source directory afterwards.
-M.ARCHIVE_LAYOUT = "2"
-M.ARCHIVE_LAYOUT_LEGACY = "1"
+const cache = {}
 
-return M
+---@param dir string
+---@return boolean
+function cache.isComplete(dir)
+	const version = fs.read(path.join(dir, MARKER))
+	return version == VERSION or version ~= nil and not fs.exists(path.join(dir, ".git"))
+end
+
+--- The lock is there for a directory which is not complete: only one process may replace it.
+---@param staged string
+---@param dir string
+---@return boolean
+local function moveIntoPlace(staged, dir)
+	const lock = dirlock.acquire(dir)
+	local isThere = cache.isComplete(dir)
+	if not isThere then
+		fs.rmdir(dir)
+		isThere = fs.move(staged, dir)
+	end
+	dirlock.release(lock)
+	return isThere
+end
+
+--- If another process is faster, what it made is used.
+---@param dir string
+---@param fill fun(staged: string): boolean?, string? # Writes everything into the directory it is given.
+---@return boolean? isDone
+---@return string? err
+function cache.create(dir, fill)
+	const staged = dir .. ".tmp" .. uniqueSuffix()
+	fs.mkdirAll(staged)
+	local isDone, err = fill(staged)
+	if isDone and not fs.write(path.join(staged, MARKER), VERSION) then isDone, err = nil, "failed to write to " .. staged end
+	if isDone and not moveIntoPlace(staged, dir) then isDone, err = nil, "failed to move it to " .. dir end
+	fs.rmdir(staged)
+	return isDone, err
+end
+
+--- Whoever reads the file meanwhile sees either all of the old content or all of the new one.
+---@param file string
+---@param content string
+function cache.write(file, content)
+	fs.mkdirAll(path.dirname(file))
+	const staged = file .. ".tmp" .. uniqueSuffix()
+	if fs.write(staged, content) and fs.move(staged, file) then return end
+	fs.delete(staged)
+end
+
+return cache

@@ -1,7 +1,6 @@
 --- Changes the dependencies in lde.json, for `lde add`, `lde remove` and `lde update`. Everything else in the file
 --- stays as it was written.
 const fs = require("fs")
-const path = require("path")
 
 const errors = require("lde-core.base.error")
 const json = require("lde-core.base.json")
@@ -12,33 +11,36 @@ const edit = {}
 
 ---@alias lde.edit.List "dependencies" | "devDependencies"
 
-const LISTS = { "dependencies", "devDependencies" } ---@type lde.edit.List[]
-
 ---@param pkg lde.Package
----@param change fun(text: string): string
-local function rewrite(pkg, change)
-	const file = pkg:getConfigPath()
-	const text = fs.read(file)
-	if not text then errors.raise("Could not read " .. file) end ---@cast text -nil
-	if not fs.write(file, change(text)) then errors.raise("Could not write " .. file) end
-	pkg:reloadConfig()
+---@param list lde.edit.List
+---@param name string
+---@return boolean
+local function hasEntry(pkg, list, name)
+	const config = pkg:readConfig()
+	const entries = list == "dependencies" and config.dependencies or list ~= "dependencies" and config.devDependencies or {}
+	return entries[name] ~= nil
 end
 
---- Makes the lockfile fit to an entry which has changed. Whatever it says about the others stays valid.
+const LISTS = { "dependencies", "devDependencies" } ---@type lde.edit.List[]
+
+--- Changes lde.json. The lockfile stays valid for everything else, unless it was outdated before.
 ---@param pkg lde.Package
----@param lockfile lde.Lockfile
 ---@param name string
----@param pin lde.Dependency? # What the entry was resolved to, if that is known already.
-local function repin(pkg, lockfile, name, pin)
-	if not lockfile.raw.dependencies then json.setField(lockfile.raw, "dependencies", {}) end
+---@param pin lde.Dependency? # What the lockfile says about this dependency from now on.
+---@param change fun(text: string): string # Of the text of lde.json.
+local function rewrite(pkg, name, pin, change)
+	const file, known = pkg:getConfigPath(), pkg:readLockfile()
+	const isValid = known ~= nil and not known:isStale(pkg:readConfig())
+	const text = fs.read(file)
+	if not text then errors.raise("Could not read " .. file) end
+	if not fs.write(file, change(text)) then errors.raise("Could not write " .. file) end
+	pkg:reloadConfig()
+
+	if not isValid and not pin then return end
+	const lockfile = isValid and known or Lockfile.new(pkg:getLockfilePath(), {})
 	json.setField(lockfile.raw.dependencies, name, pin)
 	lockfile:setManifestHash(Lockfile.manifestHash(pkg:readConfig()))
 	lockfile:save()
-end
-
----@param pkg lde.Package
-local function forgetInstall(pkg)
-	fs.delete(path.join(pkg:getModulesDir(), ".installed"))
 end
 
 --- Adds a dependency, or replaces the entry which it has.
@@ -48,45 +50,42 @@ end
 ---@param entry lde.Dependency
 ---@param pin lde.Dependency? # What the lockfile says about it from now on.
 function edit.setDependency(pkg, list, name, entry, pin)
-	rewrite(pkg, text -> jsonText.set(text, { list, name }, entry))
-	repin(pkg, pkg:readLockfile() or Lockfile.new(pkg:getLockfilePath(), {}), name, pin)
-	forgetInstall(pkg)
+	rewrite(pkg, name, pin, text -> jsonText.set(text, { list, name }, entry))
 end
+
+--- Removes it from the lockfile, so that the next install finds a new version.
+---@param pkg lde.Package
+---@param name string
+function edit.forget(pkg, name) rewrite(pkg, name, nil, text -> text) end
 
 --- Removes a dependency from every list it is in.
 ---@param pkg lde.Package
 ---@param name string
 ---@return lde.edit.List[] lists # Where it was.
 function edit.removeDependency(pkg, name)
-	const config = pkg:readConfig()
 	const found = {} ---@type lde.edit.List[]
 	for _, list in ipairs(LISTS) do
-		if config[list] and config[list][name] then found[#found + 1] = list end
+		if hasEntry(pkg, list, name) then found[#found + 1] = list end
 	end
 	if #found == 0 then return found end
 
-	rewrite(pkg, function(text)
+	rewrite(pkg, name, nil, function(text)
 		for _, list in ipairs(found) do text = jsonText.remove(text, { list, name }) end
 		return text
 	end)
-	const lockfile = pkg:readLockfile()
-	if lockfile then repin(pkg, lockfile, name) end
-	forgetInstall(pkg)
 	return found
 end
 
---- Changes only the version of a dependency. The lockfile is left to the caller.
+--- Changes only the version of a dependency.
 ---@param pkg lde.Package
 ---@param name string
 ---@param version string
 function edit.setVersion(pkg, name, version)
-	const config = pkg:readConfig()
-	rewrite(pkg, function(text)
-		for _, list in ipairs(LISTS) do
-			if config[list] and config[list][name] then return jsonText.set(text, { list, name, "version" }, version) end
+	for _, list in ipairs(LISTS) do
+		if hasEntry(pkg, list, name) then
+			return rewrite(pkg, name, nil, text -> jsonText.set(text, { list, name, "version" }, version))
 		end
-		return text
-	end)
+	end
 end
 
 return edit

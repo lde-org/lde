@@ -56,7 +56,8 @@ local function complete(words)
 
 	const name = findCommand(words)
 	const command = name and list.find(name) or nil
-	const own = name and (command?.options or {}) or options.withoutCommand ---@type lde.CommandOption[]
+	local own = options.withoutCommand
+	if name then own = command and command.options or {} end
 	const available = { options.everywhere, own } ---@type lde.CommandOption[][]
 	const previous = #words > 1 and findOption(available, words[#words - 1]) or nil
 	if previous?.value then

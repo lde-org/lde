@@ -1,257 +1,78 @@
---- Archive cache and extraction.
-
-const progress = require("lde-core.base.progress")
-const uniqueSuffix = require("util.system").uniqueSuffix
+--- Archives of packages: what a dependency, the registry or a rockspec names by its URL.
 const fs = require("fs")
 const path = require("path")
-const md5 = require("util.md5")
-const sha256 = require("util.sha256")
-const util = require("util")
 
 const errors = require("lde-core.base.error")
+const progress = require("lde-core.base.progress")
 const dirs = require("lde-core.home.dirs")
-const consts = require("lde-core.fetch.cache")
-const curl = util.lazy(|| -> require("curl-sys"))
-local Archive = util.lazy(|| -> require("archive"))
+const Artifact = require("lde-core.fetch.artifact")
 
-local M = {}
+const archive = {}
 
---- Downloads and extracts an archive URL (.zip, .tar.gz, .tar.bz2, etc.) into the cache.
---- Uses `tar -xf` which auto-detects format on all platforms (bsdtar on Windows 10+).
---- With `offline`, never touches the network: the archive must already be
---- cached, otherwise it errors.
----
---- Failure-safe: a failed download/extract removes the partially-created cache dir
---- so the next run re-downloads instead of trusting an empty/partial dir. A
---- concurrent install may finish (and delete the .archive file) while this
---- download is in flight; the extracted dir is reused in that case.
+--- One with a checksum has a directory of its own. The other one may hold what somebody else downloaded
+--- without a look at the checksum.
+---@param url string
+---@param sha256 string?
+---@return string
+function archive.getArchiveDir(url, sha256)
+	const name = dirs.sanitize(url) .. (sha256 and "-" .. sha256:lower():sub(1, 16) or "")
+	return path.join(dirs.getTarCacheDir(), name)
+end
+
+---@param url string
+---@param checksums lde.fetch.Checksums?
+---@return lde.fetch.Artifact
+function archive.artifact(url, checksums)
+	return Artifact.new(url, archive.getArchiveDir(url, checksums?.sha256), false, checksums or {})
+end
+
+--- The directory of an unpacked archive where the source is, by the rules of LuaRocks: the one the rockspec
+--- names, else the only one there is, else the archive itself.
+---@param dir string
+---@param declaredDir string? # `source.dir` of a rockspec.
+---@param declaredFile string? # `source.file` of a rockspec.
+---@return string
+function archive.sourceDirFor(dir, declaredDir, declaredFile)
+	if declaredDir and declaredDir ~= "" then
+		const declared = path.join(dir, declaredDir)
+		return fs.isdir(declared) and declared or dir
+	end
+	const isSingleFile = declaredFile and (declaredFile:match("%.lua$") or declaredFile:match("%.c$"))
+	if isSingleFile and fs.isfile(path.join(dir, declaredFile)) then return dir end
+
+	local onlyDir ---@type string?
+	for entry in fs.readdir(dir) or function() end do
+		if entry.type == "dir" then
+			if onlyDir then return dir end
+			onlyDir = entry.name
+		elseif entry.name == "lde.json" or entry.name == "lpm.json" or entry.name:match("%.rockspec$") then
+			-- The archive is the package itself, and the directory in it is its src.
+			return dir
+		end
+	end
+	return onlyDir and path.join(dir, onlyDir) or dir
+end
+
+--- Downloads and unpacks an archive, unless that was done before.
 ---@param url string
 ---@param isOffline boolean?
----@param source rocked.raw.Source? # rockspec source section: md5/dir/file
----@param expectedSha256 string? # published content hash for registry archives
+---@param source rocked.raw.Source? # Of a rockspec.
+---@param sha256 string?
 ---@return string archiveDir
----@return string sourceDir # dir holding the source (see sourceDirFor)
-function M.getOrInitArchive(url, isOffline, source, expectedSha256)
-	local archiveDir = M.getArchiveDir(url)
-	const marker = path.join(archiveDir, consts.CACHE_MARKER)
-	if fs.exists(marker) then
-		return archiveDir, M.sourceDirFor(archiveDir, source and source.dir, source and source.file)
-	end
-
-	if fs.isdir(archiveDir) then
-		-- Legacy cache (written before markers existed) or a run killed between
-		-- the atomic move and the marker write: the tree moved into place in one
-		-- step, so it is complete — adopt it. A dir is never created up front, so
-		-- this cannot pick up another process's in-flight extraction.
-		-- Marker-less dirs predate layout tracking: their content is the legacy
-		-- (stripped) layout, which is what sourceDirFor then reports.
-		fs.write(marker, consts.ARCHIVE_LAYOUT_LEGACY)
-		return archiveDir, M.sourceDirFor(archiveDir, source and source.dir, source and source.file)
-	end
-
-	if isOffline then
-		errors.raise("offline: archive is not cached locally (run once online to cache it): " .. url)
-	end
-
-	const filename = url:match("([^/]+)$") or url
-	const activity = progress.start(filename, { info = "downloading" })
-	-- Per-process download path: two installs fetching the same URL must not
-	-- write (and truncate) the same file.
-	local archiveFile = archiveDir .. ".archive" .. uniqueSuffix()
-
-	local dlOpts = { timeout = consts.DOWNLOAD_TIMEOUT }
-	dlOpts.progress = activity:onDownload()
-
-	-- One retry: GitHub release assets redirect to expiring CDN URLs, which can
-	-- fail transiently on the first attempt.
-	local ok, dlErr = curl().download(url, archiveFile, dlOpts)
-	if not ok then
-		ok, dlErr = curl().download(url, archiveFile, dlOpts)
-	end
-	if not ok then
-		fs.delete(archiveFile)
-		activity:finish()
-		errors.raise("Failed to download archive '" .. url .. "': " .. (dlErr or "unknown error"))
-	end
-
-	const expectedMd5 = source and source.md5
-	if expectedMd5 and expectedMd5 ~= "" then
-		const content = fs.read(archiveFile)
-		if content and md5.sumhexa(content) ~= expectedMd5:lower() then
-			fs.delete(archiveFile)
-			activity:finish()
-			errors.raise("MD5 check for " .. filename .. " has failed.")
+---@return string sourceDir
+function archive.getOrInitArchive(url, isOffline, source, sha256)
+	const artifact = archive.artifact(url, { md5 = source?.md5, sha256 = sha256 })
+	if not artifact:isFetched() then
+		if isOffline and not artifact:isDownloaded() then
+			errors.raise("offline: archive is not cached locally (run once online to cache it): " .. url)
 		end
+		const name = path.basename(url)
+		const activity = progress.start(name, { info = "downloading" })
+		const isDone, err = artifact:fetch(activity)
+		activity:finish(isDone and "Downloaded " .. name or nil)
+		if not isDone then errors.raise(err) end
 	end
-
-	if expectedSha256 and expectedSha256 ~= "" then
-		const content = fs.read(archiveFile)
-		if not content or sha256.sumhexa(content) ~= expectedSha256:lower() then
-			fs.delete(archiveFile)
-			activity:finish()
-			errors.raise("SHA-256 check for " .. filename
-				.. " has failed; the source changed after it was published.")
-		end
-	end
-
-	-- The extracted tree is moved into place by extractArchive, which marks it
-	-- complete; nothing is written into the cache dir before that move.
-	local ok2, err2 = M.extractArchive(url, archiveFile, archiveDir)
-	if not ok2 then
-		activity:finish()
-		errors.raise("Failed to extract archive '" .. url .. "': " .. (err2 or "unknown error"))
-	end
-
-	activity:finish("Downloaded " .. filename)
-	return archiveDir, M.sourceDirFor(archiveDir, source and source.dir, source and source.file)
+	return artifact.dir, archive.sourceDirFor(artifact.dir, source?.dir, source?.file)
 end
 
---- Cache directory an archive URL extracts into.
----@param url string
-function M.getArchiveDir(url)
-	return path.join(dirs.getTarCacheDir(), dirs.sanitize(url))
-end
-
---- Layout of an extracted archive: the marker's content when it records one,
---- else inferred from the content and written back. A tree extracted as published
---- holds exactly one directory (the archive's wrapper) and nothing else; a tree
---- extracted by an older lde has the package's own files at the root, because the
---- first path component was stripped. Marker-less legacy caches and dirs created
---- by tests therefore classify correctly.
----@param archiveDir string
----@return string layout
-local function archiveLayout(archiveDir)
-	const markerPath = path.join(archiveDir, consts.CACHE_MARKER)
-	const recorded = fs.read(markerPath)
-	if recorded ~= nil
-		and (recorded == consts.ARCHIVE_LAYOUT or recorded == consts.ARCHIVE_LAYOUT_LEGACY) then
-		return recorded
-	end
-
-	local entries, dirCount = 0, 0
-	local iter = fs.readdir(archiveDir)
-	if iter then
-		for entry in iter do
-			if entry.name ~= consts.CACHE_MARKER then
-				entries += 1
-				if entry.type == "dir" then dirCount += 1 end
-			end
-		end
-	end
-	const layout = (entries == 1 and dirCount == 1) and consts.ARCHIVE_LAYOUT or consts.ARCHIVE_LAYOUT_LEGACY
-	fs.write(markerPath, layout)
-	return layout
-end
-
---- The directory inside an extracted archive that holds the source, mirroring
---- LuaRocks' find_rockspec_source_dir: the declared `source.dir` when it exists,
---- else the archive's single top-level directory, else the extraction root. A
---- lone .lua/.c file (a single-file rock) also means the root.
----@param archiveDir string
----@param declaredDir string? # rockspec source.dir
----@param declaredFile string? # rockspec source.file (or the URL's basename)
----@return string
-function M.sourceDirFor(archiveDir, declaredDir, declaredFile)
-	-- Legacy extractions stripped the first path component, so the root already is
-	-- the source tree; only layout 2+ archives need unwrapping.
-	if archiveLayout(archiveDir) ~= consts.ARCHIVE_LAYOUT then return archiveDir end
-
-	if declaredDir and declaredDir ~= "" then
-		const declared = path.join(archiveDir, declaredDir)
-		if fs.isdir(declared) then return declared end
-		return archiveDir
-	end
-
-	const singleFile = declaredFile and declaredFile:match("%.lua$") or declaredFile and declaredFile:match("%.c$")
-	if singleFile and fs.isfile(path.join(archiveDir, declaredFile --[[@as string]])) then
-		return archiveDir
-	end
-
-	-- A package manifest (or a rockspec) at the root means the archive is the
-	-- package itself, even when it happens to hold a single directory (the
-	-- package's own `src/`): only then is a single top-level directory a wrapper
-	-- to unwrap. LuaRocks has no manifest case — its `source.dir` handles it —
-	-- but lde archive dependencies point straight at package tarballs.
-	for _, manifest in ipairs({ "lde.json", "lpm.json" }) do
-		if fs.isfile(path.join(archiveDir, manifest)) then return archiveDir end
-	end
-	local iter0 = fs.readdir(archiveDir)
-	if iter0 then
-		for entry in iter0 do
-			if entry.type == "file" and entry.name:match("%.rockspec$") then return archiveDir end
-		end
-	end
-
-	local foundDir, dirCount = nil, 0
-	local iter = fs.readdir(archiveDir)
-	if iter then
-		for entry in iter do
-			if entry.type == "dir" and entry.name ~= ".lde-complete" then
-				dirCount += 1
-				foundDir = entry.name
-			end
-		end
-	end
-	if dirCount == 1 then return path.join(archiveDir, foundDir --[[@as string]]) end
-	return archiveDir
-end
-
---- Extract a downloaded archive file into its cache directory. Extraction
---- happens in a sibling temp dir that is moved into place afterwards, so two
---- processes unpacking the same URL cannot observe (or produce) a half-extracted
---- tree; the loser of the race drops its temp dir and uses the winner's.
----@param url string
----@param archiveFile string
----@param archiveDir string
----@return boolean? ok
----@return string? err
-function M.extractArchive(url, archiveFile, archiveDir)
-	if not fs.exists(archiveFile) then
-		return nil, "missing downloaded archive: " .. archiveFile
-	end
-
-	const tmpDir = archiveDir .. ".tmp" .. uniqueSuffix()
-	const archive = Archive()
-	-- Unpacked as-is: which subdirectory holds the source is decided afterwards by
-	-- sourceDirFor (LuaRocks' find_rockspec_source_dir), because stripping the first
-	-- path component mangles archives that have no single root directory.
-	local ok, err2 = archive.new(archiveFile):extract(tmpDir)
-
-	-- The archive is left in place: it is the shared cache entry the download
-	-- renamed into position, and another process may be extracting those same
-	-- bytes right now (deleting it here made that process fail with "cannot open").
-	if not ok then
-		fs.rmdir(tmpDir)
-		return nil, err2
-	end
-
-	-- An unsupported format extracts to nothing; report it instead of caching an
-	-- empty tree that every later run would trust.
-	local staged = false
-	local iter = fs.readdir(tmpDir)
-	if iter then
-		for _ in iter do
-			staged = true
-			break
-		end
-	end
-	if not staged then
-		fs.rmdir(tmpDir)
-		return nil, "nothing extracted (unsupported archive format?)"
-	end
-
-	if fs.move(tmpDir, archiveDir) then
-		fs.write(path.join(archiveDir, consts.CACHE_MARKER), consts.ARCHIVE_LAYOUT)
-		return true
-	end
-
-	-- Another process materialized the same archive first: its tree wins.
-	fs.rmdir(tmpDir)
-	if fs.exists(archiveDir) then
-		-- Another process materialized it first: its layout is authoritative.
-		return true
-	end
-	return nil, "failed to move extracted archive into " .. archiveDir
-end
-
-return M
+return archive

@@ -94,7 +94,7 @@ local function runExternal(package, filters, hasCoverage)
 	for name, dependency in pairs(backend.dependencies) do dependencies[name] = dependency end
 	if hasCoverage then dependencies.luacov = { luarocks = "luacov" } end
 	addRockspecDependencies(dependencies, spec.test_dependencies or {})
-	verbosity.quietly(|| -> install.dependencies(package, dependencies, package:getDir()))
+	verbosity.quietly(|| -> install.others(package, dependencies))
 
 	const lua = interpreter.prepare()
 	return toResults(backend.run({

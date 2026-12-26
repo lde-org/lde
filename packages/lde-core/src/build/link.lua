@@ -19,7 +19,8 @@ if jit.os == "Windows" then
 	const UTF8, SHARE_ALL, OPEN_EXISTING, BACKUP_SEMANTICS = 65001, 7, 3, 0x02000000
 	const SIZE = 32768
 	const Buffer = ffi.typeof("uint16_t[?]")
-	const name, resolved = Buffer(SIZE), Buffer(SIZE)
+	const name = Buffer(SIZE) --[[@as ffi.ptr<number>]]
+	const resolved = Buffer(SIZE) --[[@as ffi.ptr<number>]]
 
 	--- Where a directory really is, as UTF-16. A junction has no text to read, but it can be opened.
 	---@param dir string

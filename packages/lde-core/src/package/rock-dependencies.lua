@@ -1,16 +1,16 @@
 const rocked = require("rocked")
 
-const gitCache = require("lde-core.fetch.git")
+const gitUrl = require("lde-core.fetch.git-url")
 
 --- Adds what a rockspec depends on, as entries of an lde.json.
 ---@param deps table<string, lde.Dependency>
 ---@param depStrs string[]
 local function addRockspecDependencies(deps, depStrs)
 	for _, depStr in ipairs(depStrs) do
-		local gitUrl = rocked.gitDependency(depStr)
-		if gitUrl then
-			gitUrl = gitCache.normalizeGitUrl(gitUrl)
-			deps[gitCache.repoNameFromUrl(gitUrl)] = { git = gitUrl }
+		const repository = rocked.gitDependency(depStr)
+		if repository then
+			const url = gitUrl.normalizeGitUrl(repository)
+			deps[gitUrl.repoNameFromUrl(url)] = { git = url }
 		else
 			local name, version = rocked.parseDependency(depStr)
 			if name and name ~= "lua" and name ~= "luajit" then

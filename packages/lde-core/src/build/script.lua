@@ -131,7 +131,7 @@ function script.run(package, outputDir, dependencies, capture)
 			end
 		end
 		const options = getBuildOptions(package, outputDir, dependencies, compiler, capture)
-		require("lde-build.guest").install(state, require("lde-build.build").new(options))
+		require("lde-build.guest").install(state --[[@as unknown]] --[[@as lde.build.GuestState]], require("lde-build.build").new(options))
 		state:eval(source)
 	end)
 	state:close()

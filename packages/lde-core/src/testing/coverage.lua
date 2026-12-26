@@ -11,10 +11,10 @@ const findCodeLines = require("lde-core.testing.code-lines")
 
 const LINE_EVENT = 4
 const LUA_REGISTRYINDEX = -10000
-const NOT_RUN, RUN = ("01"):byte(1, 2)
+const NOT_RUN, RUN = 48, 49 -- "0" and "1"
 const MIN_SIZE = 1024
 
-const Bytes = ffi.typeof("uint8_t[?]")
+const Bytes = ffi.typeof("uint8_t[?]") --[[@as fun(size: integer): ffi.array<ffi.uint8_t>]]
 const Address = ffi.typeof("uintptr_t")
 const Hook = ffi.typeof("lua_Hook")
 
@@ -38,7 +38,7 @@ Coverage.__index = Coverage
 ---@param size integer
 ---@return lde.coverage.Lines
 local function newLines(size)
-	const bytes = Bytes(size) --[[@as ffi.array<ffi.uint8_t>]]
+	const bytes = Bytes(size)
 	ffi.fill(bytes, size, NOT_RUN)
 	return { bytes = bytes, size = size }
 end

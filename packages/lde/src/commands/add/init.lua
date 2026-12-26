@@ -2,7 +2,7 @@ const console = require("lde-core.base.console")
 const edit = require("lde-core.package.edit")
 const errors = require("lde-core.base.error")
 const findPackage = require("lde-core.package.find")
-const gitCache = require("lde-core.fetch.git")
+const gitUrl = require("lde-core.fetch.git-url")
 const parseName = require("lde.util.package-name")
 const project = require("lde.util.project")
 const sources = require("lde.commands.add.sources")
@@ -31,7 +31,7 @@ local function toRequest(text, options)
 	if not wanted then errors.raise(err) end ---@cast wanted -nil
 	if wanted.url then
 		request.kind, request.place = "git", wanted.url
-		request.name = wanted.name or gitCache.repoNameFromUrl(wanted.url)
+		request.name = wanted.name or gitUrl.repoNameFromUrl(wanted.url)
 	else
 		-- For a name alone, the entry that is there may know better.
 		request.kind = wanted.kind == "rock" and "rock" or nil

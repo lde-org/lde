@@ -16,7 +16,7 @@ const context = {}
 ---@field rock lde.Rock
 ---@field build rocked.raw.Build
 ---@field platform string # That it is built for: "linux", "macos", "windows", "web" and so on.
----@field luajitDir string
+---@field luajitDir string # Empty for a rock with nothing to compile.
 ---@field variables table<string, string> # What $(NAME) means in the rockspec.
 
 --- How a build backend of LuaRocks is run. All of them leave `build.install` to `files`.
@@ -74,7 +74,8 @@ function context.new(rock, outputDir)
 	const target = toolchain.getTarget()
 	const platform = target and target.platform or HOST_PLATFORMS[jit.os] or "unix"
 	const modulesDir = path.dirname(outputDir)
-	const luajitDir = assert(builder.get():getLuajitPath(target))
+	-- LuaJIT may have to be downloaded, which would be for nothing if there is only Lua to copy.
+	const luajitDir = rock:hasBuildDependencies() and assert(builder.get():getLuajitPath(target)) or ""
 	const variables = getVariables(luajitDir, modulesDir, platform)
 	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?")
 	if not found then return nil, err end

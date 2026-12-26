@@ -117,7 +117,7 @@ end
 ---@param data string
 ---@return boolean ok # False if the other side closed the connection.
 function tcp.write(handle, data)
-	const bytes = ffi.cast("const char *", data) --[[@as ffi.ptr<ffi.byte>]]
+	const bytes = ffi.cast("const char *", data) --[[@as ffi.ptr<ffi.char>]]
 	local sent = 0
 	while sent < #data do
 		const count = tonumber(C.lde_tcp_send(handle, bytes + sent, #data - sent, MSG_NOSIGNAL)) or 0

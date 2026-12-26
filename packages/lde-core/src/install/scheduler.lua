@@ -1,256 +1,160 @@
---- Build scheduler for the install build pass: queues resolved nodes and
---- starts each build once the node's dependencies have finished, so builds
---- overlap the download tail.
-
-const build = require("lde-core.build")
-const progress = require("lde-core.base.progress")
-const display = require("lde-core.install.display")
+--- Builds packages while others are still downloaded. Several builds run at the same time, but a package waits
+--- for those it depends on, as its build may use them.
 const fs = require("fs")
 const path = require("path")
 
+const dirlock = require("dirlock")
+const sleep = require("util.system").sleep
+
 const errors = require("lde-core.base.error")
-local resolve = require("lde-core.install.resolve")
+const progress = require("lde-core.base.progress")
 const timings = require("lde-core.base.timings")
-const lock = require("dirlock")
+const features = require("lde-core.package.features")
+const build = require("lde-core.build")
+const display = require("lde-core.install.display")
 
---- Build scheduler for the install build pass.
----
---- Nodes become buildable the moment their content is materialized *and* every
---- dependency whose build they can read has finished, so independent rocks
---- (and their gcc compiles) start building while the download batch is still
---- draining — overlapping the build with the download tail. Ordering
---- constraints are preserved via `hasBuildDependencies` (the same rule the old
---- sequential loop used).
----@param ctx lde.install.Context
----@return { addNode: fun(node: lde.install.Node), finish: fun() }
-local function new(ctx)
+const POLL_MILLISECONDS = 20
 
-	const sleep = require("util.system").sleep
+---@class lde.install.Scheduler
+---@field changes integer # How many packages were built, or were not there before.
+---@field private nodes lde.install.Node[]
+---@field private byAlias table<string, lde.install.Node>
+---@field private modulesDir string
+const Scheduler = {}
+Scheduler.__index = Scheduler
 
-	---@type { alias: string, build: lde.install.DeferredBuild, handle: timings.Handle? }[]
-	local pending = {}
-	---@type table<string, boolean>
-	local done = {}      -- alias -> build finished or skipped
-	---@type lde.install.Node[]
-	const queue = {}     -- content-ready nodes waiting to build
-	---@type table<string, boolean>
-	const queued = {}    -- alias -> addNode already ran
-	---@type table<string, boolean>
-	const attempted = {} -- alias -> attemptBuild already ran
-
-	-- Forward declarations: the functions below reference each other.
-	local pumpQueue ---@type fun()
-	local attemptBuild ---@type fun(node: lde.install.Node, isForced: boolean?)
-
-	---@param alias string
-	---@param hasBuilt boolean?
-	local function finishAlias(alias, hasBuilt)
-		display.hide(ctx, alias, hasBuilt and "Built " .. alias or nil)
-		display.count(ctx, done)
-	end
-
-	--- Whether a node's build may run now: its package is open, and every dep
-	--- it can read outputs from has finished building.
-	---@param node lde.install.Node
-	---@return boolean
-	local function ready(node)
-		if not ctx.stack[node.alias] then return false end
-		local entry = ctx.stack[node.alias]
-		if not entry.pkg.rock or entry.pkg.rock:hasBuildDependencies() then
-			for depAlias in pairs(node.deps or {}) do
-				if not done[depAlias] then return false end
-			end
-		end
-		return true
-	end
-
-	--- Wait out every other build still in flight and release its lock. A failure ends the install,
-	--- but these workers are still writing into their output directories, and their locks belong to
-	--- this process: left held, the next install in the same process (the source fallback of
-	--- `lde x`, say) waits on its own lock until it goes stale.
-	local function settlePending()
-		while #pending > 0 do
-			const job = table.remove(pending, 1)
-			while job.build.poll() == nil do
-				lock.touch(job.build.lock)
-				sleep(20)
-			end
-			-- Its own result does not matter now: the first failure is the one reported.
-			pcall(job.build.finalize)
-		end
-	end
-
-	--- Run a deferred finalizer once its spawned compiles finished.
-	---@param job { alias: string, build: lde.install.DeferredBuild, handle: timings.Handle? }
-	local function finalizeJob(job)
-		local ok, err = job.build.finalize()
-		if not ok then
-			errors.raise("Build failed for '" .. job.alias .. "': " .. tostring(err))
-		end
-		if job.handle then timings.finish(job.handle) end
-		ctx.builds += 1
-		done[job.alias] = true
-		finishAlias(job.alias, true)
-		pumpQueue()
-	end
-
-	--- Attempt to build one node (without waiting for its compilers).
-	---@param node lde.install.Node
-	---@param isForced boolean? # Without waiting for its dependencies
-	attemptBuild = function(node, isForced)
-		local alias = node.alias
-		if attempted[alias] then return end
-		local entry = ctx.stack[alias]
-		if not entry then return end
-
-		-- Optional deps nothing wants: skip, but mark them done so dependents
-		-- don't wait on them (clearing any download-time row the resolver
-		-- spawned). The node says so itself -- the walk asks every package it
-		-- reaches which of its optional deps its features turn on, so a dep that
-		-- a *dependency* leaves off is skipped the same way one the root does.
-		if node.wanted == false then
-			attempted[alias] = true
-			done[alias] = true
-			display.hide(ctx, alias)
-			return
-		end
-
-		if not isForced and not ready(node) then return end
-		attempted[alias] = true
-
-		local dest = path.join(ctx.modulesDir, alias)
-
-		-- Git/registry deps are symlinked (or built) into target/, and the
-		-- symlink target encodes the resolved commit. Drop a stale link from a
-		-- previous commit before the build re-creates it.
-		if entry.lock.git and fs.islink(dest) then
-			fs.delete(dest)
-		end
-
-		-- Already a symlink (no-build git deps): nothing to build. Clear any download-time row the
-		-- resolver spawned for this dep. A path dep is built anyway: its link may still point at the
-		-- source an earlier lock named (a dep switched from git to a local path kept the git link),
-		-- and its build relinks by renaming over the old link, so nothing reading it sees a gap.
-		if fs.islink(dest) and not entry.lock.path then
-			done[alias] = true
-			finishAlias(alias)
-			return
-		end
-
-		-- The progress region keeps (or spawns) a row for this dependency while
-		-- its build runs (cleared again by finishAlias). Only deps that do real
-		-- work build here; the marker is picked lazily from what is already
-		-- known — no I/O beyond the one stat below.
-		local pkg = entry.pkg
-		const hasBuildLua = fs.exists(pkg:getBuildScriptPath())
-		const isBuild = pkg.rock ~= nil or hasBuildLua
-		if isBuild then display.show(ctx, alias, "building") end
-
-		-- The unit spans the real build: from pkg:build() to the deferred
-		-- finalizer (spawned compiles draining) or the synchronous return.
-		const buildHandle = timings.active() ? timings.start("build " .. alias, "build") : nil
-		local hasBuilt, deferred = build.run(pkg, dest, { async = true })
-		if deferred then
-			pending[#pending + 1] = { alias = alias, build = deferred, handle = buildHandle }
-		else
-			if buildHandle then timings.finish(buildHandle) end
-			done[alias] = true
-			if hasBuilt then ctx.builds += 1 end
-			-- finish is a no-op when the dep never spawned a row (no build
-			-- script, or a cached build that returned early).
-			finishAlias(alias, hasBuilt)
-			pumpQueue()
-		end
-	end
-
-	--- Try to build every queued node that is now ready.
-	pumpQueue = function()
-		local hasProgressed = true
-		while hasProgressed do
-			hasProgressed = false
-			for _, node in ipairs(queue) do
-				if not attempted[node.alias] and ready(node) then
-					attemptBuild(node)
-					hasProgressed = true
-				end
-			end
-		end
-	end
-	const scheduler = {}
-
-	--- Queue a node for building; opens its package and records its stack
-	--- entry first (once per alias). Idempotent per alias.
-	---@param node lde.install.Node
-	function scheduler.addNode(node)
-		local alias = node.alias
-		if queued[alias] then return end
-		queued[alias] = true
-		queue[#queue + 1] = node
-		if not ctx.stack[alias] then
-			resolve.registerNode(node, ctx)
-		end
-		pumpQueue()
-	end
-
-	--- Wait for all spawned compiles, then build whatever is left. Finalize
-	--- each job as soon as its children exit (rather than in spawn order) so
-	--- progress bars report accurate elapsed times and dependents unblock
-	--- promptly.
-	function scheduler.finish()
-		::again::
-		while #pending > 0 do
-			local hasProgressed = false
-			local i = 1
-			while i <= #pending do
-				const job = pending[i]
-				if job.build.poll() ~= nil then
-					table.remove(pending, i)
-					finalizeJob(job)
-					hasProgressed = true
-					-- finalizeJob may pump the queue and append new jobs; keep
-					-- this index to re-check the element that shifted into it.
-				else
-					i += 1
-				end
-			end
-			if not hasProgressed then
-				-- Heartbeat the held build locks so a waiter does not steal them
-				-- while a long native compile is still running.
-				for _, job in ipairs(pending) do lock.touch(job.build.lock) end
-				sleep(20)
-				progress.tick()
-			end
-		end
-		pumpQueue()
-
-		-- Packages which depend on each other wait for each other. One without a build script does not
-		-- need the others to be built, so the circle is opened there if there is one. Where a download
-		-- failed, what waits for it stays out: that is reported by the caller.
-		if #(ctx.failures or {}) == 0 then
-			local first
-			for _, node in ipairs(queue) do
-				if not attempted[node.alias] and ctx.stack[node.alias] then
-					first = first or node
-					if not ctx.stack[node.alias].pkg:hasBuildScript() then
-						first = node
-						break
-					end
-				end
-			end
-			if first then
-				attemptBuild(first, true)
-				goto again
-			end
-		end
-	end
-
-	--- End the build pass after a failure: settles the builds still in flight so none outlives the
-	--- install holding its lock. Safe to call when nothing is pending.
-	function scheduler.abort()
-		settlePending()
-	end
-
-	return scheduler
+---@param nodes lde.install.Node[] # These may become more.
+---@param byAlias table<string, lde.install.Node>
+---@param modulesDir string
+---@return lde.install.Scheduler
+function Scheduler.new(nodes, byAlias, modulesDir)
+	return setmetatable({ nodes = nodes, byAlias = byAlias, modulesDir = modulesDir, changes = 0 }, Scheduler)
 end
 
-return { new = new }
+---@private
+---@param node lde.install.Node
+---@return boolean
+function Scheduler:isReady(node)
+	const rock = assert(node.package).rock
+	if rock and not rock:hasBuildDependencies() then return true end
+	for alias in pairs(node.dependencies or {}) do
+		const needed = self.byAlias[alias]
+		if needed and needed.isWanted and needed.state ~= "done" then return false end
+	end
+	return true
+end
+
+---@private
+---@param node lde.install.Node
+---@param hasBuilt boolean?
+function Scheduler:complete(node, hasBuilt)
+	node.state = "done"
+	if hasBuilt or node.isNew then self.changes += 1 end
+	timings.finish(node.timing)
+	display.hide(node, hasBuilt and "Built " .. node.alias or nil)
+	display.count(self.nodes)
+end
+
+---@private
+---@param node lde.install.Node
+function Scheduler:start(node)
+	const package = assert(node.package)
+	package:setFeatures(features.enabledFlags((features.of(package)), node.entry.features))
+
+	const target = path.join(self.modulesDir, node.alias)
+	node.isNew = not fs.exists(target)
+	-- It may lead to another commit, or to the source that this dependency had before.
+	if not node.entry.path and fs.islink(target) then fs.delete(target) end
+
+	if package:hasBuildScript() then display.show(node, "building") end
+	node.state = "building"
+	node.timing = timings.start("build " .. node.alias, "build")
+	const hasBuilt, deferred = build.run(package, target, { async = true })
+	node.build = deferred
+	if not deferred then self:complete(node, hasBuilt) end
+end
+
+--- Starts all builds which do not have to wait.
+function Scheduler:build()
+	local hasStarted = true
+	while hasStarted do
+		hasStarted = false
+		for _, node in ipairs(self.nodes) do
+			if node.state == "waiting" and self:isReady(node) then
+				self:start(node)
+				hasStarted = true
+			end
+		end
+	end
+end
+
+--- Looks after the builds which are running.
+---@return boolean isBusy
+function Scheduler:poll()
+	local isBusy, hasFinished = false, false
+	for _, node in ipairs(self.nodes) do
+		const job = node.build
+		if job and job.poll() == nil then
+			isBusy = true
+			dirlock.touch(job.lock)
+		elseif job then
+			node.build = nil
+			const isDone, err = job.finalize()
+			if not isDone then errors.raise("Build failed for '" .. node.alias .. "': " .. tostring(err)) end
+			self:complete(node, true)
+			hasFinished = true
+		end
+	end
+	if hasFinished then self:build() end
+	return isBusy or hasFinished
+end
+
+--- Packages which depend on each other all wait. One without a build script does not really need the others, so
+--- it goes first if there is one.
+---@private
+---@return lde.install.Node?
+function Scheduler:findInCircle()
+	local first ---@type lde.install.Node?
+	for _, node in ipairs(self.nodes) do
+		-- What waits for a package that could not be downloaded is not in a circle.
+		if node.error then return nil end
+		if node.state == "waiting" then
+			if not assert(node.package):hasBuildScript() then return node end
+			first = first or node
+		end
+	end
+	return first
+end
+
+--- Waits until everything is built.
+function Scheduler:finish()
+	while true do
+		while self:poll() do
+			sleep(POLL_MILLISECONDS)
+			progress.tick()
+		end
+		const node = self:findInCircle()
+		if not node then return end
+		self:start(node)
+		self:build()
+	end
+end
+
+--- After an error. A build which is left alone would go on to write, and its lock belongs to this process: the
+--- next install would wait for it.
+function Scheduler:abort()
+	for _, node in ipairs(self.nodes) do
+		const job = node.build
+		if job then
+			while job.poll() == nil do
+				dirlock.touch(job.lock)
+				sleep(POLL_MILLISECONDS)
+			end
+			-- The first error is the one that is reported.
+			pcall(job.finalize)
+			node.build = nil
+		end
+	end
+end
+
+return Scheduler

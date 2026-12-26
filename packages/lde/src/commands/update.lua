@@ -6,14 +6,14 @@ const progress = require("lde-core.base.progress")
 const project = require("lde.util.project")
 const update = require("lde-core.install.update")
 
----@param results table<string, { updated: boolean, message: string }>
+---@param results table<string, lde.install.Update>
 ---@param elapsed string
 local function report(results, elapsed)
 	const updated = {} ---@type string[]
 	local checked = 0
 	for name, result in pairs(results) do
 		checked += 1
-		if result.updated then updated[#updated + 1] = name end
+		if result.isUpdated then updated[#updated + 1] = name end
 	end
 	table.sort(updated)
 

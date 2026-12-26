@@ -4,7 +4,8 @@ const fs = require("fs")
 const path = require("path")
 
 const errors = require("lde-core.base.error")
-const gitCache = require("lde-core.fetch.git")
+const gitUrl = require("lde-core.fetch.git-url")
+const gitRepository = require("lde-core.fetch.git-repository")
 const packages = require("lde-core.package")
 const publish = require("lde.github.publish")
 const registry = require("lde-core.fetch.registry")
@@ -43,7 +44,7 @@ end
 ---@param dir string
 ---@return lde.github.Source
 local function getCommit(dir)
-	const repository, err = gitCache.openEnclosingRepo(dir)
+	const repository, err = gitRepository.openEnclosingRepo(dir)
 	if not repository then
 		errors.raise("Could not find a git repository for this package: " .. (err or "unknown error"),
 			{ hint = "Pass --archive <url> to publish a tarball instead." })
@@ -52,7 +53,7 @@ local function getCommit(dir)
 	if not url then errors.raise("This git repository has no remote 'origin'") end
 	if not commit then errors.raise("This git repository has no commits") end
 	-- Only some hosts make archives. From the others it is cloned, and git checks the commit itself.
-	const tarball = gitCache.tarballUrl(publish.toHttpsUrl(url), commit)
+	const tarball = gitUrl.tarballUrl(publish.toHttpsUrl(url), commit)
 	return {
 		commit = commit, git = url, branch = repository:currentBranch() or "master",
 		sha256 = tarball and hashArchive(tarball) or nil,

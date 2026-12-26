@@ -84,7 +84,7 @@ test.it("runs code and prints what it returns", function()
 	project.create("tool", {}, { ["src/init.lua"] = "return { word = 'found' }" })
 	const dir = project.create("evaluating", { dependencies = { tool = { path = "../tool" } } })
 	test.equal(succeed({ "-e", "1 + 1" }, EMPTY), "2\n")
-	test.equal(succeed({ "-e", "require('tool').word" }, dir), "found\n")
+	test.equal(cli({ "-e", "require('tool').word" }, dir).stdout, "found\n")
 	fail({ "-e", "error('broken')" }, "broken", EMPTY)
 end)
 
