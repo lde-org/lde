@@ -4,7 +4,7 @@ const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
-const measure = require("lde-core.bundle.bloat")
+const measure = require("lde-core.compile.measure")
 const console = require("lde-core.base.console")
 const project = require("lde.util.project")
 const errors = require("lde-core.base.error")

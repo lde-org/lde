@@ -84,7 +84,7 @@ local function moveInto(built, file, isDirectory)
 	end
 	if not isMoved then
 		delete(staged)
-		errors.raise("Failed to move executable: " .. (err or "unknown error"))
+		errors.raise("Failed to move executable: " .. tostring(err))
 	end
 end
 
@@ -101,7 +101,7 @@ local function run(args)
 
 	const writeTimings = hasTimings and recordTimings(pkg, "compile", isJson) or nil
 	const isDirectory = target?.kind ~= nil and DIRECTORIES[target.kind] == true
-	moveInto(compile(pkg, targetName, { shared = isShared }), file, isDirectory)
+	moveInto(compile(pkg, targetName, { isShared = isShared }), file, isDirectory)
 	if writeTimings then writeTimings() end
 
 	const label = "Compiled " .. console.path(file)

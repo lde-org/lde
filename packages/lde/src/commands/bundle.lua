@@ -35,7 +35,8 @@ local function run(args)
 
 	const name = pkg:getName() .. (targetName and "-" .. targetName or "") .. ".lua"
 	const file = outFile or path.join(pkg:getDir(), name)
-	const content = bundle(pkg, { bytecode = args:flag("bytecode"), target = targetName }) --[[@as string]]
+	const isBytecode = args:flag("bytecode")
+	const content = targetName and bundle.makeFor(pkg, targetName, isBytecode) or bundle.make(pkg, isBytecode)
 	if not fs.write(file, content) then
 		const dir = path.dirname(file)
 		const isMissing = dir ~= "" and not fs.isdir(dir)

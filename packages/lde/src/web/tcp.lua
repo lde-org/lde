@@ -53,7 +53,7 @@ const SOL_SOCKET = isLinux and 1 or 0xffff
 const SO_REUSEADDR = isLinux and 2 or 4
 const SO_NOSIGPIPE = 0x1022 -- Of macOS.
 -- Writing to a connection which the other side closed must not end lde.
-const MSG_NOSIGNAL = ({ Linux = 0x4000, BSD = 0x20000 })[jit.os] or 0
+const MSG_NOSIGNAL = jit.os == "Linux" and 0x4000 or jit.os == "BSD" and 0x20000 or 0
 const POLLIN = isWindows and 0x100 or 1
 
 ---@class lde.tcp.Handle: ffi.cnum*

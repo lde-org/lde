@@ -26,11 +26,13 @@ function PathSource:dependencies() return nil end
 ---@return boolean
 function PathSource:isFetched() return true end
 
+---@return lde.install.File?
 function PathSource:content() return nil end
 
+---@param _ lde.Activity?
 ---@return boolean? isDone
 ---@return string? err
-function PathSource:fetch() return true end
+function PathSource:fetch(_) return true end
 
 ---@return lde.Package?
 ---@return string? err

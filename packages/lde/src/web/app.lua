@@ -17,7 +17,7 @@ local function build(pkg, dir)
 	const app = compile(pkg, "web", { isServed = true })
 	fs.rmdir(dir)
 	const isMoved, err = fs.move(app, dir)
-	if not isMoved then errors.raise("Failed to move the web app: " .. (err or "unknown error")) end
+	if not isMoved then errors.raise("Failed to move the web app: " .. tostring(err)) end
 end
 
 --- The app has its modules as <name>/X.lua. The user has them as src/X.lua.

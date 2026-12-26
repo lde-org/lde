@@ -11,7 +11,7 @@ const LAYERS = {
 		"base", "home", "fetch", "package", "native", "language", "run", "build", "install", "bundle", "compile",
 		"testing", "watch", "scaffold",
 	},
-	["lde"] = { "util", "github", "testing", "web", "commands", "init" },
+	["lde"] = { "util", "github", "testing", "web", "cli", "commands", "init" },
 }
 const PACKAGES = { "util", "lde-test", "lde-build", "lde-registry", "lde-core", "lde" }
 const MAX_LINES = 300

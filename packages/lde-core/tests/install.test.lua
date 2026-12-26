@@ -103,6 +103,20 @@ test.it("packages may depend on each other, and need the same one from the same 
 	end
 end)
 
+test.it("each package means its own directory with a path, also when it is in the lockfile", function()
+	project.write("group", {
+		["left/lde.json"] = { name = "left", version = "0.1.0", dependencies = { shared = { path = "../shared" } } }, ["left/src/init.lua"] = "",
+		["shared/lde.json"] = { name = "shared", version = "0.1.0" }, ["shared/src/init.lua"] = "",
+	})
+	const package, dir = project.create("grouped", { dependencies = {
+		left = { path = "../group/left" }, shared = { path = "../group/shared" },
+	} })
+	install.dependencies(package)
+	fs.rmdir(path.join(dir, "target"))
+	install.dependencies(package)
+	test.truthy(hasInstalled(dir, "shared"))
+end)
+
 test.it("optional dependencies are only there if a feature needs them", function()
 	for _, name in ipairs({ "linux-only", "android-only", "extra" }) do project.create(name) end
 	project.create("choosing", {

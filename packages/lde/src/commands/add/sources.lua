@@ -106,8 +106,10 @@ local function fromRegistry(request)
 	return { entry = { version = isRange and wanted or "^" .. version }, dir = dir }
 end
 
-const sources = { ---@type table<lde.add.Kind, lde.add.Source>
-	path = fromPath, git = fromGit, rock = fromLuarocks, registry = fromRegistry,
-}
-
-return sources
+---@param kind lde.add.Kind
+---@return lde.add.Source
+return function(kind)
+	if kind == "path" then return fromPath end
+	if kind == "git" then return fromGit end
+	return kind == "rock" and fromLuarocks or fromRegistry
+end

@@ -7,6 +7,7 @@ const errors = require("lde-core.base.error")
 const features = require("lde-core.package.features")
 const Lockfile = require("lde-core.package.lockfile")
 const manifest = require("lde-core.package.manifest")
+const pin = require("lde-core.package.pin")
 
 ---@class lde.Package
 ---@field dir string
@@ -80,20 +81,6 @@ end
 ---@return lde.Lockfile?
 function Package:readLockfile()
 	return Lockfile.open(self:getLockfilePath())
-end
-
---- What the lockfile found out, and what only lde.json says: its version, its features. A commit in lde.json
---- is what the user wants, whatever the lockfile has.
----@param declared lde.Dependency
----@param locked lde.Dependency?
----@return lde.Dependency
-local function pin(declared, locked)
-	if not locked then return declared end
-	const merged = {} ---@type table<string, unknown>
-	for key, value in pairs(declared) do merged[key] = value end
-	for key, value in pairs(locked) do merged[key] = value end
-	merged.commit = declared.commit or merged.commit
-	return merged --[[@as lde.Dependency]]
 end
 
 ---@private

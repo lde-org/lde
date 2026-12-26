@@ -40,7 +40,7 @@ local function request(server, ...)
 	return answer
 end
 
-const server = Server.new({ port = 18231, isExact = false, dir = dir, describe = message -> message })
+const server = Server.new({ port = 18231, isExact = false, dir = dir, describe = tostring })
 
 test.it("answers with the page, and with its own script in it", function()
 	const answer = request(server, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -70,7 +70,7 @@ test.it("pages are told when a build fails", function()
 end)
 
 test.it("a port in use is not taken twice", function()
-	const other = Server.new({ port = server.port, isExact = false, dir = dir, describe = message -> message })
+	const other = Server.new({ port = server.port, isExact = false, dir = dir, describe = tostring })
 	test.notEqual(other.port, server.port)
-	test.equal(pcall(Server.new, { port = server.port, isExact = true, dir = dir, describe = message -> message }), false)
+	test.equal(pcall(Server.new, { port = server.port, isExact = true, dir = dir, describe = tostring }), false)
 end)

@@ -128,7 +128,9 @@ test.it("sync installs what is missing, and only then", function()
 	const dir = project.create("synced", { dependencies = { plain = { path = "../plain" } }, devDependencies = { tool = { path = "../plain" } } }, {
 		["build.lua"] = "print('from the build') require('lde-build'):write('built.lua', 'return 1')",
 	})
-	const place = name -> path.join(dir, "target", name)
+	---@param name string
+	---@return string
+	local function place(name) return path.join(dir, "target", name) end
 	test.falsy(lde(dir, { "sync", "--production" }):find("from the build", 1, true))
 	test.truthy(fs.exists(place("plain")) and fs.exists(place("synced/built.lua")))
 	test.falsy(fs.exists(place("tool")))

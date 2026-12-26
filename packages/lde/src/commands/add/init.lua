@@ -5,7 +5,7 @@ const findPackage = require("lde-core.package.find")
 const gitUrl = require("lde-core.fetch.git-url")
 const parseName = require("lde.util.package-name")
 const project = require("lde.util.project")
-const sources = require("lde.commands.add.sources")
+const getSource = require("lde.commands.add.sources")
 
 ---@class lde.add.Options
 ---@field isDevelopment boolean
@@ -73,18 +73,21 @@ end
 local function add(text, options)
 	const request = toRequest(text, options)
 	const pkg, name = project.open(), request.name
-	const list = options.isDevelopment and "devDependencies" or "dependencies"
-	const existing = (pkg:readConfig()[list] or {})[name]
+	const list = options.isDevelopment and "devDependencies" or "dependencies" ---@type lde.edit.List
+	const config = pkg:readConfig()
+	const entries = list == "devDependencies" and config.devDependencies or list == "dependencies" and config.dependencies or {}
+	const existing = entries[name]
 	if existing and not request.version and not request.place then
 		return console.warning("'" .. name .. "' is a dependency already")
 	end
 
-	const found = assert(sources[kindOf(request, existing)])(request, pkg)
+	const found = getSource(kindOf(request, existing))(request, pkg)
 	const entry = found.entry
 	entry.features = existing?.features or defaultFeatures(found.dir, name)
 	edit.setDependency(pkg, list, name, entry, found.pin)
 
-	const facts = { entry.git or entry.path or entry.luarocks and "luarocks" } ---@type string[]
+	const facts = {} ---@type string[]
+	facts[1] = entry.git or entry.path or entry.luarocks and "luarocks" or nil
 	if options.isDevelopment then facts[#facts + 1] = "dev" end
 	const report = existing and console.changed or console.added
 	report(name .. (entry.version and " " .. entry.version or ""), #facts > 0 and table.concat(facts, "  ") or nil)

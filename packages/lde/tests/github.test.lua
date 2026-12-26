@@ -15,10 +15,13 @@ system.sleep = function() end
 ---@field headers table<string, string>
 ---@field body table<string, unknown>?
 
+---@alias tests.Answer table<string, unknown> | (fun(request: tests.Request): table<string, unknown>, integer?)
+
 local requests = {} ---@type tests.Request[]
-local answers = {} ---@type table<string, (table | fun(request: tests.Request): table, integer?)?> # By "METHOD path".
+local answers = {} ---@type table<string, tests.Answer?> # By "METHOD path".
 
 -- Nothing leaves this machine.
+---@param options curl.CurlOptions
 curl.request = function(options)
 	const place = assert(options.url):gsub("^https://[^/]+", ""):gsub("%?ref=.*$", "")
 	const request = {
@@ -28,8 +31,8 @@ curl.request = function(options)
 	requests[#requests + 1] = request
 	const answer = answers[request.method .. " " .. place]
 	if not answer then return { status = 404, body = '{"message":"Not Found"}' } end
-	local data, status = answer, 200
-	if type(answer) == "function" then data, status = answer(request) end
+	local data, status = {}, 200 ---@type table<string, unknown>, integer?
+	if type(answer) == "function" then data, status = answer(request) else data = answer end
 	return { status = status or 200, body = json.encode(data) }
 end
 
@@ -39,7 +42,8 @@ const portfiles = require("lde.github.portfile")
 const publish = require("lde.github.publish")
 const sessions = require("lde.github.session")
 
-const REGISTRY, COMMIT = "/repos/lde-org/registry", ("ab"):rep(20)
+const REGISTRY = "/repos/lde-org/registry"
+const COMMIT = ("ab"):rep(20) ---@type string
 
 ---@param run fun()
 ---@return string
@@ -129,7 +133,8 @@ test.it("a published version cannot become another one", function()
 	const second = config({ version = "2.0.0" })
 	test.equal(portfiles.addVersion(existing, second, { archive = "u", sha256 = "f" }), nil)
 	test.includes(errorOf(|| -> portfiles.addVersion(existing, second, { archive = "u", sha256 = "0" })), "different archive")
-	for _, tags in ipairs({ { "1a" }, { "a b" }, { ("a"):rep(33) }, { 1 }, "x" }) do test.equal(portfiles.normalizeTags(tags), nil) end
+	const wrong = { { "1a" }, { "a b" }, { ("a"):rep(33) }, { 1 }, "x" } ---@type unknown[]
+	for _, tags in ipairs(wrong) do test.equal(portfiles.normalizeTags(tags), nil) end
 end)
 
 test.it("only owners publish", function()
@@ -154,16 +159,20 @@ end)
 
 test.it("opens a pull request from a fork, with a new name for a branch that exists", function()
 	sessions.save({ accessToken = "token", login = "me", id = 7 })
+	---@param request tests.Request
+	---@return table<string, unknown>
+	---@return integer
+	local function createRef(request)
+		if request.body?.ref == "refs/heads/publish/pkg/1.1.0-abababa" then return { message = "Reference already exists" }, 422 end
+		return {}, 201
+	end
 	const fork, sha = "/repos/me/registry", { sha = "s", object = { sha = "base" }, tree = { sha = "t" } }
 	answers = {
 		["GET " .. REGISTRY] = { default_branch = "main", permissions = { push = false } },
 		["POST " .. REGISTRY .. "/forks"] = { full_name = "me/registry" },
 		["GET " .. fork .. "/git/ref/heads/main"] = sha, ["GET " .. fork .. "/git/commits/base"] = sha,
 		["POST " .. fork .. "/git/blobs"] = sha, ["POST " .. fork .. "/git/trees"] = sha, ["POST " .. fork .. "/git/commits"] = sha,
-		["POST " .. fork .. "/git/refs"] = function(request)
-			if request.body?.ref == "refs/heads/publish/pkg/1.1.0-abababa" then return { message = "Reference already exists" }, 422 end
-			return {}, 201
-		end,
+		["POST " .. fork .. "/git/refs"] = createRef,
 		["POST " .. REGISTRY .. "/pulls"] = { html_url = "https://pull" },
 	}
 	publish.run(config(), { commit = COMMIT, git = "git@github.com:me/pkg.git", branch = "main" }, false)
@@ -175,6 +184,7 @@ end)
 
 test.it("a dry run needs no login and changes nothing", function()
 	sessions.save({ accessToken = "refused" })
+	---@param request tests.Request
 	answers["GET " .. REGISTRY] = function(request)
 		if request.headers.Authorization then return { message = "Bad credentials" }, 401 end
 		return { default_branch = "main" }

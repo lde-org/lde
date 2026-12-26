@@ -43,7 +43,7 @@ test.it("shows where an error is, in the file the user wrote", function()
 	test.falsy(result.stderr:find("traceback", 1, true))
 	const syntax = cli({ "loose.lua" }, dir).stderr
 	test.includes(syntax, "2 │ local b = ")
-	test.falsy(syntax:find("[string", 1, true))
+	test.equal(syntax:find("[string", 1, true), nil)
 	const module = cli({ "asks.lua" }, dir).stderr
 	test.includes(module, "src/broken.lua:1")
 end)

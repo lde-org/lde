@@ -95,3 +95,13 @@ test.it("finds the objects in the files of CMake, also of a library with a versi
 	test.equal(#found.objects, 1)
 	test.deepEqual(found.libs, { "-Wl,-framework,Foo", "-Wl,-weak_framework,Bar", "-lm" })
 end)
+
+test.it("an app for iOS must not have a library which cannot be linked", function()
+	const package = create("prebuilt", "one.so", {})
+	target.set(assert(sea.getTarget("ios-aarch64-app")))
+	const isDone, err = pcall(collect, package, "so")
+	target.set(nil)
+	test.falsy(isDone)
+	test.includes(tostring(err), "forbids loading code")
+	test.includes(tostring(err), "prebuilt")
+end)

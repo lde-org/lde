@@ -12,13 +12,16 @@ const TIMEOUT_MILLISECONDS, STEP_MILLISECONDS = 20000, 10
 ---@return string output
 return function(args, dir, use)
 	const child = assert(process.spawn(assert(env.execPath()), args, { cwd = dir, stdout = "pipe", stderr = "pipe" }))
-	const isDone, err = pcall(use, function(file, text)
+	---@param file string
+	---@param text string
+	local function waitFor(file, text)
 		for _ = 1, TIMEOUT_MILLISECONDS / STEP_MILLISECONDS do
 			if (fs.read(file) or ""):find(text, 1, true) then return end
 			sleep(STEP_MILLISECONDS)
 		end
 		error("'" .. text .. "' did not appear in: " .. (fs.read(file) or "nothing"), 0)
-	end)
+	end
+	const isDone, err = pcall(use, waitFor)
 	child:kill(true)
 	const _, stdout, stderr = child:wait()
 	const output = require("ansi").strip((stdout or "") .. (stderr or ""))

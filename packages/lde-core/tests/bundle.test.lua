@@ -1,241 +1,81 @@
 const test = require("lde-test")
-
-const lde = require("tests.lib.legacy")
-const bundlePackage = require("lde-core.bundle")
-
-const env = require("env")
 const fs = require("fs")
-const json = require("json")
 const path = require("path")
 const process = require("process")
+const env = require("env")
+const build = require("lde-core.build")
+const bundle = require("lde-core.bundle")
+const errors = require("lde-core.base.error")
+const modules = require("lde-core.bundle.modules")
+const project = require("tests.lib.project")
 
-local tmpBase = path.join(env.tmpdir(), "lde-bundle-tests")
-fs.rmdir(tmpBase)
-fs.mkdirAll(tmpBase)
-
-local isWindows = jit.os == "Windows"
-local nativeExt = isWindows and "dll" or (jit.os == "OSX" and "dylib" or "so")
-local libFile = "libmarker." .. nativeExt
-
----@class BundleTestFixture
----@field app lde.Package
----@field installedLib string
----@field bundleFile string
----@field source string
----@field extracted string
-
----@param tag string
----@param bytes string
----@return BundleTestFixture
-local function makeFixture(tag, bytes)
-	local depName = "bundle-" .. tag .. "-dep"
-	local depDir = path.join(tmpBase, depName)
-	fs.mkdirAll(path.join(depDir, "src"))
-	fs.write(path.join(depDir, "src", "init.lua"), "return {}")
-	fs.write(path.join(depDir, "src", libFile), bytes)
-	fs.write(path.join(depDir, "lde.json"), json.encode({
-		name = depName,
-		version = "0.1.0",
-	}))
-
-	local appDir = path.join(tmpBase, "bundle-" .. tag .. "-app")
-	fs.mkdirAll(path.join(appDir, "src"))
-	fs.write(path.join(appDir, "src", "init.lua"), 'return require("' .. depName .. '")')
-	fs.write(path.join(appDir, "lde.json"), json.encode({
-		name = "bundle-" .. tag .. "-app",
-		version = "0.1.0",
-		dependencies = { [depName] = { path = "../" .. depName } },
-	}))
-
-	local app = lde.Package.open(appDir) ---@cast app -nil
-	app:build()
-	app:installDependencies()
-
-	return {
-		app = app,
-		installedLib = path.join(app:getModulesDir(), depName, libFile),
-		bundleFile = path.join(tmpBase, tag .. "-bundle.lua"),
-		source = bundlePackage(app, {}) --[[@as string]],
-		extracted = path.join(tmpBase, ".lde-native", depName, libFile),
-	}
+---@param text string
+---@param dir string
+---@param args string[]?
+---@return string output
+local function run(text, dir, args)
+	const file = path.join(dir, "bundled.lua")
+	fs.write(file, text)
+	const code, output, err = process.exec(assert(env.execPath()), { "--lua", file, unpack(args or {}) }, { cwd = env.tmpdir() })
+	test.equal(code, 0, err)
+	return output or ""
 end
 
----@param source string
----@param bundleFile string
-local function runBundle(source, bundleFile)
-	const chunk = assert(loadstring(source, "@" .. bundleFile))
-	chunk()
-end
-
----@class BundleNativeFixture
----@field app lde.Package
----@field depName string
-
----@param tag string
----@return BundleNativeFixture
-local function makeNativeFixture(tag)
-	const depName = "bundlenative" .. tag
-	const depDir = path.join(tmpBase, depName)
-	fs.mkdirAll(path.join(depDir, "src"))
-	fs.write(path.join(depDir, "src", "marker.c"), [[
-#include <stddef.h>
-typedef struct lua_State lua_State;
-typedef int (*lua_CFunction)(lua_State *L);
-extern void lua_pushinteger(lua_State *L, ptrdiff_t n);
-extern void lua_createtable(lua_State *L, int narr, int nrec);
-extern void lua_setfield(lua_State *L, int idx, const char *k);
-extern void lua_pushcclosure(lua_State *L, lua_CFunction fn, int n);
-#ifdef _WIN32
-#define BUNDLE_EXPORT __declspec(dllexport)
-#else
-#define BUNDLE_EXPORT
-#endif
-static int answer(lua_State *L) { lua_pushinteger(L, 52); return 1; }
-BUNDLE_EXPORT int ]] .. "luaopen_" .. depName .. [[_marker(lua_State *L) {
-	lua_createtable(L, 0, 1);
-	lua_pushcclosure(L, answer, 0);
-	lua_setfield(L, -2, "answer");
-	return 1;
-}
-]])
-	fs.write(path.join(depDir, "build.lua"), [[
-local build = require("lde-build")
-local out = assert(os.getenv("LDE_OUTPUT_DIR"))
-local ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
-local args = { "-shared", "-O2", "-I", out, "-o", out .. "/marker." .. ext, out .. "/marker.c" }
-if jit.os ~= "Windows" and jit.os ~= "OSX" then table.insert(args, 1, "-fPIC") end
-build:cc(args)
-]])
-	fs.write(path.join(depDir, "lde.json"), json.encode({
-		name = depName,
-		version = "0.1.0",
-	}))
-
-	const appName = depName .. "app"
-	const appDir = path.join(tmpBase, appName)
-	fs.mkdirAll(path.join(appDir, "src"))
-	fs.write(path.join(appDir, "src", "init.lua"), 'return require("' .. depName .. '.marker")')
-	fs.write(path.join(appDir, "lde.json"), json.encode({
-		name = appName,
-		version = "0.1.0",
-		dependencies = { [depName] = { path = "../" .. depName } },
-	}))
-
-	const app = lde.Package.open(appDir) ---@cast app -nil
-	app:build()
-	app:installDependencies()
-
-	return {
-		app = app,
-		depName = depName,
-	}
-end
-
----@param source string
----@param tag string
----@param depName string
----@return string # the extracted library
-local function runNativeBundleFromElsewhere(source, tag, depName)
-	const bundleDir = path.join(tmpBase, "bundle-" .. tag)
-	fs.mkdirAll(bundleDir)
-	const bundleFile = path.join(bundleDir, "plugin.lua")
-	fs.write(bundleFile, source)
-
-	const cwd = path.join(tmpBase, "cwd-" .. tag)
-	fs.mkdirAll(cwd)
-	const previousCwd = assert(env.cwd())
-	assert(env.chdir(cwd))
-	const ok, result = pcall(dofile, bundleFile)
-	env.chdir(previousCwd)
-	test.truthy(ok, tostring(result))
-
-	const module = result --[[@as { answer: fun(): number }]]
-	const extracted = path.join(bundleDir, ".lde-native", depName, "marker." .. nativeExt)
-	test.truthy(fs.exists(extracted), "the native library is extracted beside the bundle")
-	test.falsy(fs.exists(path.join(cwd, ".lde-native")), "nothing is extracted in the cwd")
-	test.equal(module.answer(), 52, "the native library loads")
-	return extracted
-end
-
-test.it("bundle: an unchanged native library is not rewritten on a second run", function()
-	const fixture = makeFixture("unchanged", "marker-v1")
-	runBundle(fixture.source, fixture.bundleFile)
-	test.equal(fs.read(fixture.extracted), "marker-v1")
-
-	const touched = process.exec("touch", { "-t", "200001010000", fixture.extracted })
-	test.truthy(touched == 0, "could not give the extracted library an old mtime")
-	const mtime = assert(fs.stat(fixture.extracted) --[[@as fs.Stat]]).modifyTime
-
-	runBundle(fixture.source, fixture.bundleFile)
-	test.equal(fs.read(fixture.extracted), "marker-v1")
-	test.equal(assert(fs.stat(fixture.extracted) --[[@as fs.Stat]]).modifyTime, mtime, "the unchanged library was left alone")
-	test.falsy(fs.exists(fixture.extracted .. ".tmp"), "no temp file is left behind")
-end)
-
-test.it("bundle: a changed native library is replaced atomically", function()
-	const fixture = makeFixture("changed", "marker-v1")
-	runBundle(fixture.source, fixture.bundleFile)
-	test.equal(fs.read(fixture.extracted), "marker-v1")
-
-	-- Keep the old inode open: an in-place rewrite would show through it, while a rename
-	-- leaves the old inode's bytes intact and puts the new bytes at the path.
-	local old ---@type file*
-	if not isWindows then old = assert(io.open(fixture.extracted, "rb")) end
-
-	fs.write(fixture.installedLib, "marker-v2")
-	const changedSource = bundlePackage(fixture.app, {}) --[[@as string]]
-	runBundle(changedSource, fixture.bundleFile)
-
-	test.equal(fs.read(fixture.extracted), "marker-v2")
-	if old ~= nil then
-		test.equal(old:read("*a"), "marker-v1", "the old inode kept its bytes")
-		old:close()
+test.it("has each module under all of its names, and nothing else", function()
+	const package, dir = project.create("app", { bin = "cli.tl", features = { off = { "app.unused" } } }, {
+		["src/init.lua"] = "return 'app'", ["src/cli.lua"] = "return 1", ["src/deep/init.lua"] = "", ["src/unused.lua"] = "",
+		["src/a.test.lua"] = "", ["target/tests/x.lua"] = "", ["target/.cache/x.lua"] = "", ["target/flat.lua"] = "",
+		["target/both.lua"] = "return require('both.init')", ["target/both/init.lua"] = "",
+	})
+	build.run(package)
+	const names = {} ---@type string[]
+	for index, module in ipairs(modules.collect(package)) do
+		names[index] = table.concat({ module.name, unpack(module.aliases) }, "=") .. " " .. module.file:gsub("\\", "/")
 	end
-	test.falsy(fs.exists(fixture.extracted .. ".tmp"), "no temp file is left behind")
+	test.deepEqual(names, {
+		"app=app.init src/init.lua", "app.cli src/cli.lua", "app.deep=app.deep.init src/deep/init.lua", "both both.lua",
+		"both.init both/init.lua", "flat flat.lua",
+	})
+	test.equal(modules.getMain(package), "app.cli")
+	test.truthy(dir)
 end)
 
-test.it("bundle: a bytecode bundle extracts beside its file from another cwd and is not rewritten", function()
-	const fixture = makeNativeFixture("bytecode")
-	const source = bundlePackage(fixture.app, { bytecode = true }) --[[@as string]]
-	const extracted = runNativeBundleFromElsewhere(source, "bytecode", fixture.depName)
-
-	const touched = process.exec("touch", { "-t", "200001010000", extracted })
-	test.truthy(touched == 0, "could not give the extracted library an old mtime")
-	const mtime = assert(fs.stat(extracted) --[[@as fs.Stat]]).modifyTime
-
-	runNativeBundleFromElsewhere(source, "bytecode", fixture.depName)
-	test.equal(assert(fs.stat(extracted) --[[@as fs.Stat]]).modifyTime, mtime, "the unchanged library was left alone")
+test.it("runs from any directory, as text and as bytecode, with any text in it", function()
+	const package, dir = project.create("bundled", {}, {
+		["src/init.lua"] = "local text = require('bundled.text') print(#text, text:byte(1, -1)) print(...) return {}",
+		["src/text.lua"] = 'return "\\0\\r\\n\\"\\\\\t\255" --\r\n',
+	})
+	build.run(package)
+	for _, isBytecode in ipairs({ false, true }) do
+		const text = bundle.make(package, isBytecode)
+		test.equal(text, bundle.make(package, isBytecode), "it is the same each time")
+		test.equal(run(text, dir, { "arg" }), "7\t0\t13\t10\t34\t92\t9\t255\narg\n")
+	end
 end)
 
-test.it("bundle: a source bundle still extracts beside its file from another cwd", function()
-	const fixture = makeNativeFixture("source")
-	const source = bundlePackage(fixture.app, {}) --[[@as string]]
-	runNativeBundleFromElsewhere(source, "source", fixture.depName)
+test.it("writes native libraries beside itself, and only if they are new", function()
+	const extension = jit.os == "Windows" and "dll" or "so"
+	const package, dir = project.create("carrying", {}, {
+		["src/init.lua"] = "print(package.cpath:match('[^;]*'))",
+	})
+	build.run(package)
+	const file = path.join(dir, ".lde-native", "dep", "lib." .. extension)
+	---@param content string
+	---@return string
+	local function make(content) return bundle.make(package, true, { ["dep/lib." .. extension] = content }) end
+	test.includes(run(make("one\r\n\0"), dir), ".lde-native")
+	test.equal(fs.read(file), "one\r\n\0")
+	fs.write(file .. ".tmp", "untouched")
+	run(make("one\r\n\0"), dir)
+	test.equal(fs.read(file .. ".tmp"), "untouched", "it was not written again")
+	run(make("two"), dir)
+	test.equal(fs.read(file), "two")
 end)
 
-test.it("bundle: X.lua comes before X/init.lua, as in package.path", function()
-	const dir = path.join(tmpBase, "bundle-order-app")
-	fs.mkdirAll(path.join(dir, "src", "thing"))
-	fs.write(path.join(dir, "lde.json"), json.encode({ name = "bundle-order-app", version = "0.1.0" }))
-	fs.write(path.join(dir, "src", "thing.lua"), 'return "file"')
-	fs.write(path.join(dir, "src", "thing", "init.lua"), 'return "directory"')
-	fs.write(path.join(dir, "src", "init.lua"),
-		'return require("bundle-order-app.thing") .. " " .. require("bundle-order-app.thing.init")')
-	const app = lde.Package.open(dir) ---@cast app -nil
-	app:build()
-	const chunk = assert(loadstring(bundlePackage(app, {}) --[[@as string]]))
-	test.equal(chunk(), "file directory")
-end)
-
-test.it("bundle: a syntax error names the file and the line", function()
-	const dir = path.join(tmpBase, "bundle-syntax-app")
-	fs.mkdirAll(path.join(dir, "src"))
-	fs.write(path.join(dir, "lde.json"), json.encode({ name = "bundle-syntax-app", version = "0.1.0" }))
-	fs.write(path.join(dir, "src", "init.lua"), "return {}")
-	fs.write(path.join(dir, "src", "bad.lua"), "local x\nx = = 1")
-	const app = lde.Package.open(dir) ---@cast app -nil
-	app:build()
-	const ok, err = pcall(bundlePackage, app, { raw = true })
-	test.equal(ok, false)
-	test.includes(lde.error.message(err), path.join("src", "bad.lua") .. ":2: ")
+test.it("a mistake in a module is said with its file and line", function()
+	const package = project.create("mistaken", {}, { ["src/broken.lua"] = "\nlocal = 1" })
+	build.run(package)
+	const isDone, err = pcall(bundle.make, package, true)
+	test.falsy(isDone)
+	test.includes(errors.message(err), "Failed to compile " .. path.join("src", "broken.lua") .. ":2: ")
 end)

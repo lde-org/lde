@@ -1,0 +1,43 @@
+const test = require("lde-test")
+const env = require("env")
+const fs = require("fs")
+const path = require("path")
+const project = require("tests.lib.project")
+const scaffold = require("lde-core.scaffold")
+
+test.it("makes a project with a repository", function()
+	const dir = path.join(env.tmpdir(), "fresh")
+	const package = scaffold(dir)
+	test.match(package:readConfig(), { name = "fresh", version = "0.1.0" })
+	for _, name in ipairs({ "src/init.lua", ".luarc.json", ".gitignore" }) do
+		test.truthy(fs.exists(path.join(dir, name)), name)
+	end
+	test.truthy(require("git2-sys").discover(dir))
+	test.falsy(pcall(scaffold, dir), "there is one already")
+
+	const teal = path.join(env.tmpdir(), "typed")
+	const typed = scaffold(teal, { language = "teal", type = "library", name = "other" })
+	test.equal(typed:getName(), "other")
+	test.truthy(typed:readConfig().scripts?.check)
+	test.includes(fs.read(path.join(teal, "src", "init.tl")) or "", "function M.greet(name: string)")
+	test.truthy(fs.exists(path.join(teal, "tlconfig.lua")))
+	test.falsy(fs.exists(path.join(teal, ".luarc.json")))
+end)
+
+test.it("keeps what is there", function()
+	const dir = project.write("used", { ["src/main.lua"] = "", [".gitignore"] = "*.log", [".luarc.json"] = "own", ["inner/x"] = "" })
+	scaffold(dir)
+	test.equal(fs.read(path.join(dir, ".gitignore")), "*.log\n/target/\n")
+	test.equal(fs.read(path.join(dir, ".luarc.json")), "own")
+	test.falsy(fs.exists(path.join(dir, "src", "init.lua")))
+	scaffold(path.join(dir, "inner"))
+	test.falsy(fs.exists(path.join(dir, "inner", ".git")), "it is in a repository already")
+end)
+
+test.it("refuses names and kinds which cannot work", function()
+	for index, options in ipairs({ { name = "tests" }, { name = "a b" }, { name = "a/b" }, { type = "x" }, { language = "x" } }) do
+		const dir = path.join(env.tmpdir(), "refused" .. index)
+		test.falsy(pcall(scaffold, dir, options))
+		test.falsy(fs.exists(dir))
+	end
+end)

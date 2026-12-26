@@ -5,7 +5,7 @@ const progress = require("lde-core.base.progress")
 const download = require("lde-core.fetch.download")
 const features = require("lde-core.package.features")
 const display = require("lde-core.install.display")
-const pin = require("lde-core.install.pins")
+const pin = require("lde-core.package.pin")
 const Scheduler = require("lde-core.install.scheduler")
 const sources = require("lde-core.install.source")
 
@@ -93,7 +93,11 @@ end
 ---@param isWanted boolean
 function Graph:add(alias, entry, baseDir, isWanted)
 	checkAlias(alias)
-	entry = pin(alias, entry, self.pinned[alias], self.isLocked)
+	const locked = self.pinned[alias]
+	if self.isLocked and not entry.path and (not locked or entry.commit and entry.commit ~= locked.commit) then
+		errors.raise("Lockfile is out of date: '" .. alias .. "' is not pinned. Run `lde sync` to update it.")
+	end
+	entry = pin(entry, locked)
 	const source = sources.create(alias, entry, baseDir)
 
 	const known = self.byAlias[alias]

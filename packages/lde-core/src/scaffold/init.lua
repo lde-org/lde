@@ -1,258 +1,103 @@
-const path = require("path")
+--- Makes a new project, in a directory which may have files already. None of them is replaced.
+const env = require("env")
 const fs = require("fs")
+const path = require("path")
 const util = require("util")
-const console = require("lde-core.base.console")
 
+const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
+const packages = require("lde-core.package")
+const templates = require("lde-core.scaffold.templates")
 
 const git2 = util.lazy(|| -> require("git2-sys"))
 
-const Package = require("lde-core.package")
-
----@type string
-const AGENT_TEMPLATE = util.dedent([[
-# Using lde
-
-This project is built using lde. Read https://lde.sh/llms.txt for everything you need
-to know about building, running, handling dependencies and running tests.
-]])
-
---- Scans PATH directly: `command -v` is a shell builtin execvp can't find on minimal systems, and spawning seven agent subprocesses per init is slow.
----@param name string
-local function hasBinary(name)
-	const pathVar = os.getenv("PATH") or ""
-	const sep = jit.os == "Windows" and ";" or ":"
-	for dir in pathVar:gmatch("[^" .. sep .. "]+") do
-		if dir ~= "" then
-			const base = path.join(tostring(dir), name)
-			if jit.os == "Windows" then
-				if fs.exists(base) or fs.exists(base .. ".exe")
-					or fs.exists(base .. ".cmd") or fs.exists(base .. ".bat") then
-					return true
-				end
-			else
-				const stat = fs.stat(base)
-				if stat and (stat.mode ?? 0) & 0x49 ~= 0 then -- any exec bit
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
----@param dir string
-local function isInsideGitRepo(dir)
-	local current = dir
-	while current do
-		local repo = git2().open(current)
-		if repo then
-			if repo:workdir() ~= nil then return true end
-		end
-		const parent = path.dirname(current)
-		if parent == current then break end
-		current = parent
-	end
-
-	return false
-end
-
 ---@class lde.Package.InitOptions
----@field type "blank"|"library"? # blank = runnable hello-world app (default), library = module entry point
----@field language "lua"|"teal"? # default "lua"; teal adds a `check` script and tlconfig.lua
----@field name string? # manifest name override (default: directory basename)
+---@field type string? # "blank" is a program, which is the default, and "library" a module.
+---@field language string? # "lua" or "teal"
+---@field name string? # By default that of the directory.
 
----@param projectType "blank"|"library"
----@param language "lua"|"teal"
-local function entryContent(projectType, language)
-	if projectType == "library" then
-		if language == "teal" then
-			return util.dedent([[
-				local M = {}
+--- Programs that read an AGENTS.md. Claude reads a CLAUDE.md.
+const AGENTS = { "opencode", "dsh", "pi", "zed", "gemini", "codex", "reasonix" }
 
-				---Greets a name with a friendly message.
-				function M.greet(name: string): string
-					return "Hello, " .. name .. "!"
-				end
-
-				return M
-			]])
-		else
-			return util.dedent([[
-				local M = {}
-
-				---Greets a name with a friendly message.
-				---@param name string
-				---@return string
-				function M.greet(name)
-					return "Hello, " .. name .. "!"
-				end
-
-				return M
-			]])
+---@param name string
+---@return boolean
+local function hasProgram(name)
+	const isWindows = jit.os == "Windows"
+	for dir in (env.var("PATH") or ""):gmatch(isWindows and "[^;]+" or "[^:]+") do
+		for _, extension in ipairs(isWindows and { ".exe", ".cmd", ".bat" } or { "" }) do
+			if fs.isfile(path.join(dir, name .. extension)) then return true end
 		end
 	end
-
-	if language == "teal" then
-		return util.dedent([[
-			local name: string = "world"
-			print("Hello, " .. name .. "!")
-		]])
-	end
-
-	return "print('Hello, world!')"
+	return false
 end
 
---- Guarantee a trailing newline: a missing one trips `git diff --check` and other tooling.
----@param p string
----@param content string
-local function writeText(p, content)
-	if content:sub(-1) ~= "\n" then content = content .. "\n" end
-	fs.write(p, content)
+---@return string? file
+local function getAgentFile()
+	for _, name in ipairs(AGENTS) do
+		if hasProgram(name) then return "AGENTS.md" end
+	end
+	return hasProgram("claude") and "CLAUDE.md" or nil
 end
 
 ---@param dir string
----@param opts lde.Package.InitOptions?
-local function initPackage(dir, opts)
-	opts = opts or {}
+---@param name string
+---@param content string
+local function write(dir, name, content)
+	const file = path.join(dir, name)
+	if not fs.exists(file) then fs.write(file, content:gsub("\n$", "") .. "\n") end
+end
 
-	local projectType = opts.type or "blank"
-	if projectType ~= "blank" and projectType ~= "library" then
-		errors.raise("Unknown project type: " .. projectType .. " (expected 'blank' or 'library')")
+---@param dir string
+local function ignoreTarget(dir)
+	const file = path.join(dir, ".gitignore")
+	const content = fs.read(file) or ""
+	if content:find("/target/", 1, true) then return end
+	fs.write(file, content .. (content ~= "" and "\n" or "") .. "/target/\n")
+end
+
+---@param dir string
+local function createRepository(dir)
+	if git2().discover(dir) then return end
+	if not git2().init(dir) then console.warning("Failed to create a git repository") end
+end
+
+---@param name string
+local function checkName(name)
+	if name:find("[%s/\\]") then
+		errors.raise("Invalid package name: '" .. name .. "' (no spaces or path separators)")
 	end
-
-	const language = opts.language or "lua"
-	if language ~= "lua" and language ~= "teal" then
-		errors.raise("Unknown language: " .. language .. " (expected 'lua' or 'teal')")
+	if name == "tests" then
+		errors.raise("The name 'tests' is reserved for the directory with the tests; choose another name")
 	end
+end
 
-	local packageName = path.basename(dir)
-	if opts.name and opts.name ~= "" then
-		packageName = opts.name --[[@as string]]
-		if packageName:find("[%s/\\]") then
-			errors.raise("Invalid package name: '" .. packageName .. "' (no spaces or path separators)")
-		end
-	end
-	if packageName == "tests" then
-		errors.raise("The name 'tests' is reserved for the test fixtures directory (target/tests during lde test); choose another name")
-	end
+---@param dir string
+---@param options lde.Package.InitOptions?
+---@return lde.Package
+local function scaffold(dir, options)
+	const kind, language = options?.type or "blank", options?.language or "lua"
+	const entries = templates.entries[kind]
+	if not entries then errors.raise("Unknown project type: " .. kind .. " (expected 'blank' or 'library')") end
+	const entry = entries[language]
+	if not entry then errors.raise("Unknown language: " .. language .. " (expected 'lua' or 'teal')") end
+	const name = options?.name ~= "" and options?.name or path.basename(dir)
+	checkName(name)
+	if fs.exists(path.join(dir, "lde.json")) then errors.raise("Directory already contains lde.json: " .. dir) end
 
-	local configPath = path.join(dir, "lde.json")
-	if fs.exists(configPath) then
-		errors.raise("Directory already contains lde.json: " .. dir)
-	end
+	const isTeal = language == "teal"
+	const hasSource = fs.exists(path.join(dir, "src"))
+	fs.mkdirAll(path.join(dir, "src"))
+	write(dir, "lde.json", templates.manifest(name, isTeal))
+	if not hasSource then write(dir, path.join("src", isTeal and "init.tl" or "init.lua"), entry) end
+	if isTeal then write(dir, "tlconfig.lua", templates.tealConfig) else write(dir, ".luarc.json", templates.languageServer) end
+	const agentFile = getAgentFile()
+	if agentFile then write(dir, agentFile, templates.agents) end
+	ignoreTarget(dir)
+	createRepository(dir)
 
-	if not fs.isdir(dir) then
-		fs.mkdir(dir)
-	end
-
-	local configLines = {
-		"{",
-		'\t"name": "' .. packageName .. '",',
-		'\t"version": "0.1.0",',
-	}
-	if language == "teal" then
-		configLines[#configLines + 1] = '\t"scripts": {'
-		configLines[#configLines + 1] = '\t\t"check": "ldx rocks:tl check -I target src/init.tl"'
-		configLines[#configLines + 1] = '\t},'
-	end
-	configLines[#configLines + 1] = '\t"dependencies": {}'
-	configLines[#configLines + 1] = '}'
-	writeText(configPath, table.concat(configLines, "\n"))
-
-	const idealGitignore = util.dedent([[
-		/target/
-	]])
-
-	local gitignorePath = path.join(dir, ".gitignore")
-	if not fs.exists(gitignorePath) then
-		writeText(gitignorePath, idealGitignore)
-	else
-		local content = fs.read(gitignorePath)
-		if not content then
-			errors.raise("Failed to read existing .gitignore at: " .. gitignorePath)
-		end ---@cast content -nil
-
-		if not string.find(content, "/target/", 1, true) then
-			content = content .. "\n" .. idealGitignore
-			writeText(gitignorePath, content)
-		end
-	end
-
-	if language == "teal" then
-		local tlconfigPath = path.join(dir, "tlconfig.lua")
-		if not fs.exists(tlconfigPath) then
-			writeText(tlconfigPath, util.dedent([[
-				return {
-					include_dir = { "target" },
-				}
-			]]))
-		end
-	end
-
-	-- lua-language-server only understands Lua sources, so skip .luarc.json for Teal; never touch an existing file.
-	if language == "lua" then
-		local luarcPath = path.join(dir, ".luarc.json")
-		if not fs.exists(luarcPath) then
-			writeText(luarcPath, util.dedent([[
-				{
-					"$schema": "https://raw.githubusercontent.com/sumneko/vscode-lua/master/setting/schema.json",
-					"diagnostics": {
-						"disable": [
-							"duplicate-doc-field",
-							"duplicate-index",
-							"duplicate-set-field",
-							"duplicate-doc-alias"
-						]
-					},
-					"runtime": {
-						"version": "LuaJIT",
-						"path": ["./target/?.lua", "./target/?/init.lua"]
-					},
-					"workspace": {
-						"library": ["target"]
-					}
-				}
-			]]))
-		end
-	end
-
-	if not isInsideGitRepo(dir) then
-		local repo = git2().init(dir)
-		if not repo then
-			console.warning("Failed to create a git repository")
-		end
-	end
-
-	const package = Package.open(dir)
-	if not package then
-		errors.raise("Failed to initialize package at directory: " .. dir)
-	end ---@cast package -nil
-
-	local src = package:getSrcDir()
-	if not fs.exists(src) then
-		const entryFile = language == "teal" and "init.tl" or "init.lua"
-
-		fs.mkdir(src)
-		writeText(path.join(src, entryFile), entryContent(projectType, language))
-	end
-
-	-- claude reads CLAUDE.md; every other supported harness reads AGENTS.md, preferred when several agents are installed.
-	local agentFile
-	for _, agent in ipairs({ "opencode", "dsh", "pi", "zed", "gemini", "codex", "reasonix" }) do
-		if hasBinary(agent) then
-			agentFile = "AGENTS.md"
-			break
-		end
-	end
-	if not agentFile and hasBinary("claude") then
-		agentFile = "CLAUDE.md"
-	end
-	if agentFile then
-		writeText(path.join(dir, agentFile), AGENT_TEMPLATE)
-	end
-
+	const package, err = packages.open(dir)
+	if not package then errors.raise(err) end
 	return package
 end
 
-return initPackage
+return scaffold
