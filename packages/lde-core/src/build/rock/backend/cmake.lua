@@ -15,12 +15,16 @@ return {
 		fs.mkdirAll(buildDir)
 		if type(build.cmake) == "string" then fs.write(path.join(rockContext.dir, "CMakeLists.txt"), build.cmake) end
 
+		const include, library = path.join(rockContext.luajitDir, "include"), path.join(rockContext.luajitDir, "lib", "liblde_stub.a")
 		const configure = {
 			"-H.", "-B" .. buildDir,
 			"-DLUA_BUILD_TYPE=System",
 			"-DWITH_LUA_ENGINE=LuaJIT",
-			"-DLUAJIT_INCLUDE_DIR=" .. path.join(rockContext.luajitDir, "include"),
-			"-DLUAJIT_LIBRARIES=" .. path.join(rockContext.luajitDir, "lib", "liblde_stub.a"),
+			"-DLUAJIT_INCLUDE_DIR=" .. include,
+			"-DLUAJIT_LIBRARIES=" .. library,
+			-- Otherwise FindLua takes the Lua of the system, and there are two of them in one process.
+			"-DLUA_INCLUDE_DIR=" .. include,
+			"-DLUA_LIBRARY=" .. library,
 			"-DCMAKE_INSTALL_PREFIX=" .. installDir,
 		}
 		const variables = build.variables or build.build_variables or {}

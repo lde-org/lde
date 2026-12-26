@@ -218,7 +218,7 @@ end
 ---@param context lde.build.RockContext
 function files.createStage(context)
 	fs.rmdir(path.dirname(context.stageDir))
-	for _, name in ipairs({ "lua", "lib", "bin" }) do fs.mkdirAll(path.join(context.stageDir, name)) end
+	for _, name in ipairs({ "lua", "lib", "bin", "conf" }) do fs.mkdirAll(path.join(context.stageDir, name)) end
 	setTreeLinks(context, true)
 end
 
