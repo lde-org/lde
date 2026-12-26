@@ -21,7 +21,7 @@ const uses = {} ---@type table<string, string[]>
 const files = {} ---@type table<string, string>
 
 ---@param list string[]
----@param item string
+---@param item string?
 ---@return integer?
 local function indexOf(list, item)
 	for index, entry in ipairs(list) do
