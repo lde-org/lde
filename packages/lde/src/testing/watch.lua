@@ -1,85 +1,68 @@
 --- `lde test --watch`: runs the tests again after each change.
-const fs = require("fs")
-const path = require("path")
 const env = require("env")
+const fs = require("fs")
 const process = require("process")
 
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
+const findPackages = require("lde.testing.packages")
 const Package = require("lde-core.package")
 const sleep = require("util.system").sleep
 
--- The watcher covers src/, tests/, and the package root (non-recursive, lde.json/build.lua only) so target/ churn never triggers a re-run.
----@param filters string[]
----@param coverage boolean?
-local function runWatch(filters, coverage)
-	local dirty = false
-	const watchers = {}
+const POLL_MILLISECONDS = 100
 
+--- Looks at the sources, the tests, lde.json and build.lua, but not at target/, which changes in each run.
+---@param pkg lde.Package
+---@param onChange fun()
+---@return fs.Watcher[]
+local function watch(pkg, onChange)
+	const watchers = {} ---@type fs.Watcher[]
 	---@param dir string
-	---@param recursive boolean
-	---@param filter? fun(name: string): boolean
-	local function addWatch(dir, recursive, filter)
+	---@param options { recursive: boolean }
+	---@param callback fun(event: string, name: string)
+	local function add(dir, options, callback)
 		if not fs.isdir(dir) then return end
-		const watcher = fs.watch(dir, function(_event, name)
-			if not filter or filter(name) then dirty = true end
-		end, { recursive = recursive })
-		if not watcher then
-			errors.raise("Failed to watch: " .. dir)
-		end
+		const watcher = fs.watch(dir, callback, options)
+		if not watcher then errors.raise("Failed to watch: " .. dir) end
 		watchers[#watchers + 1] = watcher
 	end
+	add(pkg:getSrcDir(), { recursive = true }, onChange)
+	add(pkg:getTestDir(), { recursive = true }, onChange)
+	add(pkg:getDir(), { recursive = false }, function(_, name)
+		if name == "lde.json" or name == "build.lua" then onChange() end
+	end)
+	return watchers
+end
 
-	const configFiles = function(name)
-		return name == "lde.json" or name == "build.lua"
+--- Runs until it is killed.
+---@param filters string[]
+---@param hasCoverage boolean
+local function runWatch(filters, hasCoverage)
+	local hasChanged = false
+	const package = Package.open()
+	const watchers = {} ---@type fs.Watcher[]
+	for _, pkg in ipairs(package and { package } or findPackages(env.cwd())) do
+		for _, watcher in ipairs(watch(pkg, function() hasChanged = true end)) do watchers[#watchers + 1] = watcher end
 	end
-
-	local package = Package.open()
-	if package then
-		addWatch(package:getSrcDir(), true)
-		addWatch(path.join(package:getDir(), "tests"), true)
-		addWatch(package:getDir(), false, configFiles)
-	else
-		for _, pkg in ipairs(require("lde.testing.packages")(env.cwd())) do
-			addWatch(pkg:getSrcDir(), true)
-			addWatch(pkg:getTestDir(), true)
-			addWatch(pkg:getDir(), false, configFiles)
-		end
-	end
-
 	if #watchers == 0 then
-		errors.raise("No packages with tests found", {
-			hint = "Add tests/*.test.lua to a package to get started.",
-		})
+		errors.raise("No packages with tests found", { hint = "Add tests/*.test.lua to a package to get started." })
 	end
 
-	local spawnArgs = { "test" }
-	if coverage then spawnArgs[#spawnArgs + 1] = "--coverage" end
-	for _, f in ipairs(filters) do spawnArgs[#spawnArgs + 1] = f end
-
-	local function spawnChild()
-		local execPath = env.execPath() ---@cast execPath -nil
-		local child, err = process.spawn(execPath, spawnArgs, { stdout = "inherit", stderr = "inherit" })
-		if not child then
-			console.error(tostring(err))
-		end
-		return child
-	end
-
-	local child = spawnChild()
-
+	const executable = assert(env.execPath(), "no executable path")
+	const arguments = hasCoverage and { "test", "--coverage", "--", unpack(filters) } or { "test", "--", unpack(filters) }
 	while true do
-		if child then child:wait() end
+		const child, err = process.spawn(executable, arguments, { stdout = "inherit", stderr = "inherit" })
+		if child then child:wait() else console.error(tostring(err)) end
 		console.info("Waiting for changes")
+		io.stdout:flush()
 
-		dirty = false
-		while not dirty do
+		-- What was changed while the tests ran counts as well, as they may not have seen it.
+		while not hasChanged do
+			sleep(POLL_MILLISECONDS)
 			for _, watcher in ipairs(watchers) do watcher.poll() end
-			if not dirty then sleep(100) end
 		end
-
+		hasChanged = false
 		console.clearScreen()
-		child = spawnChild()
 	end
 end
 

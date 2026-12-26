@@ -78,7 +78,7 @@ end
 ---@param cwd string?
 ---@param options lde.ProfilingOptions
 ---@return boolean ok
----@return any result # What the program returned, or the error.
+---@return unknown result # What the program returned, or the error.
 function profiling.run(state, source, chunkName, args, cwd, options)
 	-- Before the session starts, so that the program's own bytecode is not counted.
 	const chunk, compileError = luaprof.compile(state, source, chunkName)
@@ -92,7 +92,7 @@ function profiling.run(state, source, chunkName, args, cwd, options)
 	})
 	if not session then return false, "Failed to start the profiler: " .. (startError or "unknown error") end
 
-	local isDone, result = false, compileError --[[@as any]]
+	local isDone, result = false, compileError ---@type boolean, unknown
 	if chunk then isDone, result = pcall(chunk.eval, chunk, unpack(args)) end
 
 	const profile, stopError = session:stop()

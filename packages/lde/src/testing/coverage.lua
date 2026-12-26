@@ -1,13 +1,19 @@
 --- `lde test --coverage`: which lines of a package the tests ran.
 const ansi = require("ansi")
 const fs = require("fs")
-const json = require("json")
 const path = require("path")
 
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
+const json = require("lde-core.base.json")
 
 const coverage = {}
+
+---@param covered number
+---@param executable number
+local function percentOf(covered, executable)
+	return executable > 0 ? covered / executable * 100 : 0
+end
 
 ---@class lde.CoverageFileRow
 ---@field file string # display path (src/...)
@@ -26,110 +32,93 @@ const coverage = {}
 ---@param pkg lde.Package
 ---@param collected lde.Coverage
 ---@return lde.CoverageReport
-function coverage.of(pkg, collected)
-	local files, totalExecutable, totalCovered = collected:compute()
-
-	local pkgDir = pkg:getDir()
-	const targetPrefix = path.join("target", pkg:getName()) .. path.separator
-
-	---@type lde.CoverageFileRow[]
-	local rows = {}
-	for _, f in ipairs(files) do
-		local rel = path.relative(pkgDir, f.file) or f.file
-		if rel:sub(1, #targetPrefix) == targetPrefix then
-			rel = path.join("src", rel:sub(#targetPrefix + 1))
-		end
-		-- Forward slashes on every platform: path.relative/join use the OS separator.
-		rel = rel:gsub("\\", "/")
-		rows[#rows + 1] = {
-			file = rel,
-			executable = f.executable,
-			covered = f.covered,
-			percent = f.executable > 0 and f.covered / f.executable * 100 or 0,
+local function makeReport(pkg, collected)
+	const built = pkg:getTargetDir() .. path.separator
+	const report = { package = pkg:getName(), files = {}, totalExecutable = 0, totalCovered = 0, percent = 0 } ---@type lde.CoverageReport
+	for index, found in ipairs(collected:compute()) do
+		local file = found.file
+		if file:sub(1, #built) == built then file = path.join(pkg:getSrcDir(), file:sub(#built + 1)) end
+		report.files[index] = {
+			-- With forward slashes on every platform.
+			file = ((path.relative(pkg:getDir(), file) or file):gsub("\\", "/")),
+			executable = found.executable,
+			covered = found.covered,
+			percent = percentOf(found.covered, found.executable),
 		}
+		report.totalExecutable += found.executable
+		report.totalCovered += found.covered
 	end
-	table.sort(rows, function(a, b)
+	report.percent = percentOf(report.totalCovered, report.totalExecutable)
+	table.sort(report.files, function(a, b)
 		if a.percent ~= b.percent then return a.percent < b.percent end
 		return a.file < b.file
 	end)
-
-	return {
-		package = pkg:getName(),
-		files = rows,
-		totalExecutable = totalExecutable,
-		totalCovered = totalCovered,
-		percent = totalExecutable > 0 and totalCovered / totalExecutable * 100 or 0,
-	}
+	return report
 end
 
----@param percent number
-local function colored(percent)
-	const color = percent >= 90 and "green" or percent >= 70 and "yellow" or "red"
-	return ansi.colorize(color, ("%5.1f%%"):format(percent))
+---@param width integer # Of the numbers.
+---@param name string
+---@param counted { covered: number, executable: number, percent: number }
+---@return string[]
+local function makeRow(width, name, counted)
+	const color = counted.percent >= 90 ? "green" : counted.percent >= 70 ? "yellow" : "red"
+	const lines = ("%" .. width .. "d / %" .. width .. "d lines"):format(counted.covered, counted.executable)
+	return { ansi.colorize(color, ("%5.1f%%"):format(counted.percent)), ansi.colorize("gray", lines), name }
 end
 
 ---@param report lde.CoverageReport
-function coverage.print(report)
+local function printReport(report)
 	print()
 	if #report.files == 0 then
 		console.warning("No source files were loaded, so there is no coverage")
 		return
 	end
 	const width = #tostring(report.totalExecutable)
-	---@param name string
-	---@param covered number
-	---@param executable number
-	---@param percent number
-	local function row(name, covered, executable, percent)
-		return {
-			colored(percent),
-			ansi.colorize("gray", ("%" .. width .. "d / %" .. width .. "d lines"):format(covered, executable)),
-			name,
-		}
-	end
 	const rows = {} ---@type string[][]
-	for _, file in ipairs(report.files) do
-		rows[#rows + 1] = row(file.file, file.covered, file.executable, file.percent)
-	end
+	for index, file in ipairs(report.files) do rows[index] = makeRow(width, file.file, file) end
 	if #rows > 1 then
-		rows[#rows + 1] = row(ansi.colorize("bold", "all of " .. report.package), report.totalCovered,
-			report.totalExecutable, report.percent)
+		rows[#rows + 1] = makeRow(width, ansi.colorize("bold", "all of " .. report.package), {
+			covered = report.totalCovered, executable = report.totalExecutable, percent = report.percent,
+		})
 	end
 	console.table(rows)
 end
 
---- What luacov found, for a rockspec package.
+--- Prints what is known about the coverage of a package.
+---@param pkg lde.Package
 ---@param results lde.TestResults
-function coverage.printExternal(results)
-	if results.coverageSummary then
-		print("\n" .. results.coverageSummary)
-	elseif not results.coverageRan then
+---@return lde.CoverageReport? # Nothing if something else than lde ran the tests.
+function coverage.show(pkg, results)
+	if results.coverage then
+		const report = makeReport(pkg, results.coverage)
+		printReport(report)
+		return report
+	end
+	const external = results.external
+	if external?.coverageSummary then
+		print("\n" .. external.coverageSummary)
+	elseif external and not external.hasCoverage then
 		console.warning("These tests are not run by busted, so there is no coverage")
 	end
+	return nil
 end
 
 ---@param reports lde.CoverageReport[]
 ---@param jsonPath string
 function coverage.write(reports, jsonPath)
 	local totalExecutable, totalCovered = 0, 0
-	for _, r in ipairs(reports) do
-		totalExecutable += r.totalExecutable
-		totalCovered += r.totalCovered
+	for _, report in ipairs(reports) do
+		totalExecutable += report.totalExecutable
+		totalCovered += report.totalCovered
 	end
-	const data = {
+	const content = json.encode({
 		version = 1,
 		totalExecutable = totalExecutable,
 		totalCovered = totalCovered,
-		percent = totalExecutable > 0 and totalCovered / totalExecutable * 100 or 0,
+		percent = percentOf(totalCovered, totalExecutable),
 		packages = reports,
-	}
-	const content = json.encode(data)
-	if not content then
-		errors.raise("Failed to encode the coverage")
-	end
-	if not fs.write(jsonPath, content) then
-		errors.raise("Failed to write " .. jsonPath)
-	end
+	})
+	if not fs.write(jsonPath, content) then errors.raise("Failed to write " .. jsonPath) end
 	console.success("Wrote " .. console.path(jsonPath), "coverage")
 end
 

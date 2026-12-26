@@ -1,0 +1,97 @@
+const test = require("lde-test")
+const fs = require("fs")
+const path = require("path")
+const process = require("process")
+const sea = require("sea")
+const target = require("lde-core.base.target")
+const extensions = require("lde-core.native.extensions")
+const staticLibrary = require("lde-core.native.static-library")
+const toolchain = require("lde-core.native.toolchain")
+const project = require("tests.lib.project")
+
+const EXTENSION = assert(extensions.extsFor(extensions.hostPlatform())[1])
+const IS_X64 = jit.arch == "x64"
+
+---@param machine integer
+---@return string
+local function elf(machine) return "\127ELF\2\1\1" .. ("\0"):rep(9) .. string.char(1, 0, machine, 0) end
+
+const OWN_OBJECT = elf(IS_X64 and 62 or 183)
+
+--- A package with a compiled library, and files beside it in target/<name>.
+---@param name string
+---@param library string
+---@param files table<string, string>
+---@return lde.Package
+---@return string outputDir
+local function create(name, library, files)
+	const package, dir = project.create(name, {}, { ["src/one.c"] = "int lde_one(void) { return 1; }" })
+	const outputDir = path.join(dir, "target", name)
+	project.write(path.join(name, "target", name), files)
+	fs.mkdirAll(outputDir)
+	const args = { "-shared", "-o", path.join(outputDir, library), path.join(dir, "src", "one.c") }
+	if jit.os ~= "Windows" then args[#args + 1] = "-fPIC" end
+	const code, _, err = process.exec(toolchain.getCCBin(), args)
+	test.equal(code, 0, err)
+	return package, outputDir
+end
+
+---@param package lde.Package
+---@param extension string?
+---@return lde.staticlib.Collected
+local function collect(package, extension)
+	return staticLibrary.collect(package, extensions.scan(package:getModulesDir(), {
+		exts = { extension or EXTENSION }, rootName = package:getName(), excludesFor = || -> nil,
+	}))
+end
+
+test.it("links the objects build.lua told about, and embeds a library it knows nothing about", function()
+	const package, outputDir = create("told", "one." .. EXTENSION, { ["one.o"] = OWN_OBJECT })
+	const unknown = collect(package)
+	test.equal(#unknown.shared, 1)
+	test.includes(unknown.fellBack[1]?.reason or "", "no object files")
+
+	staticLibrary.writeMeta(outputDir, "one." .. EXTENSION, { objects = { "one.o" }, libs = { "-lm" }, libdirs = {} })
+	const known = collect(package)
+	test.equal(known.fellBack[1]?.reason, nil)
+	test.equal(#known.shared, 0)
+	test.equal(path.basename(known.objects[1] or ""), "one.o")
+	test.equal(known.artifacts[1]?.symbols[1]?.name, "lde_one")
+end)
+
+test.it("refuses objects of another architecture", function()
+	const package, outputDir = create("foreign", "one." .. EXTENSION, {})
+	staticLibrary.writeMeta(outputDir, "one." .. EXTENSION, { objects = { "one.o" }, libs = {}, libdirs = {} })
+	target.set(assert(sea.getTarget("linux-aarch64")))
+	const reasons = {} ---@type table<string, string>
+	const objects = {
+		["ELF x86"] = elf(62), ["ELF arm"] = elf(183),
+		["Mach-O x86"] = "\207\250\237\254\7\0\0\1", ["Mach-O arm"] = "\207\250\237\254\12\0\0\1",
+		["COFF x86"] = "\100\134", ["COFF arm"] = "\100\170",
+	}
+	const isDone, err = pcall(function()
+		for name, content in pairs(objects) do
+			fs.write(path.join(outputDir, "one.o"), content)
+			reasons[name] = collect(package).fellBack[1]?.reason or "none"
+		end
+	end)
+	target.set(nil)
+	test.truthy(isDone, tostring(err))
+	for name, reason in pairs(reasons) do
+		test.equal(reason, name:find("arm") and "none" or "objects were built for x86_64, not aarch64", name)
+	end
+end)
+
+test.it("finds the objects in the files of CMake, also of a library with a version in its name", function()
+	const package = create("ninja", "libone.dylib", {
+		["build/CMakeCache.txt"] = "CMAKE_BUILD_TYPE:STRING=Release\n",
+		["build/one.o"] = OWN_OBJECT, ["build/other.o"] = OWN_OBJECT,
+		["build/build.ninja"] = "build lib/libone.4.8.0.dylib: C_LINKER one.o\n\tLINK_LIBRARIES = -framework Foo -weak_framework Bar -lm\n"
+			.. "build lib/libone-extra.1.dylib: C_LINKER other.o\n\tLINK_LIBRARIES = -lz\n"
+			.. "build lib/libone.4.dylib lib/libone.dylib: CMAKE_SYMLINK_LIBRARY lib/libone.4.8.0.dylib\n",
+	})
+	const found = collect(package, "dylib")
+	test.equal(found.fellBack[1]?.reason, nil)
+	test.equal(#found.objects, 1)
+	test.deepEqual(found.libs, { "-Wl,-framework,Foo", "-Wl,-weak_framework,Bar", "-lm" })
+end)

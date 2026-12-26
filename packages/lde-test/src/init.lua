@@ -1,32 +1,19 @@
 ---@meta
 
----@alias lde.test.Result
---- | { name: string, ok: true, ms?: integer }
---- | { name: string, ok: false, error: string, ms?: integer }
---- | { name: string, ok: true, skipped: true }
-
---- Told what happens while the tests of a file run.
----@class lde.test.Reporter
----@field onStart? fun(name: string): any # What it returns is handed to `onPass` or `onFail`.
----@field onPass? fun(name: string, handle: any)
----@field onFail? fun(name: string, err: string, handle: any)
----@field onSkip? fun(name: string)
-
 --- Optional trailing context message is appended to the failure output.
 ---@class lde.test
 ---@field it fun(name: string, fn: fun())
 ---@field skip fun(name: string, fn: fun()?)
 ---@field afterEach fun(fn: fun())
 ---@field afterAll fun(fn: fun())
----@field run fun(reporter?: lde.test.Reporter): lde.test.Result[]
 ---@field includes fun(haystack: string, needle: string, msg?: string)
 ---@field greater fun(a: number, b: number, msg?: string)
 ---@field less fun(a: number, b: number, msg?: string)
 ---@field greaterEqual fun(a: number, b: number, msg?: string)
 ---@field lessEqual fun(a: number, b: number, msg?: string)
----@field count fun(tbl: table): number
----@field match fun(actual: table, expected: table, msg?: string)
----@field errors fun(fn: fun(), expected?: any, msg?: string) # fn must throw; with expected, the error must match it
+---@field count fun(entries: table<unknown, unknown>): integer
+---@field match fun(actual: table<unknown, unknown>, expected: table<unknown, unknown>, msg?: string)
+---@field errors fun(fn: fun(), expected?: unknown, msg?: string) # fn must throw; with expected, the error must match it
 local test = {}
 
 --- Runs the test only when `condition` is false; the callback is skipped otherwise.

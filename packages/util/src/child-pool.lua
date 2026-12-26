@@ -1,98 +1,99 @@
---- Runs lde once for each of several items, some at the same time. Each child writes what it found out to a JSON
---- file. What it prints is not shown, but handed to the caller.
+--- Runs lde itself for each of some items, several at once. Each process writes a JSON file with its results, and
+--- has a temporary directory of its own, so that they do not get in each other's way.
 const env = require("env")
 const fs = require("fs")
 const json = require("json")
 const path = require("path")
 const process = require("process")
-
 const system = require("util.system")
+const temporary = require("util.temporary")
 
----@class lde.childPool.Options<T, R>
+const POLL_MILLISECONDS = 2
+
+const childPool = { sleep = system.sleep }
+
+--- What became of a process.
+---@class lde.childPool.Ended
+---@field results table<string, unknown>? # What it wrote. Nothing after a crash.
+---@field error string? # Why there are no results.
+---@field output string
+
+---@class lde.childPool.Options<T>
 ---@field items T[]
 ---@field jobs integer
----@field pollMs number
----@field prefix string # Of the name of a temporary directory.
----@field argvFor fun(item: T, resultFile: string): string[]
----@field spawnErrorResult fun(item: T, err: string?): R # The result of a child that could not be started.
----@field tick fun()? # Called while waiting.
----@field onDone fun(item: T, result: R?, output: string, exitCode: number?) # Without a result if the child left none.
+---@field arguments fun(item: T, resultsFile: string): string[]
+---@field onEnd fun(item: T, ended: lde.childPool.Ended)
+---@field onTick (fun())? # Called while waiting.
 
----@class lde.childPool.Entry<T, R>
+---@class lde.childPool.Running<T>
 ---@field item T
 ---@field child process.Child?
----@field resultFile string
----@field result R?
+---@field error string? # Why there is no child.
+---@field directory string # For temporary files. The results are beside it.
 
-const childPool = {}
+---@param file string
+---@return table<string, unknown>?
+local function readResults(file)
+	const isDone, results = pcall(json.decode, fs.read(file) or "")
+	return isDone and type(results) == "table" and results or nil
+end
 
----@generic T, R
----@param options lde.childPool.Options<T, R>
----@param item T
----@param resultFile string
----@return lde.childPool.Entry<T, R>
-local function start(options, item, resultFile)
-	const child, err = process.spawn(assert(env.execPath(), "no executable path"), options.argvFor(item, resultFile),
-		{ stdout = "pipe", stderr = "pipe" })
+---@param running lde.childPool.Running<unknown>
+---@return lde.childPool.Ended
+local function waitFor(running)
+	const child = running.child
+	if not child then
+		return { output = "", error = "the test process could not be started: " .. (running.error or "unknown error") }
+	end
+	const exitCode, stdout, stderr = child:wait()
+	const results = readResults(running.directory .. ".json")
+	temporary.remove(running.directory)
 	return {
-		item = item, child = child, resultFile = resultFile,
-		result = not child and options.spawnErrorResult(item, err) or nil,
+		results = results,
+		-- After a crash or an os.exit the exit code may be all there is.
+		error = not results and "the test process ended early with exit code " .. tostring(exitCode) or nil,
+		output = (stdout or "") .. (stderr or ""),
 	}
 end
 
----@param file string
----@return unknown
-local function readResult(file)
-	const content = fs.read(file)
-	if not content then return nil end
-	const isDecoded, result = pcall(json.decode, content)
-	return isDecoded and type(result) == "table" and result or nil
-end
-
----@generic T, R
----@param options lde.childPool.Options<T, R>
----@param entry lde.childPool.Entry<T, R>
----@return boolean isDone
-local function finish(options, entry)
-	const child = entry.child
-	if not child then
-		options.onDone(entry.item, entry.result, "", nil)
-		return true
-	end
-	const exitCode = child:poll()
-	if exitCode == nil then return false end
-	const _, stdout, stderr = child:wait()
-	options.onDone(entry.item, readResult(entry.resultFile) --[[@as R?]], (stdout or "") .. (stderr or ""), exitCode)
-	return true
-end
-
----@generic T, R
----@param options lde.childPool.Options<T, R>
+--- Returns when all of them have ended.
+---@generic T
+---@param options lde.childPool.Options<T>
 function childPool.run(options)
-	const scratch = path.join(env.tmpdir(), options.prefix .. "-" .. system.uniqueSuffix())
-	fs.mkdirAll(scratch)
-
-	const running = {} ---@type lde.childPool.Entry<T, R>[]
+	const executable = assert(env.execPath(), "no executable path")
+	const items = options.items
+	const scratch = temporary.make()
+	const running = {} ---@type lde.childPool.Running<T>[]
 	local started = 0
-	repeat
-		while started < #options.items and #running < options.jobs do
-			started += 1
-			running[#running + 1] = start(options, options.items[started], path.join(scratch, started .. ".json"))
-		end
-		local hasFinished = false
+
+	local function start()
+		started += 1
+		const item = items[started]
+		const directory = path.join(scratch, tostring(started))
+		fs.mkdir(directory)
+		const child, err = process.spawn(executable, options.arguments(item, directory .. ".json"), {
+			-- Nobody could tell which of them reads the terminal.
+			stdin = "", stdout = "pipe", stderr = "pipe",
+			env = temporary.variables(directory),
+		})
+		running[#running + 1] = { item = item, child = child, error = err, directory = directory }
+	end
+
+	while started < #items or #running > 0 do
+		while started < #items and #running < options.jobs do start() end
+		local hasEnded = false
 		for index = #running, 1, -1 do
-			if finish(options, running[index]) then
+			const entry = running[index]
+			if not entry.child or entry.child:poll() then
+				hasEnded = true
 				table.remove(running, index)
-				hasFinished = true
+				options.onEnd(entry.item, waitFor(entry))
 			end
 		end
-		if not hasFinished and #running > 0 then
-			if options.tick then options.tick() end
-			system.sleep(options.pollMs)
-		end
-	until #running == 0 and started == #options.items
-
-	fs.rmdir(scratch)
+		if options.onTick then options.onTick() end
+		if not hasEnded then system.sleep(POLL_MILLISECONDS) end
+	end
+	temporary.remove(scratch)
 end
 
 return childPool

@@ -2,68 +2,46 @@
 const process = require("process")
 
 const errors = require("lde-core.base.error")
-const toolchain = require("lde-core.native.toolchain")
+const shell = require("lde-core.native.shell")
 
 const script = {}
 
---- Quote a single argument for the shell that will run the script so it is
---- received verbatim: POSIX sh single quotes, cmd.exe double quotes.
----@param arg string
----@param isCmd boolean? # cmd.exe escaping instead of POSIX
-local function shellQuote(arg, isCmd)
-	if isCmd then
-		return '"' .. arg:gsub('"', '""') .. '"'
-	end
-	return "'" .. arg:gsub("'", "'\\''") .. "'"
+--- Makes one argument of a text, whatever is in it.
+---@param text string
+---@param isCmd boolean? # For cmd.exe.
+---@return string
+function script.quote(text, isCmd)
+	if isCmd then return '"' .. text:gsub('"', '""') .. '"' end
+	return "'" .. text:gsub("'", "'\\''") .. "'"
 end
 
---- Quotes one argument for the shell `getScriptShell` returned (cmd.exe doubles
---- quotes; POSIX single-quotes).
----@param arg string
----@param isCmd boolean?
----@return string
-script.quote = shellQuote
+---@param text string?
+---@return string?
+local function unlessEmpty(text) return text ~= "" and text or nil end
 
 ---@param package lde.Package
----@param name string # Name of a script defined in lde.json scripts table
----@param isCapture boolean? # If true, isCapture stdout/stderr instead of inheriting them
----@param args string[]? # Extra args appended to the script command (e.g. from `-- <args>`)
----@return boolean?
----@return string?
-function script.run(package, name, isCapture, args)
-	const scripts = package:readConfig().scripts
-	if not scripts or not scripts[name] then
-		errors.raise("No script named '" .. name .. "' in lde.json")
-	end ---@cast scripts -nil
-	const opts = { cwd = package:getDir() }
-	if not isCapture then
-		opts.stdout = "inherit"
-		opts.stderr = "inherit"
-	end
+---@param name string # In lde.json.
+---@param isCaptured boolean? # Return what it prints, instead of showing it.
+---@param args string[]? # Added to the command.
+---@return boolean isDone
+---@return string? output # Or why it failed.
+function script.run(package, name, isCaptured, args)
+	local command = package:readConfig().scripts?.[name]
+	if not command then errors.raise("No script named '" .. name .. "' in lde.json") end
 
-	local cmd = scripts[name]
-	local _, _, isCmd = toolchain.getScriptShell()
-	if args and #args > 0 then
-		local quoted = {}
-		for i = 1, #args do
-			quoted[i] = shellQuote(args[i], isCmd)
-		end
-		cmd = cmd .. " " .. table.concat(quoted, " ")
-	end
+	const isCmd = select(3, shell.getScriptShell())
+	for _, arg in ipairs(args or {}) do command ..= " " .. script.quote(arg, isCmd) end
 
-	-- cmd.exe re-parses the line with its own quote rules, so pass it through
-	-- verbatim instead of the MSVCRT-style per-arg escaping process applies on
-	-- Windows; getShellExec also compensates for /c's quote stripping.
-	const shellBin, shellArgs, isCmdShell = toolchain.getShellExec(cmd)
-	if isCmdShell then opts.unsafe = true end
-
-	const code, stdout, stderr = process.exec(shellBin, shellArgs, opts)
-	if code == 0 then return true, stdout or stderr end
-	-- process.exec returns empty strings (not nil) when the child wrote nothing;
-	-- treat those as absent so a silent failure reports its exit code.
-	if stdout and stdout ~= "" then return nil, stdout end
-	if stderr and stderr ~= "" then return nil, stderr end
-	return nil, "Script exited with " .. (code and ("exit code " .. tostring(code)) or "an unknown error")
+	const stream = isCaptured and "pipe" or "inherit"
+	const program, arguments = shell.getShellExec(command)
+	const exitCode, stdout, stderr = process.exec(program, arguments, {
+		cwd = package:getDir(), stdout = stream, stderr = stream,
+		-- cmd.exe has rules of its own for quotes, and `getShellExec` followed them already.
+		unsafe = isCmd,
+	})
+	if exitCode == 0 then return true, stdout or stderr end
+	return false, unlessEmpty(stdout) or unlessEmpty(stderr)
+		or "Script exited with " .. (exitCode and "exit code " .. exitCode or "an unknown error")
 end
 
 return script

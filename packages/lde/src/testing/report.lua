@@ -119,7 +119,7 @@ end
 function Report:add(results)
 	self.passed += results.total - results.failures
 	self.failed += results.failures
-	self.skipped += results.skipped or 0
+	self.skipped += results.skipped
 end
 
 --- Shows all results of a package at once.
@@ -130,14 +130,15 @@ function Report:package(pkg, results, output)
 	self.live:above(function()
 		io.write(output or "")
 		if results.external then
-			line(results.exitCode == 0 and "✓" or "✗", pkg:getName(), results.exitCode ~= 0 and "exit code " .. tostring(results.exitCode) or nil)
+			const exitCode = results.external.exitCode
+			line(exitCode == 0 and "✓" or "✗", pkg:getName(), exitCode ~= 0 and "exit code " .. exitCode or nil)
 		elseif results.error then
 			line("✗", pkg:getName())
 			print("    " .. results.error)
 		elseif #results.files == 0 then
 			line("-", pkg:getName(), "no tests found")
 		end
-		for _, file in ipairs(results.files or {}) do
+		for _, file in ipairs(results.files) do
 			self:printFile(pkg, file, verbosity.isVerbose, pkg:getName())
 		end
 		io.flush()
