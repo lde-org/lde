@@ -1,4 +1,3 @@
-const curl = require("curl-sys")
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
@@ -8,17 +7,16 @@ const gitUrl = require("lde-core.fetch.git-url")
 const gitRepository = require("lde-core.fetch.git-repository")
 const packages = require("lde-core.package")
 const publish = require("lde.github.publish")
+const downloads = require("lde-core.fetch.download")
 const registry = require("lde-core.fetch.registry")
 const sha256 = require("util.sha256")
-
-const TIMEOUT_SECONDS = 120
 
 ---@param url string
 ---@return string sha256
 ---@return integer size
 local function hashArchive(url)
 	const file = path.join(env.tmpdir(), "lde-publish-" .. require("util.system").uniqueSuffix())
-	const isDone, err = curl.download(url, file, { url = url, timeout = TIMEOUT_SECONDS })
+	const isDone, err = downloads.file(url, file)
 	const content = isDone and fs.read(file) or nil
 	fs.delete(file)
 	if not content then errors.raise("Could not download " .. url .. ": " .. (err or "unknown error")) end

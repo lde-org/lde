@@ -2,7 +2,7 @@
 	"name": "lde-build",
 	"version": "0.1.0",
 	"dependencies": {
-		"curl-sys": { "version": "^0.1.11" },
+		"fetch": { "version": "^0.1.0" },
 		"fs": { "version": "^0.3.7" },
 		"path": { "version": "^0.1.1" },
 		"archive": { "version": "^0.1.0" },

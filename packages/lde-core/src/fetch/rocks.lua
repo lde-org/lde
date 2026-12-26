@@ -12,7 +12,6 @@ const cache = require("lde-core.fetch.cache")
 const freshness = require("lde-core.fetch.freshness")
 const collectNames = require("lde-core.fetch.rock-names")
 
-const curl = util.lazy(|| -> require("curl-sys"))
 const Archive = util.lazy(|| -> require("archive"))
 
 const client = {}
@@ -46,15 +45,12 @@ function client.getResolutionStamp()
 	return ("%s\n%d\n%s\n%d"):format(urls, modifiedAt(urls), manifest, modifiedAt(manifest))
 end
 
+---@param response fetch.Response
 ---@return string? raw
 ---@return string? err
-local function downloadManifest()
-	const response, err = curl().get(MANIFEST_URL)
-	if not response then return nil, "Failed to fetch manifest: " .. (err or "") end
-	if response.status ~= 200 then return nil, "Failed to fetch manifest: luarocks.org answers " .. response.status end
-	const raw, readError = Archive().new(response.body):read(MANIFEST_ENTRY)
-	if not raw then return nil, "Failed to read manifest from zip: " .. (readError or "") end
-	return raw
+local function unzip(response)
+	const raw, err = Archive().new(response.body):read(MANIFEST_ENTRY)
+	return raw, not raw and "it cannot be unpacked: " .. (err or "") or nil
 end
 
 local loadedManifest ---@type rocked.Manifest?
@@ -70,21 +66,21 @@ function client.getManifest(isNewestNeeded)
 
 	const file, release = manifestPath(), manifestReleasePath()
 	const known = fs.read(file)
+	const activity = progress.start("Reading the list of rocks")
+	local newer, err = freshness.getNewer(release, MANIFEST_URL, isNewestNeeded and NEWEST_SECONDS or MANIFEST_SECONDS, known ~= nil)
 	local raw = known
-	if not known or freshness.isOutdated(release, MANIFEST_URL, isNewestNeeded and NEWEST_SECONDS or MANIFEST_SECONDS) then
-		const activity = progress.start("Reading the list of rocks")
-		const fingerprint = freshness.getFingerprint(MANIFEST_URL)
-		const downloaded, err = downloadManifest()
-		activity:finish(downloaded and "Read the list of rocks" or nil)
-		-- An old list is better than none.
-		raw = downloaded or known
-		if not raw then return nil, err end
-		if downloaded then
-			cache.write(file, downloaded)
-			freshness.remember(release, fingerprint)
+	if newer then
+		raw, err = unzip(newer)
+		if raw then
+			cache.write(file, raw)
+			freshness.remember(release, freshness.fingerprintOf(newer))
 		end
 	end
-	if not loadedManifest or raw ~= known then loadedManifest = manifests.Manifest.new(assert(raw)) end
+	activity:finish()
+	-- An old list is better than none.
+	raw = raw or known
+	if not raw then return nil, "Failed to fetch the list of rocks: " .. (err or "unknown error") end
+	if not loadedManifest or raw ~= known then loadedManifest = manifests.Manifest.new(raw) end
 	return loadedManifest
 end
 

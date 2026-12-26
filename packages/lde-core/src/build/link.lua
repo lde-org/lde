@@ -6,6 +6,8 @@ const uniqueSuffix = require("util.system").uniqueSuffix
 
 const link = {}
 
+const sources = {} ---@type table<string, string> # By the place of the link.
+
 local leadsTo ---@type fun(place: string, source: string): boolean
 
 -- The names are our own, as another module may declare the same functions with other types.
@@ -51,15 +53,41 @@ else
 	end
 end
 
+--- Windows cannot delete a library which is loaded, but it can rename it. The next build deletes it then.
+---@param dir string
+function link.clear(dir)
+	fs.rmdir(dir)
+	if not fs.isdir(dir) then return end
+	for name in fs.scan(dir, "**") do
+		const file = path.join(dir, name)
+		if not name:find("%.lde%-old$") then
+			const aside = file .. ".lde-old"
+			fs.delete(aside)
+			fs.move(file, fs.exists(aside) and aside .. "-" .. os.time() or aside)
+		end
+	end
+end
+
+--- Where a link leads to which this process made, or found to be right.
+---@param place string
+---@return string?
+function link.getSource(place) return sources[place] end
+
 --- Makes `place` a link to the source. Another process may load a module through the old link at this moment, so it
 --- is replaced by a rename, and left alone if it is right already.
 ---@param source string
 ---@param place string
 function link.update(source, place)
+	sources[place] = source
 	const isLink = fs.islink(place)
 	if isLink and leadsTo(place, source) then return end
 	if not isLink then
-		if fs.isdir(place) then fs.rmdir(place) end
+		if fs.isdir(place) then link.clear(place) end
+		if fs.isdir(place) then
+			-- A program still runs with a library in there. It gets the files, and becomes a link the next time.
+			fs.copy(source, place)
+			return
+		end
 		fs.mkdirAll(path.dirname(place))
 		fs.mklink(source, place)
 		return

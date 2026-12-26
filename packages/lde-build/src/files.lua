@@ -1,6 +1,6 @@
 --- What a build script does with files. All paths are relative to the output directory.
 const archive = require("archive")
-const curl = require("curl-sys")
+const fetch = require("fetch")
 const fs = require("fs")
 const path = require("path")
 
@@ -15,8 +15,9 @@ Files.__index = Files
 ---@param url string
 ---@return string
 function Files:fetch(url)
-	const response, err = curl.get(url, { url = url, timeout = FETCH_SECONDS })
+	const response, err = fetch(url, { timeout = FETCH_SECONDS })
 	if not response then error("failed to fetch " .. url .. ": " .. (err or "unknown error")) end
+	if not response.ok then error("failed to fetch " .. url .. ": HTTP " .. response.status) end
 	return response.body
 end
 

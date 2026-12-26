@@ -9,11 +9,13 @@ const rock = require("lde-core.install.source.rock")
 ---@class lde.install.File
 ---@field url string
 ---@field file string
+---@field isOptional boolean? # It goes on without it, only slower.
 
 ---@interface lde.install.Source
 ---@field key string # The same for all entries which mean the same source.
 ---@field metadata fun(self: Self): lde.install.File? # A small file which says what the package depends on, if it is not here yet.
 ---@field dependencies fun(self: Self): table<string, lde.Dependency>? # From the metadata. nil if there is none: then only the package knows.
+---@field needsCompiler fun(self: Self): boolean # As far as its metadata says so.
 ---@field isFetched fun(self: Self): boolean # Whether it can be opened.
 ---@field content fun(self: Self): lde.install.File? # What has to be downloaded for `fetch`, if it is not here yet. A rock may not know that without its metadata.
 ---@field fetch fun(self: Self, activity: lde.Activity?): boolean?, string? # Unpacks or clones it.

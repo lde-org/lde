@@ -3,7 +3,7 @@ const fs = require("fs")
 const path = require("path")
 
 const context = require("lde-core.build.rock.context")
-const library = require("lde-build.library")
+const store = require("lde-core.build.rock.store")
 const toolchain = require("lde-core.native.toolchain")
 
 const native = {}
@@ -11,14 +11,17 @@ const native = {}
 --- What LuaJIT would say about itself, for modules that ask before they include its header.
 const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501" }
 
+--- A rock may bring a function of a newer Lua itself, which LuaJIT has as well. Its own comes first, and is taken.
+const OWN_FIRST = "-Wl,--allow-multiple-definition"
+
 --- Flags which each platform needs in addition.
 const PLATFORM_FLAGS = { ---@type table<string, { compile: string[], link: string[] }>
-	web = { compile = {}, link = { "-r", "-nostdlib" } },
+	web = { compile = { "-O2" }, link = { "-r", "-nostdlib" } },
 	-- compat-5.3 believes that strerror_r exists, but there is only strerror_s.
-	windows = { compile = { "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1" }, link = { "-shared" } },
-	macos = { compile = { "-fPIC" }, link = { "-shared", "-fPIC", "-undefined", "dynamic_lookup" } },
+	windows = { compile = { "-O2", "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1" }, link = { "-shared", OWN_FIRST } },
+	macos = { compile = { "-O2", "-fPIC" }, link = { "-shared", "-fPIC", "-undefined", "dynamic_lookup" } },
 }
-const OTHER_FLAGS = { compile = { "-fPIC" }, link = { "-shared", "-fPIC" } }
+const OTHER_FLAGS = { compile = { "-O2", "-fPIC" }, link = { "-shared", "-fPIC", OWN_FIRST } }
 
 --- LuaRocks accepts one string for a list of one.
 ---@param value string|string[]?
@@ -83,12 +86,12 @@ function native.getOptions(rockContext, module, output)
 		compile = compile,
 		sources = sources,
 		libraries = libraries,
-		getLinkArguments = function(objects)
+		getLinkArguments = function(objects, file)
 			const args = {} ---@type string[]
 			append(args, target)
 			append(args, flags.link)
 			append(args, objects)
-			append(args, { path.join(luajitDir, "lib", "liblde_stub.a"), "-o", output })
+			append(args, { path.join(luajitDir, "lib", "liblde_stub.a"), "-o", file })
 			-- For the web, the link of the app needs the libraries, not this one.
 			if platform ~= "web" then append(args, libraries) end
 			return args
@@ -98,15 +101,16 @@ end
 
 --- Starts to compile all modules.
 ---@param rockContext lde.build.RockContext
----@return table<string, lde.build.Job> # By module.
+---@return table<string, lde.build.Pending> # By module.
 function native.start(rockContext)
 	-- LuaJIT looks for .so on macOS as well, and rocks rely on it.
 	const extension = jit.os == "Windows" and ".dll" or ".so"
-	const jobs = {} ---@type table<string, lde.build.Job>
+	const sourceDir = next(rockContext.rock.spec.external_dependencies or {}) == nil and rockContext.dir or nil
+	const jobs = {} ---@type table<string, lde.build.Pending>
 	for name, module in pairs(rockContext.rock.files.nativeModules) do
 		const output = path.join(rockContext.modulesDir, (name:gsub("%.", path.separator)) .. extension)
 		fs.mkdirAll(path.dirname(output))
-		jobs[name] = library.start(native.getOptions(rockContext, module, output))
+		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name)
 	end
 	return jobs
 end

@@ -12,7 +12,7 @@ const features = require("lde-core.package.features")
 const build = require("lde-core.build")
 const display = require("lde-core.install.display")
 
-const POLL_MILLISECONDS = 20
+const POLL_MILLISECONDS = 2
 
 ---@class lde.install.Scheduler
 ---@field changes integer # How many packages were built, or were not there before.
@@ -35,7 +35,8 @@ end
 ---@return boolean
 function Scheduler:isReady(node)
 	const rock = assert(node.package).rock
-	if rock and not rock:hasBuildDependencies() then return true end
+	-- Its rockspec lists all it is made of. Any other backend may use what its dependencies built.
+	if rock and rock:isBuiltin() then return true end
 	for alias in pairs(node.dependencies or {}) do
 		const needed = self.byAlias[alias]
 		if needed and needed.isWanted and needed.state ~= "done" then return false end

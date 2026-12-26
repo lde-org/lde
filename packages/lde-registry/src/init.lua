@@ -17,7 +17,7 @@ const LOCK_SECONDS = 30
 ---@field free fun(self: lde.Registry.Repository)
 
 ---@class lde.Registry.Git
----@field clone fun(url: string, dir: string): lde.Registry.Repository?, string?
+---@field clone fun(url: string, dir: string, branch: string?, depth: integer?): lde.Registry.Repository?, string?
 ---@field open fun(dir: string): lde.Registry.Repository?, string?
 
 ---@class lde.Registry.Options
@@ -63,7 +63,12 @@ function Registry:clone(dir, isReplacing)
 	-- Several processes may start together without a local copy. Each clones beside its place, and the first one
 	-- moves its clone there: nobody ever sees half of one.
 	const staging = dir .. ".tmp" .. uniqueSuffix()
-	const repo, err = self.git().clone(self.url, staging)
+	-- Without its history, if the server can do that. One on this machine cannot.
+	local repo, err = self.git().clone(self.url, staging, nil, 1)
+	if not repo and err and err:find("shallow", 1, true) then
+		fs.rmdir(staging)
+		repo, err = self.git().clone(self.url, staging)
+	end
 	if not repo then
 		fs.rmdir(staging)
 		self.raise("Failed to clone lde registry: " .. (err or "unknown error"))

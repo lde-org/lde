@@ -56,7 +56,7 @@ local function getVariables(luajitDir, modulesDir, platform)
 		-- Some rocks look for Lua by themselves (cqueues). They must not find the one of the system.
 		CPPFLAGS = "-I" .. include,
 		-- Set in any case, as a command may use it without asking.
-		CFLAGS = isPositionIndependent and "-fPIC" or "",
+		CFLAGS = isPositionIndependent and "-O2 -fPIC" or "-O2",
 		LIBFLAG = LIBRARY_FLAGS[platform] or "-shared",
 		INST_LIBDIR = modules,
 		INST_LUADIR = modules,
@@ -75,7 +75,7 @@ function context.new(rock, outputDir)
 	const platform = target and target.platform or HOST_PLATFORMS[jit.os] or "unix"
 	const modulesDir = path.dirname(outputDir)
 	-- LuaJIT may have to be downloaded, which would be for nothing if there is only Lua to copy.
-	const luajitDir = rock:hasBuildDependencies() and assert(builder.get():getLuajitPath(target)) or ""
+	const luajitDir = rock:needsCompiler() and assert(builder.get():getLuajitPath(target)) or ""
 	const variables = getVariables(luajitDir, modulesDir, platform)
 	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?")
 	if not found then return nil, err end

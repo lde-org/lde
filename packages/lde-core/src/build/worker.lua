@@ -18,7 +18,7 @@ const verbosity = require("lde-core.base.verbosity")
 const worker = {}
 
 --- What `lde __build-protocol` prints. To be increased whenever a build.lua has to run in another way.
-worker.PROTOCOL = "2"
+worker.PROTOCOL = "3"
 
 const isUsable = {} ---@type table<string, boolean>
 
@@ -50,14 +50,16 @@ end
 ---@param package lde.Package
 ---@param dest string
 ---@param dependencies table<string, string>
+---@param modulesDir string
 ---@param inputs lde.Stamp # Written when it is done.
 ---@return lde.build.Deferred
-function worker.start(executable, package, dest, dependencies, inputs)
+function worker.start(executable, package, dest, dependencies, modulesDir, inputs)
 	fs.mkdirAll(dest) -- A process cannot start in a directory that does not exist.
 	-- The worker opens the package again, so it does not know what the install found out about it.
 	const variables = {
 		LDE_FEATURES = json.encode(package:getFeatures()),
 		LDE_DEPS = json.encode(dependencies),
+		LDE_MODULES_DIR = modulesDir,
 	}
 	if verbosity.isVerbose then variables.LDE_VERBOSE = "1" end
 	const child, err = process.spawn(executable, { "__build-pkg", package:getDir(), dest, toolchain.getTargetKey() },
@@ -104,7 +106,7 @@ local function build(packageDir, outputDir, targetName, capture)
 		for _, feature in pairs(readVariable("LDE_FEATURES")) do features[#features + 1] = feature end
 		package:setFeatures(features)
 	end
-	const isDone, err = script.run(package, outputDir, readVariable("LDE_DEPS"), capture)
+	const isDone, err = script.run(package, outputDir, readVariable("LDE_DEPS"), assert(env.var("LDE_MODULES_DIR")), capture)
 	if not isDone then error(err or "build failed", 0) end
 end
 

@@ -49,6 +49,19 @@ function dirs.getRockspecCacheDir() return path.join(dirs.getDir(), "rockspecs")
 
 function dirs.getToolsDir() return path.join(dirs.getDir(), "tools") end
 
+--- Packages which were built from their build.lua, see `build.shared`.
+function dirs.getBuildsDir() return path.join(dirs.getCacheDir(), "builds") end
+
+--- Whether a directory is one of those that all projects use. What is in these never changes.
+---@param dir string
+---@return boolean
+function dirs.isShared(dir)
+	for _, root in ipairs({ dirs.getGitCacheDir(), dirs.getTarCacheDir(), dirs.getBuildsDir() }) do
+		if dir:sub(1, #root + 1) == root .. path.separator then return true end
+	end
+	return false
+end
+
 --- The compiler for Windows.
 function dirs.getMingwDir() return path.join(dirs.getDir(), "mingw") end
 

@@ -6,17 +6,38 @@ const git2 = util.lazy(|| -> require("git2-sys"))
 
 const repository = {}
 
+--- What a server may call a branch or a tag. A tag can be an object of its own: "^{}" is the commit it is for.
+---@param ref string? # By default HEAD.
+---@return string[]
+local function getNames(ref)
+	if not ref or ref == "" or ref == "HEAD" then return { "HEAD" } end
+	return { "refs/heads/" .. ref, "refs/tags/" .. ref .. "^{}", "refs/tags/" .. ref }
+end
+
+--- Finds a commit in the list of refs with which a server of git answers over HTTP. Its lines look like
+--- "003f<commit> refs/heads/master".
+---@param text string
+---@param ref string? # By default HEAD.
+---@return string?
+function repository.findRef(text, ref)
+	const commits = {} ---@type table<string, string>
+	for hash, name in text:gmatch("(%x+) ([^%s%z]+)") do
+		if #hash >= 40 then commits[name] = commits[name] or hash:sub(-40) end
+	end
+	for _, name in ipairs(getNames(ref)) do
+		if commits[name] then return commits[name] end
+	end
+	return nil
+end
+
 --- The commit of a branch or of a tag.
 ---@param url string
 ---@param ref string? # By default HEAD.
 ---@return string? commit
 ---@return string? err
 function repository.resolveGitRef(url, ref)
-	-- A tag can be an object of its own. "^{}" is the commit it is for.
-	const names = (not ref or ref == "" or ref == "HEAD") and { "HEAD" }
-		or { "refs/heads/" .. ref, "refs/tags/" .. ref .. "^{}", "refs/tags/" .. ref }
 	local err ---@type string?
-	for _, name in ipairs(names) do
+	for _, name in ipairs(getNames(ref)) do
 		local commit
 		commit, err = git2().lsRemote(url, name)
 		if type(commit) == "string" then return commit end

@@ -3,15 +3,17 @@ const fs = require("fs")
 const path = require("path")
 const process = require("process")
 const semver = require("semver")
-const util = require("util")
 
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
 const json = require("lde-core.base.json")
 const ldeVersion = require("lde-core.base.version")
 const progress = require("lde-core.base.progress")
+const downloads = require("lde-core.fetch.download")
+const http = require("lde-core.fetch.http")
 
-const curl = util.lazy(|| -> require("curl-sys"))
+--- For the program, which has some megabytes.
+const TIMEOUT_SECONDS = 60 * 60
 
 const RELEASES = "https://api.github.com/repos/lde-org/lde/releases"
 const SYSTEMS = { Windows = "windows", Linux = "linux", OSX = "macos", BSD = "freebsd" } ---@type table<string, string>
@@ -36,9 +38,8 @@ end
 ---@param url string
 ---@return lde.upgrade.Release
 local function readRelease(url)
-	const response, err = curl().get(url, { headers = { ["User-Agent"] = "lde-upgrade" } })
+	const response, err = http.get(url, { headers = { ["User-Agent"] = "lde-upgrade" } })
 	if not response then errors.raise("Failed to fetch latest release: " .. (err or "unknown error")) end ---@cast response -nil
-	if response.status ~= 200 then errors.raise(("Failed to fetch release info: HTTP %d"):format(response.status)) end
 	const release, decodeErr = json.decode(response.body)
 	if not release or not release.tag_name or not release.assets then
 		errors.raise("Invalid release information received: " .. (decodeErr or "missing fields"))
@@ -53,7 +54,7 @@ end
 local function download(url, program, destination)
 	const archive, dir = destination .. ".zip", destination .. ".tmp"
 	const activity = progress.start("Downloading " .. program .. ".zip")
-	local isDone, err = curl().download(url, archive, { progress = activity:onDownload() })
+	local isDone, err = downloads.file(url, archive, activity:onDownload(), TIMEOUT_SECONDS)
 	activity:finish("Downloaded " .. program .. ".zip")
 	if isDone then isDone, err = require("archive").new(archive):extract(dir) end
 	if isDone then

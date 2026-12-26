@@ -1,6 +1,6 @@
 --- Requests to GitHub. All of its answers are JSON objects.
-const curl = require("curl-sys")
 const json = require("lde-core.base.json")
+const requests = require("lde-core.fetch.http")
 const version = require("lde-core.base.version")
 
 const TIMEOUT_SECONDS = 30
@@ -20,16 +20,15 @@ const http = {}
 ---@return lde.github.Response
 function http.send(method, url, headers, body)
 	headers["User-Agent"] = "lde/" .. version
-	const answer, err = curl.request({ method = method, url = url, headers = headers, body = body, timeout = TIMEOUT_SECONDS })
+	const answer, err = requests.request(url, { method = method, headers = headers, body = body, timeout = TIMEOUT_SECONDS })
 	if not answer then
 		return { status = 0, body = "", data = {}, error = err or "request to " .. url .. " failed" }
 	end
-	const data = json.decode(answer.body or "") or {}
-	const isFailure = answer.status < 200 or answer.status >= 300
+	const data = json.decode(answer.body) or {}
 	const explanation = json.asString(data.error_description) or json.asString(data.error) or json.asString(data.message)
 	return {
-		status = answer.status, body = answer.body or "", data = data,
-		error = isFailure and (explanation or "GitHub returned HTTP " .. answer.status) or nil,
+		status = answer.status, body = answer.body, data = data,
+		error = not answer.ok and (explanation or "GitHub returned HTTP " .. answer.status) or nil,
 	}
 end
 

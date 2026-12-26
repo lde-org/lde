@@ -15,6 +15,8 @@ const GitSource = require("lde-core.install.source.git")
 ---@interface lde.install.RemoteSource: lde.install.Source
 ---@field directory fun(self: Self): string
 
+const WITHOUT_COMPILER = { builtin = true, module = true, none = true } ---@type table<string, true>
+
 ---@class lde.install.RockSource
 ---@field key string
 ---@field private name string
@@ -64,9 +66,10 @@ end
 ---@return lde.install.File?
 function RockSource:metadata()
 	const url = self.rockspecUrl
-	if not url then return nil end
-	const file = rocks.rockspecCacheFile(url)
-	return not fs.exists(file) and { url = url, file = file } or nil
+	const file = url and rocks.rockspecCacheFile(url)
+	if url and file and not self.spec and not fs.exists(file) then return { url = url, file = file } end
+	const content = self:getContent()
+	return content and content:metadata()
 end
 
 ---@private
@@ -98,6 +101,17 @@ function RockSource:dependencies()
 	return dependencies
 end
 
+---@return boolean
+function RockSource:needsCompiler()
+	const build = self.spec?.build
+	if not build then return false end
+	if not WITHOUT_COMPILER[build.type or "builtin"] then return true end
+	for _, module in pairs(build.modules or {}) do
+		if type(module) ~= "string" or not module:find("%.lua$") then return true end
+	end
+	return false
+end
+
 ---@private
 ---@param source rocked.raw.Source
 ---@return lde.install.RemoteSource
@@ -110,7 +124,7 @@ function RockSource:createDeclared(source)
 			commit = locked.commit,
 			branch = locked.branch or source.branch or source.tag,
 			sha256 = locked.sha256,
-		})
+		}, nil, source.tag ~= nil)
 	end
 	return ArchiveSource.new({ archive = locked.archive or source.url, sha256 = locked.sha256 }, source)
 end

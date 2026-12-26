@@ -38,6 +38,8 @@ function ArchiveSource:metadata() return nil end
 
 function ArchiveSource:dependencies() return nil end
 
+function ArchiveSource:needsCompiler() return false end
+
 ---@return boolean
 function ArchiveSource:isFetched() return self.artifact:isFetched() end
 

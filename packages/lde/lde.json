@@ -9,7 +9,7 @@
 		"clap": { "version": "^0.1.0" },
 		"fs": { "version": "^0.3.7" },
 		"env": { "version": "0.1" },
-		"curl-sys": { "version": "^0.1.11" },
+		"fetch": { "version": "^0.1.0" },
 		"semver": { "version": "^0.1.0" },
 		"lde-core": { "path": "../lde-core" },
 		"winapi": { "version": "^0.1.0", "optional": true },

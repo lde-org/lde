@@ -17,7 +17,7 @@ const library = {}
 ---@field process process.Options
 ---@field compile string[] # Flags to compile a source with.
 ---@field sources string[]
----@field getLinkArguments fun(objects: string[]): string[]
+---@field getLinkArguments fun(objects: string[], output: string): string[]
 ---@field objects string[]? # Made by somebody else, absolute.
 ---@field libraries string[] # What a program needs that contains the objects: archives, and flags of the linker.
 
@@ -25,7 +25,12 @@ const library = {}
 ---@field place integer # Of its source. 0 is the link.
 ---@field child process.Child
 
---- A library which is being made. Call `poll` until it returns true, or `finish` to wait.
+--- Something which is being made. Call `poll` until it returns true, or `finish` to wait.
+---@interface lde.build.Pending
+---@field stderr string # Why it failed.
+---@field poll fun(self: Self): boolean
+---@field finish fun(self: Self): boolean
+
 ---@class lde.build.Job
 ---@field options lde.build.LibraryOptions
 ---@field stdout string
@@ -43,6 +48,11 @@ Job.__index = Job
 local function besideOutput(output, ...)
 	return path.join(path.dirname(output), ".lde-static", ...)
 end
+
+--- The list of the objects which a library consists of.
+---@param output string
+---@return string
+function library.getList(output) return besideOutput(output, path.basename(output) .. ".meta") end
 
 --- A directory for what belongs to one library only.
 ---@param output string
@@ -98,7 +108,7 @@ function Job:startNext()
 	end
 	if self.hasFailed or #self.running > 0 or self.next ~= #options.sources + 1 then return end
 	self.next += 1
-	self:run(options.linker or options.compiler, options.getLinkArguments(self.compiled), 0)
+	self:run(options.linker or options.compiler, options.getLinkArguments(self.compiled, options.output), 0)
 end
 
 ---@private
@@ -136,7 +146,7 @@ function Job:writeList()
 	for _, object in ipairs(options.objects or {}) do lines[#lines + 1] = "object " .. object end
 	for _, name in ipairs(options.libraries) do lines[#lines + 1] = "lib " .. name end
 	fs.mkdirAll(besideOutput(options.output))
-	assert(fs.write(besideOutput(options.output, artifact .. ".meta"), table.concat(lines, "\n") .. "\n"),
+	assert(fs.write(library.getList(options.output), table.concat(lines, "\n") .. "\n"),
 		"failed to write the list of objects of " .. artifact)
 end
 

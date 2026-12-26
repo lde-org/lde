@@ -9,6 +9,7 @@ const inputs = require("lde-core.build.inputs")
 const link = require("lde-core.build.link")
 const lock = require("lde-core.base.lock")
 const progress = require("lde-core.base.progress")
+const shared = require("lde-core.build.shared")
 const stamp = require("lde-core.build.stamp")
 const teal = require("lde-core.language.teal")
 const verbosity = require("lde-core.base.verbosity")
@@ -27,21 +28,6 @@ const WAIT_MILLISECONDS = 5
 ---@field finalize fun(): boolean?, string? # Has to be called then: finishes the build, or says why it failed.
 
 const build = {}
-
---- Windows cannot delete a library which is loaded, but it can rename it. The next build deletes it then.
----@param dir string
-local function clearOutput(dir)
-	fs.rmdir(dir)
-	if not fs.isdir(dir) then return end
-	for name in fs.scan(dir, "**") do
-		const file = path.join(dir, name)
-		if not name:find("%.lde%-old$") then
-			const aside = file .. ".lde-old"
-			fs.delete(aside)
-			fs.move(file, fs.exists(aside) and aside .. "-" .. os.time() or aside)
-		end
-	end
-end
 
 ---@param deferred lde.build.Deferred
 ---@return boolean?
@@ -93,12 +79,13 @@ end
 ---@param dest string
 ---@param current lde.Stamp
 ---@param isAsync boolean
+---@param modulesDir string
 ---@return lde.build.Deferred?
-local function runScript(package, dest, current, isAsync)
-	const dependencies = getScript().getDependencyDirs(package, dest)
+local function runScript(package, dest, current, isAsync, modulesDir)
+	const dependencies = getScript().getDependencyDirs(package, modulesDir)
 	const executable = isAsync and getWorker().find()
-	if executable then return getWorker().start(executable, package, dest, dependencies, current) end
-	start(package, dest, isAsync, capture -> getScript().run(package, dest, dependencies, capture))
+	if executable then return getWorker().start(executable, package, dest, dependencies, modulesDir, current) end
+	start(package, dest, isAsync, capture -> getScript().run(package, dest, dependencies, modulesDir, capture))
 	stamp.write(current)
 	return nil
 end
@@ -118,11 +105,44 @@ local function buildInto(package, dest, isAsync)
 		if current.isOutdated then stamp.write(current) end
 		return false
 	end
-	clearOutput(dest)
-	if package:hasBuildScript() then return true, runScript(package, dest, current, isAsync) end
+	link.clear(dest)
+	if package:hasBuildScript() then return true, runScript(package, dest, current, isAsync, path.dirname(dest)) end
 	teal.compileDir(package:getSrcDir(), dest)
 	stamp.write(current)
 	return false
+end
+
+---@param package lde.Package
+---@param dir string # See `shared.find`.
+---@param dest string
+---@param isAsync boolean
+---@return boolean hasBuilt
+---@return lde.build.Deferred?
+local function buildShared(package, dir, dest, isAsync)
+	-- Its stamp is written last, so a directory with one is complete.
+	const isBuilt = || -> fs.isdir(dir) and not inputs.check(package, dir).hasChanged
+	if isBuilt() then
+		link.update(dir, dest)
+		return false
+	end
+
+	const job = shared.build(dir, isBuilt, function()
+		link.clear(dir)
+		return runScript(package, dir, inputs.check(package, dir), isAsync, path.dirname(dest))
+	end)
+	const finalize = job.finalize
+	job.finalize = function()
+		const isDone, err = finalize()
+		if isDone then link.update(dir, dest) end
+		return isDone, err
+	end
+	if isAsync then
+		job.poll()
+		return true, job
+	end
+	const isDone, err = waitFor(job)
+	if not isDone then errors.raise(err or "build failed") end
+	return true
 end
 
 ---@param package lde.Package
@@ -143,7 +163,9 @@ function build.run(package, destination, options)
 		return false
 	end
 
-	-- Packages in the cache are built there, by whoever needs them first.
+	const place = shared.find(package, dest)
+	if place then return buildShared(package, place, dest, options?.async == true) end
+
 	const held = lock(dest)
 	const isDone, hasBuilt, deferred = pcall(buildInto, package, dest, options?.async == true)
 	if not isDone or not deferred then held:unlock() end

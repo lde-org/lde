@@ -3,10 +3,12 @@
 const errors = require("lde-core.base.error")
 const progress = require("lde-core.base.progress")
 const download = require("lde-core.fetch.download")
+const http = require("lde-core.fetch.http")
 const features = require("lde-core.package.features")
 const display = require("lde-core.install.display")
 const pin = require("lde-core.package.pin")
 const Scheduler = require("lde-core.install.scheduler")
+const prefetchLuajit = require("lde-core.native.prefetch")
 const sources = require("lde-core.install.source")
 
 ---@class lde.install.Node
@@ -156,20 +158,29 @@ local function fail(node, err)
 	display.hide(node)
 end
 
+---@private
+---@param node lde.install.Node
+function Graph:findDependencies(node)
+	node.dependencies = node.source:dependencies()
+	if not node.dependencies then return end
+	if node.source:needsCompiler() then prefetchLuajit(http.getBatch()) end
+	self:addDependencies(node)
+end
+
 --- Goes on with a package as far as that is possible without its files.
 ---@private
 ---@param node lde.install.Node
 function Graph:advance(node)
 	const source = node.source
 	const metadata = source:metadata()
+	if node.isWanted and not node.dependencies then self:findDependencies(node) end
 	if metadata then
 		self.batch:add(metadata.url, metadata.file, function(err)
-			if err then return fail(node, "Failed to download " .. metadata.url .. ": " .. err) end
+			if err and not metadata.isOptional then return fail(node, "Failed to download " .. metadata.url .. ": " .. err) end
 			self:advance(node)
 		end)
-	elseif node.isWanted and not node.dependencies then
-		node.dependencies = source:dependencies()
-		if node.dependencies then self:addDependencies(node) end
+		-- Of a repository, nothing can be downloaded before its commit is known. A rock comes at the same time.
+		if metadata.isOptional then return end
 	end
 	if not node.isWanted or node.state ~= "loading" then return end
 

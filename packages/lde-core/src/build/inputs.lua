@@ -17,7 +17,7 @@ const OWN_VARIABLES = { LDE_OUTPUT_DIR = true, LPM_OUTPUT_DIR = true }
 --- secret.
 ---@param package lde.Package
 ---@return string
-local function getKey(package)
+function inputs.getKey(package)
 	const target = toolchain.getTargetKey()
 	const source = fs.read(package:getBuildScriptPath())
 	if not source then return target end
@@ -41,7 +41,7 @@ function inputs.check(package, dest)
 	const names = stamp.listFiles(package:getDir(), "src")
 	names[#names + 1] = path.basename(package:getConfigPath())
 	names[#names + 1] = path.basename(package:getBuildScriptPath())
-	return stamp.check(path.join(dest, STAMP_FILE), getKey(package), package:getDir(), names)
+	return stamp.check(path.join(dest, STAMP_FILE), inputs.getKey(package), package:getDir(), names)
 end
 
 return inputs

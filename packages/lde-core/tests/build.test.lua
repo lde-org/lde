@@ -179,7 +179,7 @@ test.skipIf(jit.os == "Windows")("make gets the variables of the rockspec, and k
 		.. "build:\n\techo \"$(FROM_BUILD) $(CFLAGS)\" > built.txt\n"
 		.. "install:\n\tmkdir -p $(DEST)/bin\n\techo \"$(FROM_BUILD)\" > $(DEST)/installed.txt\n\tcp built.txt $(DEST)/\n\ttouch $(DEST)/bin/prog\n" })
 	build.run(package)
-	test.includes(read("built.txt") or "", "include -fPIC -DOWN")
+	test.includes(read("built.txt") or "", "include -O2 -fPIC -DOWN")
 	test.includes(read("installed.txt") or "", "include")
 	test.equal(read("prebuilt.so"), "so")
 	test.equal(package:readConfig().bin, "prog", "make installed it to bin/")
@@ -228,4 +228,18 @@ test.it("a build.lua knows what its lde.json says", function()
 	build.run(package)
 	test.equal(fs.read(path.join(package:getTargetDir(), "version.lua")), 'return "1.2.3"')
 	test.equal(fs.read(path.join(package:getTargetDir(), "about.txt")), "told|about|me|nil")
+end)
+
+test.it("a link takes the place of a directory, also if a library in it is loaded", function()
+	const link = require("lde-core.build.link")
+	const source = project.write("linked", { ["init.lua"] = "return 'new'" })
+	const place = project.write("placed", { ["init.lua"] = "return 'old'" })
+	const library = path.join(place, "loaded.dll")
+	if jit.os == "Windows" then
+		fs.copy(path.join(assert(env.var("SystemRoot")), "System32", "version.dll"), library)
+		require("ffi").load(library)
+	end
+	link.update(source, place)
+	test.equal(fs.read(path.join(place, "init.lua")), "return 'new'")
+	test.equal(fs.islink(place), jit.os ~= "Windows")
 end)

@@ -1,5 +1,8 @@
 --- A commit of a git repository, in which the package may be anywhere.
+const fs = require("fs")
+
 const git = require("lde-core.fetch.git")
+const repository = require("lde-core.fetch.git-repository")
 const cache = require("lde-core.fetch.cache")
 const gitUrl = require("lde-core.fetch.git-url")
 const findPackage = require("lde-core.package.find")
@@ -10,6 +13,8 @@ const findPackage = require("lde-core.package.find")
 ---@field private entry lde.Dependency
 ---@field private url string
 ---@field private commit string? # Asked for when it is needed, as this takes a moment.
+---@field private isRelease boolean # Its tag never moves.
+---@field private refs lde.install.File? # Where the server says which commits there are.
 const GitSource = {}
 GitSource.__index = GitSource
 
@@ -22,18 +27,33 @@ end
 
 ---@param alias string
 ---@param entry lde.Dependency
+---@param _ string?
+---@param isRelease boolean?
 ---@return lde.install.GitSource
-function GitSource.create(alias, entry)
+function GitSource.create(alias, entry, _, isRelease)
 	const url = assert(entry.git)
 	return setmetatable({
 		key = keyOf(url), name = entry.name or alias, entry = entry, url = url, commit = entry.commit,
+		isRelease = isRelease == true and entry.branch ~= nil,
 	}, GitSource)
+end
+
+---@private
+---@return string?
+function GitSource:findKnownCommit()
+	return self.commit or self.isRelease and git.readCommit(self.url, assert(self.entry.branch)) or nil
 end
 
 ---@private
 ---@return string
 function GitSource:getCommit()
-	const commit = self.commit or git.resolveCommit(self.url, self.entry.branch)
+	self.commit = self:findKnownCommit()
+	if self.commit then return self.commit end
+	const url, branch = self.url, self.entry.branch
+	const refs = self.refs and fs.read(self.refs.file)
+	if refs then fs.delete(self.refs.file) end
+	const commit = refs and repository.findRef(refs, branch) or git.resolveCommit(url, branch)
+	if self.isRelease then git.rememberCommit(url, assert(branch), commit) end
 	self.commit = commit
 	return commit
 end
@@ -41,9 +61,17 @@ end
 ---@return string
 function GitSource:directory() return git.getGitRepoDir(self.name, self:getCommit()) end
 
-function GitSource:metadata() return nil end
+---@return lde.install.File?
+function GitSource:metadata()
+	self.commit = self:findKnownCommit()
+	if self.commit or self.refs then return nil end
+	self.refs = git.getRefsFile(self.url)
+	return self.refs
+end
 
 function GitSource:dependencies() return nil end
+
+function GitSource:needsCompiler() return false end
 
 ---@return boolean
 function GitSource:isFetched() return cache.isComplete(self:directory()) end

@@ -1,4 +1,5 @@
 --- Which C compiler builds for a target, and what it has to be told.
+const env = require("env")
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
@@ -127,6 +128,24 @@ end
 ---@return string?
 function compiler.getFlag(target)
 	return target and getCompiler(target).getFlag(target)
+end
+
+--- A new version of the compiler is another file.
+---@param program string
+---@return string
+function compiler.describe(program)
+	const candidates = path.isAbsolute(program) and { program } or {}
+	if #candidates == 0 then
+		for dir in (env.var("PATH") or ""):gmatch(jit.os == "Windows" and "[^;]+" or "[^:]+") do
+			candidates[#candidates + 1] = path.join(dir, program)
+			if jit.os == "Windows" then candidates[#candidates + 1] = path.join(dir, program .. ".exe") end
+		end
+	end
+	for _, file in ipairs(candidates) do
+		const stat = fs.isfile(file) and fs.stat(file)
+		if stat then return ("%s %d %d"):format(file, stat.size, tonumber(stat.modifyTime) or 0) end
+	end
+	return program
 end
 
 return compiler

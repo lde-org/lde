@@ -4,6 +4,7 @@ const fs = require("fs")
 const path = require("path")
 
 const environment = require("lde-core.build.environment")
+const link = require("lde-core.build.link")
 const featureFlags = require("lde-core.package.features")
 const run = require("lde-core.run.package")
 const toolchain = require("lde-core.native.toolchain")
@@ -12,49 +13,42 @@ const script = {}
 
 const LIBRARY_FILE = jit.os == "Windows" and "?.dll" or jit.os == "OSX" and "?.dylib" or "?.so"
 
---- Where the dependencies which a build script may use are built, by their alias. An optional one which no feature
+---@param modulesDir string
+---@param alias string
+---@return string
+local function locate(modulesDir, alias)
+	const place = path.join(modulesDir, alias)
+	return link.getSource(place) or place
+end
+
+--- Where the dependencies which a build script may use really are, by their alias. A build may keep these paths, and
+--- be used by other projects than this one. An optional one which no feature
 --- turns on is left out. Those for development are only there for the package that is worked on.
 ---@param package lde.Package
----@param dest string # Where the package itself is built.
+---@param modulesDir string # Where the project has them.
 ---@return table<string, string>
-function script.getDependencyDirs(package, dest)
+function script.getDependencyDirs(package, modulesDir)
 	const enabled = featureFlags.enabledDependencies(featureFlags.of(package), package:getFeatures())
-	const modulesDir = path.dirname(dest)
 	const dirs = {} ---@type table<string, string>
 	for alias, info in pairs(package:getDependencies()) do
-		if not info.optional or enabled[alias] then dirs[alias] = path.join(modulesDir, alias) end
+		if not info.optional or enabled[alias] then dirs[alias] = locate(modulesDir, alias) end
 	end
 	for alias, info in pairs(package:getDevDependencies()) do
 		const dir = path.join(modulesDir, alias)
-		if (not info.optional or enabled[alias]) and fs.exists(dir) then dirs[alias] = dir end
+		if (not info.optional or enabled[alias]) and fs.exists(dir) then dirs[alias] = locate(modulesDir, alias) end
 	end
 	return dirs
 end
 
---- A build script may load the dependencies it declares, so the directories they are in come first.
+--- A build script may load the dependencies it declares, so the directory they are in comes first.
 ---@param package lde.Package
----@param dependencies table<string, string>
+---@param modulesDir string
 ---@return string luaPath
 ---@return string libraryPath
-local function getSearchPaths(package, dependencies)
-	const roots, isKnown = {}, {} ---@type string[], table<string, boolean>
-	for _, dir in pairs(dependencies) do
-		const root = path.dirname(dir)
-		if not isKnown[root] then
-			isKnown[root] = true
-			roots[#roots + 1] = root
-		end
-	end
-	table.sort(roots)
-
-	const luaPaths, libraryPaths = {}, {} ---@type string[], string[]
-	for _, root in ipairs(roots) do
-		luaPaths[#luaPaths + 1] = path.join(root, "?.lua")
-		luaPaths[#luaPaths + 1] = path.join(root, "?", "init.lua")
-		libraryPaths[#libraryPaths + 1] = path.join(root, LIBRARY_FILE)
-	end
-	luaPaths[#luaPaths + 1], libraryPaths[#libraryPaths + 1] = run.getLuaPaths(package)
-	return table.concat(luaPaths, ";"), table.concat(libraryPaths, ";")
+local function getSearchPaths(package, modulesDir)
+	const luaPath, libraryPath = run.getLuaPaths(package)
+	return table.concat({ path.join(modulesDir, "?.lua"), path.join(modulesDir, "?", "init.lua"), luaPath }, ";"),
+		path.join(modulesDir, LIBRARY_FILE) .. ";" .. libraryPath
 end
 
 ---@param outputDir string
@@ -110,17 +104,18 @@ end
 ---@param package lde.Package
 ---@param outputDir string
 ---@param dependencies table<string, string> # See `getDependencyDirs`.
+---@param modulesDir string
 ---@param capture lde.buildLog.Capture?
 ---@return boolean isDone
 ---@return string? err
-function script.run(package, outputDir, dependencies, capture)
+function script.run(package, outputDir, dependencies, modulesDir, capture)
 	const source = fs.read(package:getBuildScriptPath())
 	if not source then return false, "Could not read build script: " .. package:getBuildScriptPath() end
 	fs.mkdirAll(outputDir)
 	if fs.isdir(package:getSrcDir()) then fs.copy(package:getSrcDir(), outputDir) end
 
 	const compiler = toolchain.getCCBin()
-	const luaPath, libraryPath = getSearchPaths(package, dependencies)
+	const luaPath, libraryPath = getSearchPaths(package, modulesDir)
 	const state = require("lua-sys").new()
 	const isDone, err = environment.run(getVariables(outputDir, compiler), package:getDir(), function()
 		const globals = state:globals() --[[@as { package: { path: string, cpath: string }, print: fun(...: unknown) }]]

@@ -13,7 +13,7 @@ const STAMP_FILE = ".lde-built"
 
 --- To be increased when rocks are built in another way. The version of lde would not do: several of them share a
 --- rock, and would build it again and again.
-const STAMP_VERSION = "3"
+const STAMP_VERSION = "4"
 
 const BACKENDS = { ---@type table<string, string>
 	builtin = "builtin", module = "builtin", none = "builtin", make = "make", cmake = "cmake", command = "command",
@@ -65,7 +65,7 @@ end
 ---@param rock lde.Rock
 ---@return string? err
 local function prepareCompiler(rock)
-	if toolchain.getTarget()?.kind ~= "web" or not rock:hasBuildDependencies() then return nil end
+	if toolchain.getTarget()?.kind ~= "web" or not rock:needsCompiler() then return nil end
 	const isReady, err = pcall(require("lde-core.native.wasmcc").ensure)
 	return not isReady and require("lde-core.base.error").message(err) or nil
 end

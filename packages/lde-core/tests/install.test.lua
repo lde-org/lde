@@ -5,6 +5,7 @@ const path = require("path")
 const process = require("process")
 const sea = require("sea")
 const server = require("tests.lib.server")
+const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
 const install = require("lde-core.install")
 const json = require("lde-core.base.json")
@@ -14,6 +15,8 @@ const repository = require("tests.lib.repository")
 const target = require("lde-core.base.target")
 const update = require("lde-core.install.update")
 
+-- To compile takes the LuaJIT of this machine, but nothing else of it.
+const luajitDir = assert(require("lde-core.native.builder").get():getLuajitPath())
 env.set("LDE_HOME", path.join(env.tmpdir(), "home"))
 
 ---@param dir string
@@ -43,6 +46,17 @@ local function rewrite(dir, config)
 	for key, value in pairs(config) do manifest[key] = value end
 	fs.write(path.join(dir, "lde.json"), json.encode(manifest))
 	return assert(packages.open(dir))
+end
+
+local packed = 0
+
+---@param files table<string, string>
+---@return string # A tar.gz of them.
+local function pack(files)
+	packed += 1
+	const file = path.join(env.tmpdir(), "packed" .. packed .. ".tar.gz")
+	test.equal(process.exec("tar", { "-czf", file, "-C", project.write("packed" .. packed, files), "." }), 0)
+	return assert(fs.read(file))
 end
 
 test.it("installs indirect dependencies, once, and again when something is missing or new", function()
@@ -218,21 +232,13 @@ repository = {
 		package = "%s" version = "%s" source = { url = "%s" }
 		dependencies = { "lua >= 5.1", %s } build = { type = "builtin", modules = { %s = "main.lua" } }
 	]]
-	---@param name string
-	---@param files table<string, string>
-	---@return string
-	local function pack(name, files)
-		const file = path.join(env.tmpdir(), name .. ".tar.gz")
-		test.equal(process.exec("tar", { "-czf", file, "-C", project.write(name .. "-files", files), "." }), 0)
-		return assert(fs.read(file))
-	end
 	const host = "https://luarocks.org/"
 	const innerSpec = spec:format("inner", "2.0-1", "https://x/inner.tar.gz", "", "inner")
 	server.files = {
 		[host .. "outer-1.0-1.rockspec"] = spec:format("outer", "1.0-1", "https://x/outer.tar.gz", '"inner < 3"', "outer"),
 		[host .. "inner-2.0-1.rockspec"] = innerSpec,
-		[host .. "inner-2.0-1.src.rock"] = pack("inner", { ["inner-2.0-1.rockspec"] = innerSpec, ["inner/main.lua"] = "return 'inner'" }),
-		["https://x/outer.tar.gz"] = pack("outer", { ["outer-1.0/main.lua"] = "return 'outer'" }),
+		[host .. "inner-2.0-1.src.rock"] = pack({ ["inner-2.0-1.rockspec"] = innerSpec, ["inner/main.lua"] = "return 'inner'" }),
+		["https://x/outer.tar.gz"] = pack({ ["outer-1.0/main.lua"] = "return 'outer'" }),
 	}
 	const package, dir = project.create("rocking", { dependencies = { outer = { luarocks = "outer" } } })
 	install.dependencies(package)
@@ -254,4 +260,78 @@ repository = {
 	const err = errorOf(|| -> install.dependencies(failing))
 	test.includes(err, "- gone: ")
 	test.includes(err, "- archive: ")
+end)
+
+test.it("what was downloaded is built once for all projects, and again if something it depends on is different", function()
+	const url = "https://x/native.tar.gz"
+	server.files[url] = pack({
+		["native/lde.json"] = json.encode({ name = "native", version = "0.1.0", features = { extra = {} } }),
+		["native/src/init.lua"] = "return 'native'",
+		["native/build.lua"] = [[
+			local build, runs = require("lde-build"), os.getenv("NATIVE_RUNS")
+			local log = assert(io.open(runs, "a")) log:write("x") log:close()
+			build:write("made.lua", "return '" .. (build:feature("extra") and "extra" or "plain") .. "'")
+			if os.getenv("NATIVE_FAILS") == "1" then error("no") end
+		]],
+	})
+	const runs = path.join(env.tmpdir(), "native-runs")
+	env.set("NATIVE_RUNS", runs)
+	const countRuns = || -> #(fs.read(runs) or "")
+	---@param name string
+	---@param features string[]?
+	---@return string
+	local function made(name, features)
+		const package, dir = project.create(name, { dependencies = { native = { archive = url, features = features } } })
+		install.dependencies(package)
+		test.equal(fs.read(path.join(dir, "target", "native", "init.lua")), "return 'native'")
+		return assert(fs.read(path.join(dir, "target", "native", "made.lua")))
+	end
+
+	env.set("NATIVE_FAILS", "1")
+	test.includes(errorOf(|| -> made("share-failed")), "native")
+	env.set("NATIVE_FAILS", "0")
+	test.equal(countRuns(), 1)
+	test.equal(made("share-one"), "return 'plain'")
+	test.equal(made("share-two"), "return 'plain'")
+	test.equal(countRuns(), 2, "the second project gets what the first one built")
+	test.equal(made("share-extra", { "extra" }), "return 'extra'")
+	test.equal(countRuns(), 3)
+	test.equal(made("share-two"), "return 'plain'")
+	env.set("CFLAGS", "-DOTHER")
+	made("share-flags")
+	env.set("CFLAGS")
+	test.equal(countRuns(), 4, "compilers read CFLAGS")
+end)
+
+test.it("a C module of a rock is compiled once for all projects", function()
+	const copy = path.join(dirs.getUserDir(), "luajit", path.basename(luajitDir))
+	fs.mkdirAll(copy)
+	fs.copy(luajitDir, copy)
+	-- On Windows, lde would download its own compiler. The one of this machine does.
+	require("lde-core.native.mingw").ensureMingw = || -> false
+	server.files["https://luarocks.org/compiled-1.0-1.src.rock"] = pack({
+		["compiled-1.0-1.rockspec"] = [[
+			package = "compiled" version = "1.0-1" source = { url = "https://x/compiled.tar.gz" }
+			build = { type = "builtin", modules = { compiled = "compiled.c" } }
+		]],
+		["compiled/compiled.c"] = "#include <lua.h>\nint luaopen_compiled(lua_State *L) { lua_pushinteger(L, 7); return 1; }",
+	})
+	const entry = { archive = "https://luarocks.org/compiled-1.0-1.src.rock" }
+	const store = path.join(dirs.getCacheDir(), "native")
+	local stored ---@type string?
+	for _, name in ipairs({ "compiled-one", "compiled-two" }) do
+		const package, dir = project.create(name, { dependencies = { compiled = entry } })
+		install.dependencies(package)
+		test.truthy(fs.exists(path.join(dir, "target", "compiled" .. (jit.os == "Windows" and ".dll" or ".so"))))
+		local count, found = 0, nil ---@type integer, string?
+		for item in assert(fs.readdir(store)) do
+			if item.name:find("^compiled%-") then count, found = count + 1, item.name end
+		end
+		test.equal(count, 1)
+		test.equal(stored or found, found)
+		stored = found
+	end
+	const list = assert(fs.read(path.join(store, assert(stored), ".lde-static", "compiled" .. (jit.os == "Windows" and ".dll" or ".so") .. ".meta")))
+	const object = assert(list:match("object ([^\n]+)"))
+	test.truthy(fs.exists(object), "`lde compile` links it")
 end)

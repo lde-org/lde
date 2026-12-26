@@ -51,12 +51,10 @@ function Activity:update(state)
 	if self.task and display then display:update(self.task, state) end
 end
 
---- What curl calls during a download.
----@return fun(total: number, received: number)
+--- What `fetch` calls during a download.
+---@return fun(received: number, total: number?)
 function Activity:onDownload()
-	return function(total, received)
-		self:update({ done = tonumber(received), total = total > 0 and tonumber(total) or nil, isBytes = true })
-	end
+	return function(received, total) self:update({ done = received, total = total, isBytes = true }) end
 end
 
 --- Takes it off the display.

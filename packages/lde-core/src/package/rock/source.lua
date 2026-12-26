@@ -1,11 +1,10 @@
 --- Finds and reads a rockspec.
 const fs = require("fs")
 const path = require("path")
-const util = require("util")
 
+const http = require("lde-core.fetch.http")
 const rocks = require("lde-core.fetch.rocks")
 
-const curl = util.lazy(|| -> require("curl-sys"))
 
 const source = {}
 
@@ -27,7 +26,7 @@ local function fetch(url)
 	const cached = rocks.rockspecCacheFile(url)
 	const text = fs.read(cached)
 	if text then return text end
-	const response, err = curl().get(url)
+	const response, err = http.get(url)
 	if not response then return nil, "Could not fetch rockspec: " .. url .. ": " .. (err or "") end
 	fs.write(cached, response.body)
 	return response.body

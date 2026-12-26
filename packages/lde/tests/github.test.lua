@@ -3,7 +3,7 @@ const fs = require("fs")
 const env = require("env")
 const json = require("lde-core.base.json")
 const path = require("path")
-const curl = require("curl-sys")
+const http = require("lde-core.fetch.http")
 const system = require("util.system")
 
 env.set("LDE_HOME", path.join(env.tmpdir(), "home"))
@@ -21,19 +21,21 @@ local requests = {} ---@type tests.Request[]
 local answers = {} ---@type table<string, tests.Answer?> # By "METHOD path".
 
 -- Nothing leaves this machine.
----@param options curl.CurlOptions
-curl.request = function(options)
-	const place = assert(options.url):gsub("^https://[^/]+", ""):gsub("%?ref=.*$", "")
+---@param url string
+---@param options fetch.Options
+http.request = function(url, options)
+	const place = url:gsub("^https://[^/]+", ""):gsub("%?ref=.*$", "")
 	const request = {
 		method = options.method, path = place, headers = options.headers,
 		body = json.decode(options.body or "") or { form = options.body },
 	} --[[@as tests.Request]]
 	requests[#requests + 1] = request
 	const answer = answers[request.method .. " " .. place]
-	if not answer then return { status = 404, body = '{"message":"Not Found"}' } end
+	if not answer then return { status = 404, ok = false, headers = {}, body = '{"message":"Not Found"}', url = url } end
 	local data, status = {}, 200 ---@type table<string, unknown>, integer?
 	if type(answer) == "function" then data, status = answer(request) else data = answer end
-	return { status = status or 200, body = json.encode(data) }
+	status = status or 200
+	return { status = status, ok = status < 300, headers = {}, body = json.encode(data), url = url }
 end
 
 const auth = require("lde.github.auth")

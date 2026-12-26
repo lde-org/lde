@@ -42,9 +42,9 @@ function Rock:isBuiltin()
 	return self.buildType == "builtin" or self.buildType == "module" or self.buildType == "none"
 end
 
---- Whether its build may use what its dependencies built.
+--- Whether there is something to compile, or another build tool to run.
 ---@return boolean
-function Rock:hasBuildDependencies()
+function Rock:needsCompiler()
 	return not self:isBuiltin() or next(self.files.nativeModules) ~= nil
 end
 

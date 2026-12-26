@@ -23,6 +23,8 @@ function PathSource:metadata() return nil end
 
 function PathSource:dependencies() return nil end
 
+function PathSource:needsCompiler() return false end
+
 ---@return boolean
 function PathSource:isFetched() return true end
 

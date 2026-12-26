@@ -190,7 +190,7 @@ end)
 
 test.it("asks a server for a file again only if there is another one", function()
 	const release, url = path.join(env.tmpdir(), "release.json"), "https://x/tool"
-	server.fingerprints[url] = "one"
+	server.files[url], server.fingerprints[url] = "tool", "one"
 	test.truthy(freshness.isOutdated(release, url, 60), "nothing is known about it")
 	freshness.remember(release, "one")
 	server.fingerprints[url] = "two"
@@ -200,4 +200,19 @@ test.it("asks a server for a file again only if there is another one", function(
 	test.falsy(freshness.isOutdated(release, url, 0), "no network")
 	server.fingerprints[url] = "one"
 	test.falsy(freshness.isOutdated(release, url, 0))
+end)
+
+test.it("downloads a file again only if it is another one, with one request", function()
+	const release, url = path.join(env.tmpdir(), "newer.json"), "https://x/list"
+	server.files[url], server.fingerprints[url] = "first", '"one"'
+	const first = assert(freshness.getNewer(release, url, 60, false))
+	test.equal(first.body, "first")
+	freshness.remember(release, freshness.fingerprintOf(first))
+	const count = #server.requests
+	test.equal(freshness.getNewer(release, url, 60, true), nil)
+	test.equal(#server.requests, count, "it was compared a moment ago")
+	test.equal(freshness.getNewer(release, url, 0, true), nil)
+	test.equal(#server.requests, count + 1)
+	server.files[url], server.fingerprints[url] = "second", '"two"'
+	test.equal(freshness.getNewer(release, url, 0, true)?.body, "second")
 end)

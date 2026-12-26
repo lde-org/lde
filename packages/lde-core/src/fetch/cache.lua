@@ -36,7 +36,14 @@ local function moveIntoPlace(staged, dir)
 	return isThere
 end
 
---- If another process is faster, what it made is used.
+--- Gives a directory its name, once everything is in it. If another process is faster, what it made is used.
+---@param staged string
+---@param dir string
+---@return boolean isDone
+function cache.publish(staged, dir)
+	return fs.write(path.join(staged, MARKER), VERSION) == true and moveIntoPlace(staged, dir)
+end
+
 ---@param dir string
 ---@param fill fun(staged: string): boolean?, string? # Writes everything into the directory it is given.
 ---@return boolean? isDone
@@ -45,8 +52,7 @@ function cache.create(dir, fill)
 	const staged = dir .. ".tmp" .. uniqueSuffix()
 	fs.mkdirAll(staged)
 	local isDone, err = fill(staged)
-	if isDone and not fs.write(path.join(staged, MARKER), VERSION) then isDone, err = nil, "failed to write to " .. staged end
-	if isDone and not moveIntoPlace(staged, dir) then isDone, err = nil, "failed to move it to " .. dir end
+	if isDone and not cache.publish(staged, dir) then isDone, err = nil, "failed to move it to " .. dir end
 	fs.rmdir(staged)
 	return isDone, err
 end

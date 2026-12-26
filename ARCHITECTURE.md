@@ -77,6 +77,7 @@ They know nothing about lde: they print nothing, read none of its files, and ret
 | `sea` | Makes executables, shared libraries, Android, iOS and web apps |
 | `luaprof` | CPU, memory and JIT profiles |
 | `tui`, `ansi` | Keys, prompts, lists, progress and colors in a terminal |
+| `fetch` | HTTP. `lde-core.fetch.http` has the one pool of connections |
 | `rocked` | Rockspecs, and the list of rocks on luarocks.org |
 | `semver` | Versions |
 

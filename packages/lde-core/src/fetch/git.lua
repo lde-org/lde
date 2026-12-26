@@ -1,5 +1,9 @@
 --- The cache of git repositories. There is a directory for each commit.
+const fs = require("fs")
 const path = require("path")
+const util = require("util")
+
+const uniqueSuffix = require("util.system").uniqueSuffix
 
 const errors = require("lde-core.base.error")
 const progress = require("lde-core.base.progress")
@@ -28,6 +32,34 @@ function git.resolveCommit(url, branch)
 	if not commit then errors.raise("Failed to resolve '" .. (branch or "HEAD") .. "' for " .. url .. ": " .. (err or "")) end
 	return commit
 end
+
+--- Where the server lists its branches and tags, for whoever does not want to wait for `resolveCommit`. It has no
+--- answer for a private repository, which only git itself can log in to.
+---@param url string
+---@return lde.install.File?
+function git.getRefsFile(url)
+	if not url:find("^https?://") then return nil end
+	const file = path.join(dirs.getCacheDir(), "refs-" .. uniqueSuffix())
+	return { url = url:gsub("/$", "") .. "/info/refs?service=git-upload-pack", file = file, isOptional = true }
+end
+
+---@param url string
+---@param tag string
+---@return string
+local function getCommitFile(url, tag)
+	return path.join(dirs.getCacheDir(), "commits", util.hash(gitUrl.normalizeGitUrl(url) .. "\n" .. tag))
+end
+
+--- The commit of a tag which belongs to a release, and so stays where it is.
+---@param url string
+---@param tag string
+---@return string?
+function git.readCommit(url, tag) return (fs.read(getCommitFile(url, tag)) or ""):match("^%x+$") end
+
+---@param url string
+---@param tag string
+---@param commit string
+function git.rememberCommit(url, tag, commit) cache.write(getCommitFile(url, tag), commit) end
 
 --- The archive which the host makes of a commit.
 ---@param repoName string

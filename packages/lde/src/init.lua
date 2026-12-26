@@ -3,6 +3,10 @@
 const clap = require("clap")
 const options = require("lde.cli.options")
 
+-- Most commands are over within 50 ms, and a third of that went into compiling loops which then ended. Only those
+-- which really go on are worth it. A program that lde runs has a state, and settings, of its own.
+jit.opt.start("hotloop=500", "hotexit=100")
+
 --- Without this, Windows shows ✓ as something else.
 local function useUtf8()
 	const isFound, winapi = pcall(require, "winapi")

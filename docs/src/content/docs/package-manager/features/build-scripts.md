@@ -55,3 +55,12 @@ end)
 
 build:write("init.lua", preprocessed)
 ```
+
+## When a package is built
+
+Your own package, and dependencies with a `path`, are built in your project whenever their files change.
+
+A dependency that was downloaded is only built once. All your projects share the result, which is in `~/.lde/cache/builds`. It is built again if something else would come out: with another version, other features, another target or compiler, or if a variable has changed that the script reads with `os.getenv("NAME")`.
+
+> [!TIP]
+> Write the name of the variable right into the call. lde finds it by reading the script.
