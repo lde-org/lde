@@ -18,7 +18,7 @@ const json = require("json")
 local api = {}
 
 local function defaultUserAgent()
-	return "lde/" .. require("lde-core.version")
+	return "lde/" .. require("lde-core.base.version")
 end
 
 ---@param opts curl.CurlOptions

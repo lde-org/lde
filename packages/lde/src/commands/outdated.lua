@@ -1,11 +1,11 @@
 const ansi = require("ansi")
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const semver = require("semver")
 const luarocks = require("luarocks")
-const rocksClient = require("lde-core.rocks.client")
+const rocksClient = require("lde-core.fetch.rocks")
 const Package = require("lde-core.package")
-const errors = require("lde-core.error")
-const registry = require("lde-core.global.registry")
+const errors = require("lde-core.base.error")
+const registry = require("lde-core.fetch.registry")
 
 ---@param _args clap.Args
 local function outdated(_args)

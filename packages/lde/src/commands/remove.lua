@@ -1,12 +1,12 @@
 const json = require("json")
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const fs = require("fs")
 const path = require("path")
 
-const safeJson = require("lde-core.util.json")
+const safeJson = require("lde-core.base.json")
 const Package = require("lde-core.package")
-const errors = require("lde-core.error")
-const Lockfile = require("lde-core.lockfile")
+const errors = require("lde-core.base.error")
+const Lockfile = require("lde-core.package.lockfile")
 
 ---@param name string
 local function removeOne(name)
@@ -22,7 +22,7 @@ local function removeOne(name)
 		errors.raise("Failed to read config: " .. configPath)
 	end ---@cast configRaw -nil
 
-	const config, derr = safeJson.decodeJson(configRaw)
+	const config, derr = safeJson.decode(configRaw)
 	if not config then
 		errors.raise("Failed to parse " .. configPath .. ": " .. derr)
 	end ---@cast config -nil

@@ -4,6 +4,11 @@ if select("#", ...) == 0 then
 end
 
 const clap = require("clap")
+const install = require("lde-core.install")
+const build = require("lde-core.build")
+const runPackage = require("lde-core.run.package")
+const script = require("lde-core.run.script")
+const runBuildScript = require("lde-core.build.script")
 const usage = require("lde.commands.usage")
 const suggest = require("lde.util.suggest")
 
@@ -26,7 +31,7 @@ const treeOverride = args:option("tree")
 -- Separate so the --version path can apply -C/--tree; heavy modules load lazily.
 local function applyOverrides()
 	if cwdOverride then
-		const errors = require("lde-core.error")
+		const errors = require("lde-core.base.error")
 		local env = require("env")
 		local fs = require("fs")
 		local path = require("path")
@@ -51,7 +56,7 @@ local function applyOverrides()
 		end
 	end
 	if treeOverride then
-		const dirs = require("lde-core.global.dirs")
+		const dirs = require("lde-core.home.dirs")
 		dirs.setDir(treeOverride)
 		dirs.createAll()
 	end
@@ -70,7 +75,7 @@ if versionRequested and args:count() == 0 then
 	if cwdOverride or treeOverride then
 		applyOverrides()
 	end
-	print(require("lde-core.version"))
+	print(require("lde-core.base.version"))
 	return
 end
 
@@ -155,11 +160,11 @@ local ok, boundaryErr = xpcall(function()
 	if evalCode and not luaCliArgs and not cwdHasPackageManifest() then
 		local env = require("env")
 		if not env.cwd() then
-			require("lde-core.error").raise("Current working directory no longer exists (it may have been deleted); use an absolute path with -C or cd to an existing directory")
+			require("lde-core.base.error").raise("Current working directory no longer exists (it may have been deleted); use an absolute path with -C or cd to an existing directory")
 		end
-		local eok, result = require("lde-core.runtime").executeString(evalCode)
+		local eok, result = require("lde-core.run.runtime").executeString(evalCode)
 		if not eok then
-			require("lde-core.error").raise(tostring(result))
+			require("lde-core.base.error").raise(tostring(result))
 		elseif result ~= nil then
 			print(tostring(result))
 		end
@@ -169,10 +174,10 @@ local ok, boundaryErr = xpcall(function()
 	-- lde-core is required here (after the fast commands) so startup stays ~1ms.
 	-- Compact output by default; --verbose restores streaming; LDE_VERBOSE carries
 	-- the choice to the hidden build worker.
-	const errors = require("lde-core.error")
-	const verbosity = require("lde-core.verbosity")
+	const errors = require("lde-core.base.error")
+	const verbosity = require("lde-core.base.verbosity")
 	const Package = require("lde-core.package")
-	const runtime = require("lde-core.runtime")
+	const runtime = require("lde-core.run.runtime")
 	if os.getenv("LDE_VERBOSE") == "1" or verboseRequested then
 		verbosity.isVerbose = true
 	end
@@ -184,7 +189,7 @@ local ok, boundaryErr = xpcall(function()
 	end
 
 	if commandName == "--ensure-mingw" or args:flag("ensure-mingw") then
-		require("lde-core.global.mingw").ensureMingw()
+		require("lde-core.native.mingw").ensureMingw()
 		return
 	end
 
@@ -193,7 +198,7 @@ local ok, boundaryErr = xpcall(function()
 	-- older than the parent's code, like the nightly running `lde run -- compile` from source,
 	-- doesn't know this command, so the parent builds in-process instead.
 	if commandName == "__build-protocol" then
-		print(require("lde-core.package.build").WORKER_PROTOCOL)
+		print(require("lde-core.build").WORKER_PROTOCOL)
 		return
 	end
 
@@ -203,7 +208,7 @@ local ok, boundaryErr = xpcall(function()
 		const pkgDir = args:pop()
 		local outDir = args:pop()
 		const targetName = args:pop()
-		const buildLog = require("lde-core.util.build-log")
+		const buildLog = require("lde-core.build.log")
 		-- Capture all build output; on failure write it to the deterministic
 		-- buildLog.pathFor temp file and exit (the parent renders the error).
 		const capture = (not verbosity.isVerbose) ? buildLog.newCapture() : nil
@@ -217,7 +222,7 @@ local ok, boundaryErr = xpcall(function()
 				if not target then
 					error("__build-pkg: " .. (terr or ("unknown target '" .. targetName .. "'")), 0)
 				end ---@cast target -nil
-				require("lde-core.global.toolchain").setTarget(target)
+				require("lde-core.native.toolchain").setTarget(target)
 			end
 			local pkg, perr = Package.open(pkgDir)
 			if not pkg then
@@ -232,7 +237,7 @@ local ok, boundaryErr = xpcall(function()
 					pkg:setFeatures(flags --[[@as string[] ]])
 				end
 			end
-			const bok, berr = pkg:runBuildScript(outDir, capture)
+			const bok, berr = runBuildScript(pkg, outDir, capture)
 			if not bok then error(berr or "build failed", 0) end
 		end)
 		if not ok then
@@ -251,8 +256,9 @@ local ok, boundaryErr = xpcall(function()
 		local pkg = Package.open()
 		local eok, result
 		if pkg then
-			pkg:installDependencies()
-			eok, result = pkg:runString(evalCode)
+			install.dependencies(pkg)
+			build.run(pkg)
+			eok, result = runPackage.string(pkg, evalCode)
 		else
 			eok, result = runtime.executeString(evalCode)
 		end
@@ -319,7 +325,7 @@ local ok, boundaryErr = xpcall(function()
 	const noInitCommands = { help = true, completion = true }
 
 	if not noInitCommands[commandName] and not treeOverride then
-		require("lde-core.global.dirs").createAll()
+		require("lde-core.home.dirs").createAll()
 	end
 
 	const commandFile = commandFiles[commandName]
@@ -343,10 +349,10 @@ local ok, boundaryErr = xpcall(function()
 				scriptArgs = args:drain((dashPos or 0) + 1)
 			end
 
-			pkg:build()
-			pkg:installDependencies()
+			build.run(pkg)
+			install.dependencies(pkg)
 
-			const sok, serr = pkg:runScript(commandName, nil, scriptArgs)
+			const sok, serr = script.run(pkg, commandName, nil, scriptArgs)
 			if not sok then
 				errors.raise("Script '" .. commandName .. "' failed: " .. (serr or "exited with a non-zero exit code"))
 			end
@@ -365,5 +371,5 @@ end, e -> { value = e, trace = debug.traceback(tostring(e), 2) })
 
 if not ok then
 	---@cast boundaryErr { value: any, trace: string? }
-	require("lde-core.error").show(boundaryErr.value, boundaryErr.trace)
+	require("lde-core.base.error").show(boundaryErr.value, boundaryErr.trace)
 end

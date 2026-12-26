@@ -6,8 +6,8 @@ local path = require("path")
 const json = require("json")
 const git2 = require("git2-sys")
 
-const lde = require("lde-core")
-const gitCache = require("lde-core.global.git")
+const lde = require("tests.lib.legacy")
+const gitCache = require("lde-core.fetch.git")
 
 const ldecli = require("tests.lib.ldecli")
 

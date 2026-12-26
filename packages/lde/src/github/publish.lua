@@ -65,7 +65,7 @@ function publish.run(opts)
 	end
 
 	local sleep = opts.sleep or function(ms)
-		require("lde-core.util.childpool").sleep(ms)
+		require("util.child-pool").sleep(ms)
 	end
 	local authImpl = opts.auth or authModule
 	local owner, repository, repoErr = plan.parseRepo(opts.registryUrl)

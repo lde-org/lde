@@ -5,8 +5,8 @@ const fs = require("fs")
 const json = require("json")
 const path = require("path")
 
-const sha256 = require("lde-core.util.sha256")
-const webapp = require("lde-core.package.webapp")
+const sha256 = require("util.sha256")
+const webapp = require("lde-core.compile.web-page")
 
 const PAGE = "<!DOCTYPE html>\n<title>App</title>\n<style>\n</style>\n"
 

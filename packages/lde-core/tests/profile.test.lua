@@ -4,8 +4,8 @@ const fs   = require("fs")
 const env  = require("env")
 const path = require("path")
 
-const lde = require("lde-core")
-const runtime = require("lde-core.runtime")
+const lde = require("tests.lib.legacy")
+const runtime = require("lde-core.run.runtime")
 
 local tmpBase = path.join(env.tmpdir(), "lde-profile-tests")
 fs.rmdir(tmpBase)
@@ -13,7 +13,7 @@ fs.mkdir(tmpBase)
 
 test.it("a program that is not profiled loads none of it", function()
 	test.truthy(runtime.executeString("return 1"))
-	test.equal(package.loaded["lde-core.profiling"], nil)
+	test.equal(package.loaded["lde-core.run.profiling"], nil)
 	test.equal(package.loaded["luaprof"], nil)
 end)
 

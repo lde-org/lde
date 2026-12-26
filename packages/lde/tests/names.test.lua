@@ -3,8 +3,8 @@
 -- anything lde accepts can actually be published/looked up.
 const test = require("lde-test")
 
-const lde = require("lde-core")
-const registry = require("lde-core.global.registry")
+const lde = require("tests.lib.legacy")
+const registry = require("lde-core.fetch.registry")
 const validate = registry.validatePackageName
 
 ---@param name string

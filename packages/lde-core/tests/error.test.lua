@@ -2,7 +2,7 @@
 -- the boundary renderer (clean message vs crash screen).
 const test = require("lde-test")
 
-const errorlib = require("lde-core.error")
+const errorlib = require("lde-core.base.error")
 
 ---@param s string
 local function plain(s)

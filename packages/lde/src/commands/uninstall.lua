@@ -1,9 +1,9 @@
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const fs = require("fs")
 const path = require("path")
 
-const errors = require("lde-core.error")
-const dirs = require("lde-core.global.dirs")
+const errors = require("lde-core.base.error")
+const dirs = require("lde-core.home.dirs")
 
 ---@param args clap.Args
 local function toolUninstall(args)

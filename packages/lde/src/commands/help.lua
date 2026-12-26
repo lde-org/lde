@@ -4,7 +4,7 @@ const util = require("util")
 const usage = require("lde.commands.usage")
 const suggest = require("lde.util.suggest")
 
-const currentVersion = require("lde-core.version")
+const currentVersion = require("lde-core.base.version")
 
 const COMMAND_WIDTH = 10
 
@@ -38,7 +38,7 @@ local function forCommand(name)
 	const spec = usage.commands[canonical]
 	if not spec then
 		local hint = suggest.command(name, usage.names) or "Run 'lde help' to see all commands."
-		require("lde-core.error").raise("Unknown command '" .. name .. "'", { hint = hint })
+		require("lde-core.base.error").raise("Unknown command '" .. name .. "'", { hint = hint })
 	end
 
 	print(spec.description)

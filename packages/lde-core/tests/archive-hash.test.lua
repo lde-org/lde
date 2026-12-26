@@ -4,8 +4,8 @@ const path = require("path")
 const process = require("process")
 const curl = require("curl-sys")
 
-const archive = require("lde-core.global.archive")
-const sha256 = require("lde-core.util.sha256")
+const archive = require("lde-core.fetch.archive")
+const sha256 = require("util.sha256")
 
 local hasPython = (process.exec("python3", { "--version" }) or 1) == 0
 

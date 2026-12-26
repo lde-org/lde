@@ -1,8 +1,8 @@
 const test = require("lde-test")
 
-const lde = require("lde-core")
-const toolchain = require("lde-core.global.toolchain")
-const dylibExports = require("lde-core.util.dylib-exports")
+const lde = require("tests.lib.legacy")
+const toolchain = require("lde-core.native.toolchain")
+const dylibExports = require("lde-core.native.library-exports")
 const fs = require("fs")
 const env = require("env")
 local path = require("path")

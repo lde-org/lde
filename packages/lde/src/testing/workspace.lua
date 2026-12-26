@@ -1,10 +1,11 @@
 --- `lde test` outside of a package: tests every package below this directory.
 const env = require("env")
 
-const childPool = require("lde-core.util.childpool")
-const dirs = require("lde-core.global.dirs")
-const errors = require("lde-core.error")
-const verbosity = require("lde-core.verbosity")
+const childPool = require("util.child-pool")
+const runTests = require("lde-core.testing")
+const dirs = require("lde-core.home.dirs")
+const errors = require("lde-core.base.error")
+const verbosity = require("lde-core.base.verbosity")
 const coverage = require("lde.testing.coverage")
 const findPackages = require("lde.testing.packages")
 const Report = require("lde.testing.report")
@@ -99,7 +100,7 @@ local function runWorkspace(filters, options)
 		for _, pkg in ipairs(packages) do
 			-- As if the tests were started in the package.
 			env.chdir(pkg:getDir())
-			const results = pkg:runTests(nil, filters, { coverage = options.coverage, jobs = options.jobs })
+			const results = runTests(pkg, nil, filters, { coverage = options.coverage, jobs = options.jobs })
 			env.chdir(root)
 			onResults(pkg, results)
 		end

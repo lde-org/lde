@@ -4,10 +4,10 @@
 -- sync, tarball downloads, cloneDir) are exercised elsewhere via the CLI.
 const test = require("lde-test")
 
-const lde = require("lde-core")
-const gitCache = require("lde-core.global.git")
-const dirs = require("lde-core.global.dirs")
-const archiveCache = require("lde-core.global.archive")
+const lde = require("tests.lib.legacy")
+const gitCache = require("lde-core.fetch.git")
+const dirs = require("lde-core.home.dirs")
+const archiveCache = require("lde-core.fetch.archive")
 
 const fs = require("fs")
 const env = require("env")
@@ -219,7 +219,7 @@ test.it("getOrInitGitRepo refuses a tarball which is not the published one", fun
 	const url = "https://github.com/example/hashedpkg.git"
 	local ok, err = pcall(gitCache.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, string.rep("0", 64))
 	const isLeft = fs.exists(repoDir)
-	const hash = require("lde-core.util.sha256").sumhexa(assert(fs.read(tarball)))
+	const hash = require("util.sha256").sumhexa(assert(fs.read(tarball)))
 	local good, dir = pcall(gitCache.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, hash)
 	curl.download = download
 

@@ -1,6 +1,6 @@
 const test = require("lde-test")
 
-const lde = require("lde-core")
+const lde = require("tests.lib.legacy")
 
 test.it("Config.new wraps a table with the Config metatable", function()
 	local conf = lde.Package.Config.new({

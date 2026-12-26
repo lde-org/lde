@@ -1,7 +1,8 @@
 const path = require("path")
 const ansi = require("ansi")
 const Package = require("lde-core.package")
-const errors = require("lde-core.error")
+const locate = require("lde-core.install.location")
+const errors = require("lde-core.base.error")
 
 const features = require("lde-core.package.features")
 
@@ -12,10 +13,10 @@ local function enabledOptionals(defs)
 end
 
 --- Root lockfile entries flat-pin every alias and must win over a dep's own lockfile.
----@param info lde.Package.Config.Dependency
----@param locked table<string, lde.Lockfile.Dependency>
+---@param info lde.Dependency
+---@param locked table<string, lde.Dependency>
 ---@param name string
----@return lde.Package.Config.Dependency
+---@return lde.Dependency
 local function mergeLocked(info, locked, name)
 	const entry = locked[name]
 	if not entry or info.path then return info end
@@ -28,8 +29,8 @@ local function mergeLocked(info, locked, name)
 end
 
 ---@param pkg lde.Package
----@param locked table<string, lde.Lockfile.Dependency>
----@return table<string, lde.Package.Config.Dependency>
+---@param locked table<string, lde.Dependency>
+---@return table<string, lde.Dependency>
 local function getMergedDeps(pkg, locked)
 	local merged = {}
 	for name, info in pairs(pkg:getDependencies()) do
@@ -41,11 +42,11 @@ end
 --- Rocks deps have no lde.json, so they open with their rockspec.
 ---@param pkg lde.Package
 ---@param name string
----@param info lde.Package.Config.Dependency
+---@param info lde.Dependency
 ---@return lde.Package? depPkg
 ---@return string? err
 local function openDep(pkg, name, info)
-	local depPath, err = pkg:getDependencyPath(name, info)
+	local depPath, err = locate(pkg, name, info)
 	if not depPath then return nil, err end
 	return Package.open(depPath, info.rockspec)
 end
@@ -53,7 +54,7 @@ end
 --- Mark every alias on a root->target path for --why; `inChain` guards against cycles.
 ---@param pkg lde.Package
 ---@param target string
----@param locked table<string, lde.Lockfile.Dependency>
+---@param locked table<string, lde.Dependency>
 ---@param chain string[]
 ---@param inChain table<string, true>
 ---@param relevant table<string, true>
@@ -76,7 +77,7 @@ local function collectRelevant(pkg, target, locked, chain, inChain, relevant)
 	end
 end
 
----@param dependency lde.Package.Config.Dependency
+---@param dependency lde.Dependency
 ---@return string
 local function describe(dependency)
 	if dependency.path then return dependency.path end
@@ -116,7 +117,7 @@ local function tree(args)
 
 	---@param pkg lde.Package
 	---@param displayName string? # the require alias for dep nodes (nil for the root)
-	---@param cfg lde.Package.Config.Dependency?
+	---@param cfg lde.Dependency?
 	---@param depth number
 	---@param prefix string
 	---@param isLast boolean
@@ -130,7 +131,7 @@ local function tree(args)
 
 		local childPrefix = depth == 0 ? "" : prefix .. (isLast ? "    " : "│   ")
 
-		local deps = {} ---@type { name: string, info: lde.Package.Config.Dependency }[]
+		local deps = {} ---@type { name: string, info: lde.Dependency }[]
 		for depName, info in pairs(getMergedDeps(pkg, locked)) do
 			deps[#deps + 1] = { name = depName, info = info }
 		end

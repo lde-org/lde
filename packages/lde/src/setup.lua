@@ -1,9 +1,9 @@
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
 
-const dirs = require("lde-core.global.dirs")
+const dirs = require("lde-core.home.dirs")
 
 ---@param ldeDir string
 ---@param toolsDir string

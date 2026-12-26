@@ -1,9 +1,9 @@
 const test = require("lde-test")
 
-const lde = require("lde-core")
+const lde = require("tests.lib.legacy")
 
 local features = require("lde-core.package.features")
-const bundlePackage = require("lde-core.package.bundle")
+const bundlePackage = require("lde-core.bundle")
 
 const fs = require("fs")
 const env = require("env")
@@ -683,7 +683,7 @@ local function makeBuildWorkerApp(name, depFeatures)
 	local dir = path.join(tmpBase, name)
 	fs.mkdirAll(path.join(dir, "src"))
 	fs.write(path.join(dir, "src", "init.lua"), "return true")
-	local dep = { path = "../buildworker-dep" } ---@type lde.Package.Config.PathDependency
+	local dep = { path = "../buildworker-dep" } ---@type lde.Dependency
 	if depFeatures then dep.features = depFeatures end
 	fs.write(path.join(dir, "lde.json"), json.encode({
 		name = name,

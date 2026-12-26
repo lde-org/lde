@@ -1,15 +1,17 @@
-const install = require("lde.util.install")
+const install = require("lde-core.install")
+const build = require("lde-core.build")
+const installProject = require("lde.util.install")
 
-const safeJson = require("lde-core.util.json")
-const rocksClient = require("lde-core.rocks.client")
-const rocks = require("lde-core.rocks")
+const safeJson = require("lde-core.base.json")
+const rocksClient = require("lde-core.fetch.rocks")
+const rocks = require("lde-core.install.rocks")
 const suggestPackage = require("lde.util.suggest-package")
-const dirs = require("lde-core.global.dirs")
-const ldeVersion = require("lde-core.version")
-const toolchain = require("lde-core.global.toolchain")
-const errors = require("lde-core.error")
-const wrapper = require("lde-core.global.wrapper")
-const archiveCache = require("lde-core.global.archive")
+const dirs = require("lde-core.home.dirs")
+const ldeVersion = require("lde-core.base.version")
+const toolchain = require("lde-core.native.toolchain")
+const errors = require("lde-core.base.error")
+const wrapper = require("lde-core.install.tool")
+const archiveCache = require("lde-core.fetch.archive")
 const Package = require("lde-core.package")
 const resolvePackage = require("lde.util.resolve")
 
@@ -31,7 +33,7 @@ local function isRocksInstalled(rocksName, version)
 	const receiptPath = rocksReceiptPath(rocksName)
 	if not fs.exists(receiptPath) then return false end
 
-	local decoded = safeJson.decodeJson(fs.read(receiptPath) or "")
+	local decoded = safeJson.decode(fs.read(receiptPath) or "")
 	if type(decoded) ~= "table" then return false end
 	local receipt = decoded
 	if type(receipt.modulesDir) ~= "string" then return false end
@@ -94,7 +96,7 @@ end
 -- Starts the .src.rock download while the small rockspec is fetched and deps resolved.
 ---@param name string # "rocks:busted" or "rocks:busted@2.0"
 local function installRocks(name)
-	local download = require("lde-core.util.download")
+	local download = require("lde-core.fetch.download")
 	local rocksName, versionStr = name:match("^rocks:([^@]+)@?(.*)$")
 	versionStr = versionStr ~= "" ? versionStr : nil
 
@@ -113,8 +115,8 @@ local function installRocks(name)
 		-- No published .src.rock: classic synchronous path.
 		local pkg, _, perr = rocks.open(rocksName, versionStr)
 		if not pkg then errors.raise(perr or "Failed to open package") end ---@cast pkg -nil
-		pkg:installDependencies()
-		pkg:build()
+		install.dependencies(pkg)
+		build.run(pkg)
 		wrapper.writeWrapper(pkg:getName(), nil, name)
 		return
 	end
@@ -126,8 +128,8 @@ local function installRocks(name)
 		-- Already materialized: classic path, a few ms on a warm tree.
 		local pkg, _, perr = rocks.open(rocksName, versionStr)
 		if not pkg then errors.raise(perr or "Failed to open package") end ---@cast pkg -nil
-		pkg:installDependencies()
-		pkg:build()
+		install.dependencies(pkg)
+		build.run(pkg)
 		writeRocksReceipt(pkg, srcUrl, rocksName, versionStr)
 		wrapper.writeWrapper(pkg:getName(), nil, name)
 		return
@@ -165,8 +167,8 @@ local function installRocks(name)
 	local pkg, perr = rocks.openSrcRock(archiveDir, srcUrl)
 	if not pkg then errors.raise(perr or "Failed to load package") end ---@cast pkg -nil
 
-	pkg:installDependencies()
-	pkg:build()
+	install.dependencies(pkg)
+	build.run(pkg)
 	writeRocksReceipt(pkg, srcUrl, rocksName, versionStr)
 	wrapper.writeWrapper(pkg:getName(), nil, name)
 
@@ -174,7 +176,7 @@ local function installRocks(name)
 end
 
 ---@param args clap.Args
-local function installCommand(args)
+local function command(args)
 	-- option() consumes values; capture them before resolvePackage and --production read.
 	local gitUrl = args:option("git")
 	const pathDir = args:option("path")
@@ -186,7 +188,7 @@ local function installCommand(args)
 			errors.raise(err)
 		end ---@cast pkg -nil
 
-		install(pkg, { isProduction = isProduction })()
+		installProject(pkg, { isProduction = isProduction })()
 		return
 	end
 
@@ -199,8 +201,8 @@ local function installCommand(args)
 	local pkg, err, hint = resolvePackage(args, { git = gitUrl, path = pathDir })
 	if not pkg then errors.raise(err, { hint = hint }) end ---@cast pkg -nil
 
-	pkg:installDependencies()
-	pkg:build()
+	install.dependencies(pkg)
+	build.run(pkg)
 
 	if name and name:match("^rocks:") then
 		wrapper.writeWrapper(pkg:getName(), nil, name)
@@ -209,4 +211,4 @@ local function installCommand(args)
 	end
 end
 
-return installCommand
+return command

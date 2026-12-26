@@ -1,14 +1,18 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const console = require("lde-core.console")
+const install = require("lde-core.install")
+const build = require("lde-core.build")
+const runPackage = require("lde-core.run.package")
+const script = require("lde-core.run.script")
+const console = require("lde-core.base.console")
 
 const errorsnippet = require("lde.util.errorsnippet")
 
-const errors = require("lde-core.error")
-const watchrun = require("lde-core.watchrun")
+const errors = require("lde-core.base.error")
+const watchrun = require("lde-core.watch")
 const Package = require("lde-core.package")
-const runtime = require("lde-core.runtime")
+const runtime = require("lde-core.run.runtime")
 
 -- Falls back to the clean error when no file position can be located.
 ---@param err string
@@ -54,15 +58,15 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, hasJitDiagnos
 			end,
 			createState = function()
 				local st, g, cleanup = runtime.createState({ args = args, cwd = env.cwd() })
-				if hasJitDiagnostics then require("lde-core.profiling").watchAborts(st) end
+				if hasJitDiagnostics then require("lde-core.run.profiling").watchAborts(st) end
 				return st, g, cleanup
 			end,
 		})
 		return
 	end
 
-	pkg:installDependencies()
-	pkg:build()
+	install.dependencies(pkg)
+	build.run(pkg)
 
 	const config = pkg:readConfig()
 	if name and config.scripts and config.scripts[name] then
@@ -79,7 +83,7 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, hasJitDiagnos
 
 		console.info("Watching " .. console.path(watchDir))
 		while true do
-			local ok, err = pkg:runScript(name, nil, scriptArgs)
+			local ok, err = script.run(pkg, name, nil, scriptArgs)
 			if not ok then
 				console.error(err or "The script failed")
 			end
@@ -130,15 +134,17 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, hasJitDiagnos
 		end,
 		-- Rebuild before each hot reload so target/ picks up the change (the stamp check makes it a no-op when unchanged).
 		preReload = mode == "hot" ? function()
-			local ok, err = pcall(pkg.build, pkg)
+			local ok, err = pcall(build.run, pkg)
 			if not ok then
 				console.error("The build failed: " .. errors.message(err))
 			end
 			return ok
 		end : nil,
 		createState = function()
-			local st, g, cleanup = pkg:createState({ args = args, cwd = pkg:getDir() })
-			if hasJitDiagnostics then require("lde-core.profiling").watchAborts(st) end
+			build.run(pkg)
+			install.dependencies(pkg)
+			local st, g, cleanup = runPackage.createState(pkg, { args = args, cwd = pkg:getDir() })
+			if hasJitDiagnostics then require("lde-core.run.profiling").watchAborts(st) end
 			return st, g, cleanup
 		end,
 	})
@@ -240,13 +246,13 @@ local function run(args)
 		errors.raise(pkgErr or "No script file given")
 	end ---@cast pkg -nil
 
-	pkg:installDependencies()
-	pkg:build()
+	install.dependencies(pkg)
+	build.run(pkg)
 
 	const scripts = pkg:readConfig().scripts
 	local ok, err
 	if name and scripts and scripts[name] then
-		ok, err = pkg:runScript(name, nil, scriptArgs)
+		ok, err = script.run(pkg, name, nil, scriptArgs)
 		if not ok then
 			errors.raise(err or "Script exited with a non-zero exit code")
 		end
@@ -266,7 +272,7 @@ local function run(args)
 				hint = "Scripts are in \"scripts\" of lde.json. Without a name the program itself runs.",
 			})
 		end
-		ok, err = pkg:runFilePrepared(name, { args = scriptArgs, profiling = profiling })
+		ok, err = runPackage.file(pkg, name, { args = scriptArgs, profiling = profiling })
 		if not ok then
 			raiseRunError(err or "Script exited with a non-zero exit code", pkg:getDir(), nil, remap)
 		end

@@ -3,12 +3,12 @@ const fs = require("fs")
 local path = require("path")
 
 const findPackage = require("lde-core.package.find")
-const rocks = require("lde-core.rocks")
+const rocks = require("lde-core.install.rocks")
 const suggestPackage = require("lde.util.suggest-package")
-const gitCache = require("lde-core.global.git")
+const gitCache = require("lde-core.fetch.git")
 const Package = require("lde-core.package")
-const registry = require("lde-core.global.registry")
-const archiveCache = require("lde-core.global.archive")
+const registry = require("lde-core.fetch.registry")
+const archiveCache = require("lde-core.fetch.archive")
 const gitShorthand = require("lde.util.gitShorthand")
 
 ---@param name string e.g. "rocks:busted@2.0"

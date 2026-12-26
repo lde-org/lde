@@ -7,7 +7,7 @@ const fs = require("fs")
 const env = require("env")
 const path = require("path")
 
-const Coverage = require("lde-core.coverage")
+const Coverage = require("lde-core.testing.coverage")
 
 local tmpBase = path.join(env.tmpdir(), "lde-coverage-unit-tests")
 fs.rmdir(tmpBase)

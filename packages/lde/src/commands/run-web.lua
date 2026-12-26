@@ -1,11 +1,12 @@
 --- `lde run --target web`: builds the app for the web and serves it to a browser on this machine.
 
 const ansi = require("ansi")
-const console = require("lde-core.console")
+const compile = require("lde-core.compile")
+const console = require("lde-core.base.console")
 const fs = require("fs")
 const path = require("path")
 
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 
 const DEFAULT_PORT = 8080
 
@@ -16,7 +17,7 @@ local function runWeb(pkg, opts)
 	const served = path.join(pkg:getModulesDir(), ".lde-web")
 
 	local function build()
-		const app = pkg:compile("web", { isServed = true })
+		const app = compile(pkg, "web", { isServed = true })
 		fs.rmdir(served)
 		const ok, err = fs.move(app, served)
 		if not ok then errors.raise("Failed to move the web app: " .. (err or "unknown error")) end

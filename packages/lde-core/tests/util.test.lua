@@ -19,9 +19,9 @@ test.afterAll(function()
 	env.set("HOME", realHome)
 end)
 
-const rocksClient = require("lde-core.rocks.client")
-const rocks = require("lde-core.rocks")
-const lde = require("lde-core")
+const rocksClient = require("lde-core.fetch.rocks")
+const rocks = require("lde-core.install.rocks")
+const lde = require("tests.lib.legacy")
 
 local userDir = path.join(tmpBase, ".lde")
 fs.mkdirAll(userDir)

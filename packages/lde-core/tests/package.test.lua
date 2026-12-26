@@ -1,9 +1,9 @@
 const test = require("lde-test")
 
-const unpackedRock = require("lde-core.rocks.unpacked")
-const rocks = require("lde-core.rocks")
-const lde = require("lde-core")
-const toolchain = require("lde-core.global.toolchain")
+const unpackedRock = require("lde-core.fetch.src-rock")
+const rocks = require("lde-core.install.rocks")
+const lde = require("tests.lib.legacy")
+const toolchain = require("lde-core.native.toolchain")
 
 const fs = require("fs")
 const env = require("env")

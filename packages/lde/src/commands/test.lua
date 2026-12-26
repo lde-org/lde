@@ -2,9 +2,10 @@ const fs = require("fs")
 const json = require("json")
 const process = require("process")
 
-const errors = require("lde-core.error")
+const runTests = require("lde-core.testing")
+const errors = require("lde-core.base.error")
 const Package = require("lde-core.package")
-const verbosity = require("lde-core.verbosity")
+const verbosity = require("lde-core.base.verbosity")
 
 const MAX_DEFAULT_JOBS = 8
 
@@ -37,7 +38,7 @@ end
 ---@param options { jobs: integer, coverage: boolean, coverageFile: string? }
 local function testPackage(pkg, filters, options)
 	const report = require("lde.testing.report").new()
-	const results = pkg:runTests(report:reporter(pkg), filters, { coverage = options.coverage, jobs = options.jobs })
+	const results = runTests(pkg, report:reporter(pkg), filters, { coverage = options.coverage, jobs = options.jobs })
 	if results.error then errors.raise(results.error) end
 	if not results.external and #results.files == 0 then
 		errors.raise(#filters > 0 and "No test files match: " .. table.concat(filters, ", ")
@@ -46,7 +47,7 @@ local function testPackage(pkg, filters, options)
 
 	if results.external then
 		if results.command then
-			require("lde-core.console").error("The test command ended with exit code " .. results.exitCode .. ": " .. results.command)
+			require("lde-core.base.console").error("The test command ended with exit code " .. results.exitCode .. ": " .. results.command)
 		end
 		report:package(pkg, results)
 	else
@@ -88,7 +89,7 @@ local function test(args)
 		if not shardFile or not shardResults or not pkg then
 			errors.raise("Shard mode needs --shard-file, --shard-results and an openable package")
 		end
-		writeResults(shardResults, pkg:runTests(nil, { shardFile }, { jobs = 1, isShard = true }))
+		writeResults(shardResults, runTests(pkg, nil, { shardFile }, { jobs = 1, isShard = true }))
 		return
 	end
 
@@ -101,7 +102,7 @@ local function test(args)
 	if not pkg then
 		require("lde.testing.workspace")(filters, options)
 	elseif resultsFile then
-		writeResults(resultsFile, pkg:runTests(nil, filters, { jobs = options.jobs }))
+		writeResults(resultsFile, runTests(pkg, nil, filters, { jobs = options.jobs }))
 	else
 		testPackage(pkg, filters, options)
 	end

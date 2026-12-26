@@ -4,8 +4,8 @@ const path = require("path")
 const env = require("env")
 const process = require("process")
 
-const console = require("lde-core.console")
-const errors = require("lde-core.error")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
 const Package = require("lde-core.package")
 const sleep = require("util.system").sleep
 

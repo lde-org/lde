@@ -5,9 +5,9 @@ const format = require("tui.format")
 const Progress = require("tui.progress")
 const Terminal = require("tui.terminal")
 
-const console = require("lde-core.console")
-const progress = require("lde-core.progress")
-const verbosity = require("lde-core.verbosity")
+const console = require("lde-core.base.console")
+const progress = require("lde-core.base.progress")
+const verbosity = require("lde-core.base.verbosity")
 const errorsnippet = require("lde.util.errorsnippet")
 
 --- A test which takes longer gets its time shown.

@@ -1,20 +1,20 @@
 const json = require("json")
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const fs = require("fs")
 local path = require("path")
 const semver = require("semver")
 
-const safeJson = require("lde-core.util.json")
-const rocksClient = require("lde-core.rocks.client")
+const safeJson = require("lde-core.base.json")
+const rocksClient = require("lde-core.fetch.rocks")
 const findPackage = require("lde-core.package.find")
-const rocks = require("lde-core.rocks")
+const rocks = require("lde-core.install.rocks")
 const suggestPackage = require("lde.util.suggest-package")
-const gitCache = require("lde-core.global.git")
-const errors = require("lde-core.error")
+const gitCache = require("lde-core.fetch.git")
+const errors = require("lde-core.base.error")
 const Package = require("lde-core.package")
-const registry = require("lde-core.global.registry")
-const archiveCache = require("lde-core.global.archive")
-const Lockfile = require("lde-core.lockfile")
+const registry = require("lde-core.fetch.registry")
+const archiveCache = require("lde-core.fetch.archive")
+const Lockfile = require("lde-core.package.lockfile")
 const featureFlags = require("lde-core.package.features")
 const gitShorthand = require("lde.util.gitShorthand")
 
@@ -128,7 +128,7 @@ local function addOne(rawName, opts)
 		errors.raise("Config file not found: " .. configPath)
 	end ---@cast configRaw -nil
 
-	local config, derr = safeJson.decodeJson(configRaw)
+	local config, derr = safeJson.decode(configRaw)
 	if not config then
 		errors.raise("Failed to parse " .. configPath .. ": " .. derr)
 	end ---@cast config lde.Package.Config
@@ -172,7 +172,7 @@ local function addOne(rawName, opts)
 	local dep
 	---@type string?
 	local depSourceDir
-	---@type lde.Lockfile.GitDependency?
+	---@type lde.Dependency?
 	local gitLockEntry
 	if depType == "path" then
 		dep = { path = depValue }
@@ -269,7 +269,7 @@ local function addOne(rawName, opts)
 		featuresToWrite = defaultsOf(depSourceDir, name)
 	end
 	if featuresToWrite then
-		(dep --[[@as lde.Package.Config.Dependency]]).features = featuresToWrite
+		(dep --[[@as lde.Dependency]]).features = featuresToWrite
 	end
 
 	-- removeField first: addField appends to the encoder's key store, so re-adding would duplicate.

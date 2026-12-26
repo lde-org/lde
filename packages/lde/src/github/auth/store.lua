@@ -53,7 +53,7 @@ function store.new(opts)
 			return opts.defaultClientId
 		end
 
-		local configPath = path.join(require("lde-core.global.dirs").getUserDir(), "config.json")
+		local configPath = path.join(require("lde-core.home.dirs").getUserDir(), "config.json")
 		return nil, table.concat({
 			"GitHub login is not configured.",
 			"Register a GitHub OAuth App with device flow enabled, then set github.clientId in " .. configPath

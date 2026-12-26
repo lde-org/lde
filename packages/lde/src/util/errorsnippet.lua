@@ -2,8 +2,8 @@
 const ansi = require("ansi")
 const fs = require("fs")
 local path = require("path")
-const console = require("lde-core.console")
-const highlight = require("lde-core.util.highlight")
+const console = require("lde-core.base.console")
+const highlight = require("lde-core.base.highlight")
 
 const errorsnippet = {}
 

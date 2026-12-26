@@ -1,8 +1,11 @@
-const console = require("lde-core.console")
+const install = require("lde-core.install")
+const build = require("lde-core.build")
+const runPackage = require("lde-core.run.package")
+const console = require("lde-core.base.console")
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 
 const resolvePackage = require("lde.util.resolve")
 const compiled = require("lde.util.compiled")
@@ -13,10 +16,10 @@ const errorsnippet = require("lde.util.errorsnippet")
 ---@param cwd string
 local function executePackage(pkg, scriptArgs, cwd)
 	if compiled.applies(pkg) and compiled.run(pkg, scriptArgs, cwd) then return end
-	pkg:installDependencies()
-	pkg:build()
+	install.dependencies(pkg)
+	build.run(pkg)
 
-	const ok, result = pkg:runFilePrepared(nil, { args = scriptArgs, cwd = cwd })
+	const ok, result = runPackage.file(pkg, nil, { args = scriptArgs, cwd = cwd })
 	if not ok then
 		-- Remap the built entry (target/<name>/X) to its source (src/X) so snippets point at what the user wrote.
 		const targetPrefix = pkg:getTargetDir() .. path.separator

@@ -1,10 +1,10 @@
 const fs = require("fs")
-const console = require("lde-core.console")
+const scaffold = require("lde-core.scaffold")
+const console = require("lde-core.base.console")
 const path = require("path")
 const env = require("env")
 
-const errors = require("lde-core.error")
-const Package = require("lde-core.package")
+const errors = require("lde-core.base.error")
 local prompt = require("lde.util.prompt")
 
 ---@param args clap.Args
@@ -38,7 +38,7 @@ local function new(args)
 	prompt.askScaffoldOptions(opts)
 	fs.mkdir(name)
 
-	const package = Package.init(path.resolve(env.cwd(), name), opts)
+	const package = scaffold(path.resolve(env.cwd(), name), opts)
 	if package and opts.language then
 		prompt.ensureCompiler(opts.language)
 	end

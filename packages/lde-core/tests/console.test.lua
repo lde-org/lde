@@ -1,5 +1,5 @@
 const test = require("lde-test")
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const env = require("env")
 
 test.it("a path is shown the way one would type it", function()

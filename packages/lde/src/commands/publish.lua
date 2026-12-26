@@ -1,14 +1,14 @@
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 const curl = require("curl-sys")
 const fs = require("fs")
 const json = require("json")
-const sha256 = require("lde-core.util.sha256")
+const sha256 = require("util.sha256")
 
 const Package = require("lde-core.package")
-const errors = require("lde-core.error")
-const registry = require("lde-core.global.registry")
-const getConfig = require("lde-core.global.config")
-const gitCache = require("lde-core.global.git")
+const errors = require("lde-core.base.error")
+const registry = require("lde-core.fetch.registry")
+const getConfig = require("lde-core.home.config")
+const gitCache = require("lde-core.fetch.git")
 const githubPublish = require("lde.github.publish")
 
 const DEFAULT_REGISTRY = "https://github.com/lde-org/registry"

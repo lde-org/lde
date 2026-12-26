@@ -8,7 +8,7 @@ const env = require("env")
 local path = require("path")
 const json = require("json")
 
-const nodeModel = require("lde-core.package.install.node")
+const nodeModel = require("lde-core.install.node")
 
 local tmpBase = path.join(env.tmpdir(), "lde-node-tests")
 fs.rmdir(tmpBase)

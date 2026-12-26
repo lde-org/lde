@@ -1,4 +1,4 @@
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 
 const auth = require("lde.github.auth")
 

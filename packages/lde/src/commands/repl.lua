@@ -1,10 +1,13 @@
 const ansi = require("ansi")
 const tui = require("tui")
 
-const console = require("lde-core.console")
-const highlight = require("lde-core.util.highlight")
+const build = require("lde-core.build")
+const install = require("lde-core.install")
+const runPackage = require("lde-core.run.package")
+const console = require("lde-core.base.console")
+const highlight = require("lde-core.base.highlight")
 const Package = require("lde-core.package")
-const runtime = require("lde-core.runtime")
+const runtime = require("lde-core.run.runtime")
 const prompt = require("lde.util.prompt")
 
 ---@param v any
@@ -19,7 +22,7 @@ end
 local function repl(_args)
 	-- Piped/redirected stdin behaves like a stdin script: no banner or prompts (those are interactive furniture).
 	if prompt.isInteractive then
-		print(ansi.colorize("bold", "lde " .. require("lde-core.version")) .. ansi.colorize("gray", "  exit() or Ctrl+D to leave"))
+		print(ansi.colorize("bold", "lde " .. require("lde-core.base.version")) .. ansi.colorize("gray", "  exit() or Ctrl+D to leave"))
 	end
 
 	local globals = {
@@ -30,7 +33,9 @@ local function repl(_args)
 	local state, g, cleanup
 	if pkg then
 		-- Build + install + guest state with the package's target/ on the module paths, same as `lde run`.
-		state, g, cleanup = pkg:createState({ args = { [0] = "repl" }, globals = globals })
+		build.run(pkg)
+		install.dependencies(pkg)
+		state, g, cleanup = runPackage.createState(pkg, { args = { [0] = "repl" }, globals = globals })
 
 		if prompt.isInteractive then
 			const config = pkg:readConfig()

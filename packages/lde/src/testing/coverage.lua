@@ -4,8 +4,8 @@ const fs = require("fs")
 const json = require("json")
 const path = require("path")
 
-const console = require("lde-core.console")
-const errors = require("lde-core.error")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
 
 const coverage = {}
 

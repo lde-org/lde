@@ -5,16 +5,17 @@ const fs = require("fs")
 const json = require("json")
 const path = require("path")
 
-const console = require("lde-core.console")
+const measure = require("lde-core.bundle.bloat")
+const console = require("lde-core.base.console")
 const Package = require("lde-core.package")
-const errors = require("lde-core.error")
-const verbosity = require("lde-core.verbosity")
+const errors = require("lde-core.base.error")
+const verbosity = require("lde-core.base.verbosity")
 const prompt = require("lde.util.prompt")
 
 const format = tui.format
 
 --- The largest packages have a color, in the bar and in the list.
-const COLORS = { "blue", "green", "yellow", "magenta", "cyan" } ---@type ansi.Color[]
+const COLORS = { "blue", "green", "yellow", "magenta", "cyan" } ---@type ansi.Style[]
 const BAR_WIDTH = 60
 const VIEW_HEIGHT = 15
 
@@ -181,7 +182,7 @@ local function bloat(args)
 	end ---@cast pkg -nil
 
 	if jsonPath == "" then verbosity.isVerbose, verbosity.isQuiet = false, true end
-	const report = pkg:bloat()
+	const report = measure(pkg)
 
 	local resolvedBinary
 	local binaryBytes

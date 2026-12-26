@@ -1,17 +1,18 @@
 --- `lde install` and `lde sync`: installs what a package needs, and says so.
 const format = require("tui.format")
 
-const console = require("lde-core.console")
-const progress = require("lde-core.progress")
+const install = require("lde-core.install")
+const console = require("lde-core.base.console")
+const progress = require("lde-core.base.progress")
 
 ---@param pkg lde.Package
 ---@param options { isProduction: boolean, isLocked: boolean? }
 ---@return fun() report
-local function install(pkg, options)
+local function installProject(pkg, options)
 	const startedAt = progress.now()
 	const installOptions = { summary = true, isLocked = options.isLocked }
-	const runtime = pkg:installDependencies(nil, nil, nil, installOptions)
-	const development = not options.isProduction and pkg:installDevDependencies(installOptions) or nil
+	const runtime = install.dependencies(pkg, nil, nil, nil, installOptions)
+	const development = not options.isProduction and install.devDependencies(pkg, installOptions) or nil
 
 	return function()
 		const hasChanged = runtime?.hasChanged or development?.hasChanged
@@ -28,4 +29,4 @@ local function install(pkg, options)
 	end
 end
 
-return install
+return installProject

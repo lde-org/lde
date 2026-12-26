@@ -1,9 +1,10 @@
 const format = require("tui.format")
 
+const update = require("lde-core.install.update")
 const Package = require("lde-core.package")
-const console = require("lde-core.console")
-const errors = require("lde-core.error")
-const progress = require("lde-core.progress")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
+const progress = require("lde-core.base.progress")
 
 ---@param results table<string, { updated: boolean, message: string }>
 ---@param elapsed number
@@ -25,7 +26,7 @@ local function report(results, elapsed)
 end
 
 ---@param args clap.Args
-local function update(args)
+local function command(args)
 	const startedAt = progress.now()
 	const pkg, err = Package.open()
 	if not pkg then
@@ -37,12 +38,12 @@ local function update(args)
 	if name then
 		const info = pkg:getDependencies()[name] or pkg:getDevDependencies()[name]
 		if not info then errors.raise("Unknown dependency: " .. name) end
-		results = pkg:updateDependencies({ [name] = info })
+		results = update(pkg, { [name] = info })
 	else
-		results = pkg:updateDependencies()
-		for alias, result in pairs(pkg:updateDevDependencies()) do results[alias] = result end
+		results = update(pkg)
+		for alias, result in pairs(update(pkg, pkg:getDevDependencies())) do results[alias] = result end
 	end
 	report(results, progress.now() - startedAt)
 end
 
-return update
+return command

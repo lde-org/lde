@@ -5,8 +5,8 @@
 -- state so reload/checkKey are asserted directly.
 const test = require("lde-test")
 
-const lde = require("lde-core")
-const watchrun = require("lde-core.watchrun")
+const lde = require("tests.lib.legacy")
+const watchrun = require("lde-core.watch")
 
 const fs = require("fs")
 const env = require("env")

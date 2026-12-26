@@ -1,7 +1,7 @@
 const test = require("lde-test")
 
-const lde = require("lde-core")
-const bundlePackage = require("lde-core.package.bundle")
+const lde = require("tests.lib.legacy")
+const bundlePackage = require("lde-core.bundle")
 
 const env = require("env")
 const fs = require("fs")

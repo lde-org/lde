@@ -1,7 +1,7 @@
 const luarocks = require("luarocks")
 
-const client = require("lde-core.rocks.client")
-const registry = require("lde-core.global.registry")
+const client = require("lde-core.fetch.rocks")
+const registry = require("lde-core.fetch.registry")
 
 --- "not found" hint: a name missing from one registry may exist in the other, else point at `lde search`.
 ---@param name string

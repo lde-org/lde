@@ -1,14 +1,17 @@
-const console = require("lde-core.console")
+const install = require("lde-core.install")
+const build = require("lde-core.build")
+const bundle = require("lde-core.bundle")
+const console = require("lde-core.base.console")
 const format = require("tui.format")
 const fs = require("fs")
 const path = require("path")
 
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 const Package = require("lde-core.package")
 const sea = require("sea")
 
 ---@param args clap.Args
-local function bundle(args)
+local function command(args)
 	local outFile = args:option("outfile")
 	const targetName = args:option("target")
 
@@ -43,11 +46,11 @@ local function bundle(args)
 	-- A host bundle's dependencies are built here; a target's are built by `bundle` itself, which
 	-- has to set the target before anything is built for it.
 	if not targetName then
-		pkg:installDependencies()
-		pkg:build()
+		install.dependencies(pkg)
+		build.run(pkg)
 	end
 
-	const result = pkg:bundle({ bytecode = args:flag("bytecode"), target = targetName })
+	const result = bundle(pkg, { bytecode = args:flag("bytecode"), target = targetName })
 	if not fs.write(outFile, result --[[@as string]]) then
 		const dir = path.dirname(outFile)
 		if dir ~= "" and not fs.isdir(dir) then
@@ -58,4 +61,4 @@ local function bundle(args)
 	console.success("Bundled " .. console.path(outFile), format.bytes(tonumber(fs.stat(outFile)?.size) or 0))
 end
 
-return bundle
+return command

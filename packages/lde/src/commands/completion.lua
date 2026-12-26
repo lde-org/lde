@@ -1,4 +1,4 @@
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 
 const usage = require("lde.commands.usage")
 

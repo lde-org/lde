@@ -5,7 +5,7 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 const tcp = require("lde.util.tcp")
 
 ---@type table<string, string>

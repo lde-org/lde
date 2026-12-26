@@ -107,7 +107,7 @@ function features.parse(declared, packageName)
 		const where = "Feature 'default' in " .. (packageName or "the manifest")
 		-- An empty list is fine: the package just has no defaults.
 		if type(rawDefaults) ~= "table" or (rawDefaults[1] == nil and next(rawDefaults) ~= nil) then
-			require("lde-core.error").raise(where
+			require("lde-core.base.error").raise(where
 				.. " must be a list of feature flags, e.g. \"default\": [\"windows\", \"high\"]")
 		end
 		defaults = {}
@@ -116,7 +116,7 @@ function features.parse(declared, packageName)
 			-- declaration (or be a platform flag) or the list has a typo.
 			if type(flag) ~= "string" or flag == DEFAULT_FLAG
 				or (declared[flag] == nil and not PLATFORM_FLAG_NAMES[flag]) then
-				require("lde-core.error").raise(where .. " names '" .. tostring(flag)
+				require("lde-core.base.error").raise(where .. " names '" .. tostring(flag)
 					.. "', which is not a declared feature flag or platform flag")
 			end
 			defaults[#defaults + 1] = flag
@@ -128,7 +128,7 @@ function features.parse(declared, packageName)
 	for flag, def in pairs(declared) do
 		if flag ~= DEFAULT_FLAG then
 			if type(def) ~= "table" or def[1] == nil then
-				require("lde-core.error").raise(
+				require("lde-core.base.error").raise(
 					"Feature '" .. tostring(flag) .. "' in " .. (packageName or "the manifest")
 					.. " must be a list, e.g. \"" .. tostring(flag) .. "\": [\"dep\", \""
 					.. (packageName or "package") .. ".some.module\"]"
@@ -284,10 +284,10 @@ function features.ofPackage(pkg)
 	return features.enabledFlags(defs, defaults)
 end
 
---- An alias rather than a class so both `lde.Lockfile.Dependency` and a hand-built `{ exclude = {...} }` satisfy it.
+--- An alias rather than a class so both `lde.Dependency` and a hand-built `{ exclude = {...} }` satisfy it.
 ---@alias lde.Package.FeatureLockEntry
 --- | { features: string[]?, exclude: string[]? }
---- | lde.Lockfile.Dependency
+--- | lde.Dependency
 
 --- Prefers the dependency's live manifest (symlinked next to its module dir); falls back to the locked list, the only reachable source for copied dependencies (build.lua) whose manifest is not under `target/`.
 ---@param modulesDir string
@@ -299,7 +299,7 @@ function features.excludesFor(modulesDir, alias, lockEntry)
 	if content then
 		const ok, decoded = pcall(json.decode, content)
 		if ok and type(decoded) == "table" then
-			local declared = require("lde-core.util.json").asObject(decoded.features)
+			local declared = require("lde-core.base.json").asObject(decoded.features)
 			local name = type(decoded.name) == "string" and decoded.name or alias
 			local defs = declared and features.parse(declared, name) or nil
 			if defs then

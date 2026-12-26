@@ -1,9 +1,9 @@
 const test = require("lde-test")
 
-const lde = require("lde-core")
-const toolchain = require("lde-core.global.toolchain")
+const lde = require("tests.lib.legacy")
+const toolchain = require("lde-core.native.toolchain")
 const sea = require("sea")
-const staticlib = require("lde-core.package.staticlib")
+const staticlib = require("lde-core.native.static-library")
 
 const fs = require("fs")
 const env = require("env")

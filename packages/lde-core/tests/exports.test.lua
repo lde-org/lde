@@ -1,6 +1,6 @@
 const test = require("lde-test")
 
-const exportScanner = require("lde-core.package.exports")
+const exportScanner = require("lde-core.bundle.exports")
 
 test.it("exports: registration lands after the function's own end, past nested blocks, strings and comments", function()
 	const src = table.concat({

@@ -12,7 +12,7 @@ const path = require("path")
 const process = require("process")
 const util = require("util")
 
-const dirs = require("lde-core.global.dirs")
+const dirs = require("lde-core.home.dirs")
 
 local compiled = {}
 
@@ -51,7 +51,7 @@ local function executablePath(pkg)
 		dir,
 		pkg:getName(),
 		gitHead(dir) or "",
-		require("lde-core.version"),
+		require("lde-core.base.version"),
 		jit.version, jit.os, jit.arch,
 	}, "\0")
 	const name = jit.os == "Windows" and (pkg:getName() .. ".exe") or pkg:getName()
@@ -64,7 +64,7 @@ end
 local function ensure(pkg)
 	const target = executablePath(pkg)
 	if fs.exists(target) then return target end
-	const ok, built = pcall(pkg.compile, pkg)
+	const ok, built = pcall(require("lde-core.compile"), pkg)
 	if not ok or type(built) ~= "string" then return nil end
 	fs.mkdirAll(path.dirname(target))
 	-- Staged beside the destination so the last step is a same-device rename: two runs that

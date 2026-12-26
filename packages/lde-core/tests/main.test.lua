@@ -5,8 +5,8 @@ const env = require("env")
 local path = require("path")
 const json = require("json")
 
-const lde = require("lde-core")
-const gitCache = require("lde-core.global.git")
+const lde = require("tests.lib.legacy")
+const gitCache = require("lde-core.fetch.git")
 
 local tmpBase = path.join(env.tmpdir(), "lde-main-tests")
 
@@ -306,7 +306,7 @@ test.it("runFile: a rock bin that is not Lua is executed instead of interpreted"
 	fs.mkdir(dir)
 	-- A shebang is resolved by the kernel without PATH; /bin/sh is not universal
 	-- (Termux/Android), so use whatever shell this system actually has.
-	const shellPath = require("lde-core.global.toolchain").getShellPath()
+	const shellPath = require("lde-core.native.toolchain").getShellPath()
 	fs.write(path.join(dir, "tool.sh"), "#!" .. shellPath .. "\n[ \"$1\" = ok ]\n")
 	fs.write(path.join(dir, "shell-bin-1.0-1.rockspec"), [[
 package = "shell-bin"

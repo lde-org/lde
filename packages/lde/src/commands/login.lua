@@ -1,7 +1,7 @@
 const ansi = require("ansi")
-const console = require("lde-core.console")
+const console = require("lde-core.base.console")
 
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 const auth = require("lde.github.auth")
 const browser = require("lde.util.browser")
 

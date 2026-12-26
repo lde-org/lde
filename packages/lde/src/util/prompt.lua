@@ -1,8 +1,8 @@
 --- What `lde new` and `lde init` ask for. In a pipe nobody can answer, so there the defaults are used.
 const tui = require("tui")
 
-const console = require("lde-core.console")
-const errors = require("lde-core.error")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
 
 const terminal = tui.Terminal.new("stdout")
 
@@ -30,7 +30,7 @@ end
 ---@param language "lua"|"teal"
 function prompt.ensureCompiler(language)
 	if language == "teal" then
-		local ok, err = pcall(function() require("lde-core.teal"):ensure() end)
+		local ok, err = pcall(function() require("lde-core.language.teal"):ensure() end)
 		if not ok then
 			console.warning("Failed to install the Teal compiler: " .. errors.message(err))
 		end

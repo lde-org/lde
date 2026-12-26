@@ -7,7 +7,7 @@ const fs = require("fs")
 const env = require("env")
 const path = require("path")
 
-local download = require("lde-core.util.download")
+local download = require("lde-core.fetch.download")
 
 local tmpBase = path.join(env.tmpdir(), "lde-download-tests")
 fs.rmdir(tmpBase)

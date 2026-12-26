@@ -44,11 +44,11 @@ function auth.new(opts)
 	local now = opts.now or os.time
 	local sleep = opts.sleep or function(ms)
 		---@cast ms number
-		require("lde-core.util.childpool").sleep(ms)
+		require("util.child-pool").sleep(ms)
 	end
-	local getConfig = opts.getConfig or (|| -> require("lde-core.global.config")())
-	local authPath = opts.authPath or (|| -> path.join(require("lde-core.global.dirs").getUserDir(), "auth.json"))
-	local userAgent = opts.userAgent or "lde/" .. require("lde-core.version")
+	local getConfig = opts.getConfig or (|| -> require("lde-core.home.config")())
+	local authPath = opts.authPath or (|| -> path.join(require("lde-core.home.dirs").getUserDir(), "auth.json"))
+	local userAgent = opts.userAgent or "lde/" .. require("lde-core.base.version")
 	local getEnv = opts.getEnv or os.getenv
 
 	local store = storeModule.new({

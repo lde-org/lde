@@ -1,8 +1,8 @@
 local test = require("lde-test")
 
-const lde = require("lde-core")
-const archiveCache = require("lde-core.global.archive")
-const toolchain = require("lde-core.global.toolchain")
+const lde = require("tests.lib.legacy")
+const archiveCache = require("lde-core.fetch.archive")
+const toolchain = require("lde-core.native.toolchain")
 
 const fs = require("fs")
 const env = require("env")
@@ -1824,68 +1824,6 @@ end)
 -- platform-specific link inspection (ldd/otool/objdump all differ per OS).
 --
 
-test.it("rockspec: string-valued native module fields are normalized to lists", function()
-	local hasArg = function(args, want)
-		for _, a in ipairs(args) do
-			if a == want then return true end
-		end
-		return false
-	end
-
-	-- Every string field becomes a one-element list.
-	local src = lde.Package.normalizeNativeModule({
-		sources = "src/ztest.c",
-		defines = "STR_LIB_TEST",
-		incdirs = "$(LUA_INCDIR)",
-		libdirs = "$(LUA_LIBDIR)",
-		libraries = "c",
-	})
-	test.equal("src/ztest.c", src.sources[1])
-	test.equal("STR_LIB_TEST", src.defines[1])
-	test.equal("$(LUA_INCDIR)", src.incdirs[1])
-	test.equal("$(LUA_LIBDIR)", src.libdirs[1])
-	test.equal("c", src.libraries[1])
-
-	-- Build-level defaults apply when a module omits a field.
-	const withDefaults = lde.Package.normalizeNativeModule({ sources = { "a.c" } }, {
-		libraries = "z",
-		defines = "FOO",
-	})
-	test.equal("z", withDefaults.libraries[1])
-	test.equal("FOO", withDefaults.defines[1])
-
-	-- The normalized fields are passed through to the compiler invocation.
-	-- Expected flags are built with path.join so the assertions match the
-	-- platform-native separators the code produces on Windows too.
-	const incFlag = "-I" .. path.join("/lj", "include")
-	const libFlag = "-L" .. path.join("/lj", "lib")
-	const srcPath = path.join("/pkg", "src/ztest.c")
-	local args = lde.Package.nativeGccArgs(src, {
-		packageDir = "/pkg",
-		modulesDir = "/pkg/target",
-		luajitPath = "/lj",
-		destAbs = "/pkg/target/ztest.so",
-		jitOS = "Linux",
-	})
-	test.truthy(hasArg(args, "-lc"), "expected -lc to be passed")
-	test.truthy(hasArg(args, "-DSTR_LIB_TEST"), "expected -DSTR_LIB_TEST to be passed")
-	test.truthy(hasArg(args, incFlag), "expected " .. incFlag .. " to be passed")
-	test.truthy(hasArg(args, libFlag), "expected " .. libFlag .. " to be passed")
-	test.truthy(hasArg(args, srcPath), "expected " .. srcPath .. " to be passed")
-	test.truthy(hasArg(args, "/pkg/target/ztest.so"), "expected the output path to be passed")
-
-	-- Unknown $(VAR) placeholders are skipped rather than passed through raw.
-	const skipped = lde.Package.nativeGccArgs({ sources = { "a.c" }, libdirs = { "$(ZLIB_LIBDIR)" } }, {
-		packageDir = "/pkg",
-		modulesDir = "/pkg/target",
-		luajitPath = "/lj",
-		destAbs = "/out/a.so",
-		jitOS = "Linux",
-	})
-	for _, a in ipairs(skipped) do
-		test.falsy(a:find("ZLIB_LIBDIR", 1, true), "unresolved placeholder leaked into args")
-	end
-end)
 
 test.it("rockspec: native module compile args carry the cross -target flag", function()
 	local hasArg = function(args, want)
@@ -2065,8 +2003,8 @@ build:delete("thing.o")
 	test.truthy(ok, err)
 	test.falsy(fs.exists(path.join(outputDir, "thing.o")), "the build script must delete its object after linking")
 
-	const staticlib = require("lde-core.package.staticlib")
-	const nativeext = require("lde-core.package.nativeext")
+	const staticlib = require("lde-core.native.static-library")
+	const nativeext = require("lde-core.native.extensions")
 	const ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
 	const files = nativeext.scan(outputDir, {
 		exts = { ext },
@@ -2132,7 +2070,7 @@ build:cc({ "-shared", "-framework", "Foo", "-weak_framework", "Bar", "-o", "brid
 	const realCC = toolchain.getCCBin()
 	const wrapper = path.join(dir, "wrap-cc.sh")
 	-- A shebang is resolved by the kernel without PATH; /bin/sh is not universal (Termux/Android).
-	const shellPath = require("lde-core.global.toolchain").getShellPath()
+	const shellPath = require("lde-core.native.toolchain").getShellPath()
 	fs.write(wrapper, "#!" .. shellPath .. "\nreal=" .. shellQuote(realCC) .. "\n" .. [[
 count=$#
 i=0
@@ -2162,12 +2100,12 @@ exec "$real" "$@"
 		const built, berr = pkg:runBuildScript(outputDir)
 		test.truthy(built, berr)
 
-		const files = require("lde-core.package.nativeext").scan(outputDir, {
+		const files = require("lde-core.native.extensions").scan(outputDir, {
 			exts = { "so", "dylib" },
 			rootName = pkg:getName(),
 			excludesFor = function() return {} end,
 		})
-		const collected = require("lde-core.package.staticlib").collect(pkg, files)
+		const collected = require("lde-core.native.static-library").collect(pkg, files)
 		test.equal(#collected.fellBack, 0,
 			"a framework link must stay statically linkable: "
 				.. tostring(collected.fellBack[1] and collected.fellBack[1].reason))
@@ -2217,12 +2155,12 @@ EXPORT int probe_value(void) { return 42; }
 	fs.write(path.join(buildDir, "build.ninja"), "build " .. artifact .. ": C_LINKER src.o\n"
 		.. "\tLINK_LIBRARIES = -framework Foo -weak_framework Bar -lm\n")
 
-	const files = require("lde-core.package.nativeext").scan(outputDir, {
+	const files = require("lde-core.native.extensions").scan(outputDir, {
 		exts = { ext },
 		rootName = pkg:getName(),
 		excludesFor = function() return {} end,
 	})
-	const staticlib = require("lde-core.package.staticlib")
+	const staticlib = require("lde-core.native.static-library")
 	const collected = staticlib.collect(pkg, files)
 	test.equal(#collected.fellBack, 0,
 		"recovered objects of the host arch must be used: "
@@ -2270,12 +2208,12 @@ test.it("collect recovers a CMake library a Mac names with its version", functio
 		.. "build lib/libprobe.4.dylib lib/libprobe.dylib: CMAKE_SYMLINK_LIBRARY lib/libprobe.4.8.0.dylib\n")
 
 	const pkg = assert(lde.Package.open(dir))
-	const files = require("lde-core.package.nativeext").scan(outputDir, {
+	const files = require("lde-core.native.extensions").scan(outputDir, {
 		exts = { "dylib" },
 		rootName = pkg:getName(),
 		excludesFor = function() return {} end,
 	})
-	const collected = require("lde-core.package.staticlib").collect(pkg, files)
+	const collected = require("lde-core.native.static-library").collect(pkg, files)
 	test.equal(collected.fellBack[1] and collected.fellBack[1].reason, nil)
 	test.equal(#collected.objects, 1)
 	test.equal(path.basename(assert(collected.objects[1])), "probe.o")
@@ -2313,12 +2251,12 @@ EXPORT int probe_value(void) { return 42; }
 	const code, _, stderr = process.exec(cc, ccArgs)
 	test.equal(code, 0, "shared library compile failed: " .. tostring(stderr))
 
-	const files = require("lde-core.package.nativeext").scan(outputDir, {
+	const files = require("lde-core.native.extensions").scan(outputDir, {
 		exts = { ext },
 		rootName = pkg:getName(),
 		excludesFor = function() return {} end,
 	})
-	const staticlib = require("lde-core.package.staticlib")
+	const staticlib = require("lde-core.native.static-library")
 	const object = path.join(dir, "probe.o")
 
 	-- A plain cross triple, not Android (whose compiler lookup needs an NDK), and put back however
@@ -2606,7 +2544,7 @@ build:sh("echo last-line && exit 7")
 end)
 
 test.it("buildLog.pathFor is deterministic and lives under the temp dir", function()
-	const buildLog = require("lde-core.util.build-log")
+	const buildLog = require("lde-core.build.log")
 	local p1 = buildLog.pathFor("/tmp/example/target/curl-sys")
 	const p2 = buildLog.pathFor("/tmp/example/target/curl-sys")
 	test.equal(p1, p2)

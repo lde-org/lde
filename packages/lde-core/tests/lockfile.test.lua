@@ -1,6 +1,6 @@
 const test = require("lde-test")
 
-const lde = require("lde-core")
+const lde = require("tests.lib.legacy")
 
 const fs = require("fs")
 const env = require("env")

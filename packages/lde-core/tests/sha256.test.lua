@@ -1,5 +1,5 @@
 const test = require("lde-test")
-const sha256 = require("lde-core.util.sha256")
+const sha256 = require("util.sha256")
 
 test.it("hashes the empty string", function()
 	test.equal(sha256.sumhexa(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")

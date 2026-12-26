@@ -1,10 +1,10 @@
 const test      = require("lde-test")
 const ansi      = require("ansi")
-local highlight = require("lde-core.util.highlight")
+local highlight = require("lde-core.base.highlight")
 
 -- The codes ansi would emit in this environment (empty when colors are
 -- disabled, e.g. piped output) — the tests must pass in both modes.
----@param name ansi.Color
+---@param name ansi.Style
 local function code(name)
 	return ansi.colorize(name, ""):match("^\27%[[%d;]*m") or ""
 end

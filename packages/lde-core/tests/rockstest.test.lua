@@ -1,10 +1,10 @@
 local test = require("lde-test")
-const lde = require("lde-core")
-const archiveCache = require("lde-core.global.archive")
+const lde = require("tests.lib.legacy")
+const archiveCache = require("lde-core.fetch.archive")
 const fs = require("fs")
 local path = require("path")
 const env = require("env")
-const md5 = require("lde-core.util.md5")
+const md5 = require("util.md5")
 
 local tmpBase = path.join(env.tmpdir(), "lde-rockstest-tests")
 fs.rmdir(tmpBase)

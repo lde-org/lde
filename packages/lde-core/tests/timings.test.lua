@@ -5,7 +5,7 @@ const env = require("env")
 const path = require("path")
 const json = require("json")
 
-const timings = require("lde-core.util.timings")
+const timings = require("lde-core.base.timings")
 
 local tmpBase = path.join(env.tmpdir(), "lde-timings-tests")
 fs.rmdir(tmpBase)

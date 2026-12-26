@@ -1,6 +1,7 @@
+const build = require("lde-core.build")
 const Package = require("lde-core.package")
-const errors = require("lde-core.error")
-const install = require("lde.util.install")
+const errors = require("lde-core.base.error")
+const installProject = require("lde.util.install")
 
 ---@param args clap.Args
 local function sync(args)
@@ -14,10 +15,10 @@ local function sync(args)
 	const writeTimings = hasTimings and require("lde.util.timings-report")(pkg, "sync", isJson) or nil
 
 	-- The package is built after its dependencies, as its build script may run them.
-	const report = install(pkg, { isLocked = args:flag("locked"), isProduction = args:flag("production") })
-	const timings = hasTimings and require("lde-core.util.timings") or nil
+	const report = installProject(pkg, { isLocked = args:flag("locked"), isProduction = args:flag("production") })
+	const timings = hasTimings and require("lde-core.base.timings") or nil
 	const unit = timings and timings.start("build " .. pkg:getName(), "build") or nil
-	pkg:build()
+	build.run(pkg)
 	if timings and unit then timings.finish(unit) end
 
 	report()

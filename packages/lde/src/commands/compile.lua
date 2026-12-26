@@ -1,15 +1,16 @@
-const console = require("lde-core.console")
+const compile = require("lde-core.compile")
+const console = require("lde-core.base.console")
 const format = require("tui.format")
 const fs = require("fs")
 const path = require("path")
 
-const errors = require("lde-core.error")
+const errors = require("lde-core.base.error")
 const Package = require("lde-core.package")
-const builder = require("lde-core.builder")
+const builder = require("lde-core.native.builder")
 const sea = require("sea")
 
 ---@param args clap.Args
-local function compile(args)
+local function command(args)
 	const isJson = args:flag("json")
 	const hasTimings = args:flag("timings") or isJson
 
@@ -93,7 +94,7 @@ local function compile(args)
 		end
 	end
 
-	local executable = pkg:compile(targetName, { shared = isShared })
+	local executable = compile(pkg, targetName, { shared = isShared })
 
 	-- Stage beside the destination so the final move is a same-device rename (a cross-device copy would fail with ETXTBSY).
 	local staged = outFile .. ".tmp"
@@ -131,4 +132,4 @@ local function compile(args)
 	console.success("Compiled " .. console.path(outFile), size and format.bytes(tonumber(size) or 0) or nil)
 end
 
-return compile
+return command

@@ -1,6 +1,6 @@
 const semver = require("semver")
-const console = require("lde-core.console")
-const progress = require("lde-core.progress")
+const console = require("lde-core.base.console")
+const progress = require("lde-core.base.progress")
 const path = require("path")
 const fs = require("fs")
 const env = require("env")
@@ -8,9 +8,9 @@ const process = require("process")
 const curl = require("curl-sys")
 const Archive = require("archive")
 
-const safeJson = require("lde-core.util.json")
-const errors = require("lde-core.error")
-const ldeVersion = require("lde-core.version")
+const safeJson = require("lde-core.base.json")
+const errors = require("lde-core.base.error")
+const ldeVersion = require("lde-core.base.version")
 
 const releasesUrl = "https://api.github.com/repos/lde-org/lde/releases"
 
@@ -66,7 +66,7 @@ local function upgrade(args)
 		errors.raise(("Failed to fetch release info: HTTP %d"):format(res.status))
 	end
 
-	const releaseInfo, derr = safeJson.decodeJson(res.body)
+	const releaseInfo, derr = safeJson.decode(res.body)
 	if not releaseInfo or not releaseInfo.tag_name or not releaseInfo.assets then
 		errors.raise(("Invalid release information received: %s"):format(derr or "missing fields"))
 	end
