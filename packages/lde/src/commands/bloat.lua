@@ -4,7 +4,9 @@ const fs = require("fs")
 const json = require("json")
 const path = require("path")
 
-const lde = require("lde-core")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
+const verbosity = require("lde-core.verbosity")
 const prompt = require("lde.util.prompt")
 
 -- Rank-stable colors: the bar, the legend and the list must agree per dependency.
@@ -378,20 +380,20 @@ local function bloat(args)
 		jsonPath = ""
 	end
 
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	-- A bare `--json` writes to stdout, so progress bars (also stdout) must be off.
 	local report
 	if jsonPath == "" then
-		const wasVerbose, wasQuiet = lde.isVerbose, lde.isQuiet
-		lde.isVerbose = false
-		lde.isQuiet = true
+		const wasVerbose, wasQuiet = verbosity.isVerbose, verbosity.isQuiet
+		verbosity.isVerbose = false
+		verbosity.isQuiet = true
 		report = pkg:bloat()
-		lde.isVerbose = wasVerbose
-		lde.isQuiet = wasQuiet
+		verbosity.isVerbose = wasVerbose
+		verbosity.isQuiet = wasQuiet
 	else
 		report = pkg:bloat()
 	end
@@ -408,7 +410,7 @@ local function bloat(args)
 		end
 		const stat = fs.stat(candidate)
 		if not stat then
-			lde.error.raise("Binary not found: " .. candidate, {
+			errors.raise("Binary not found: " .. candidate, {
 				hint = "Run `lde compile` first, or pass the path: lde bloat --binary <path>",
 			})
 		end ---@cast stat -nil
@@ -423,7 +425,7 @@ local function bloat(args)
 		else
 			local target = path.resolve(env.cwd(), jsonPath)
 			if not fs.write(target, out) then
-				lde.error.raise("Failed to write report: " .. target)
+				errors.raise("Failed to write report: " .. target)
 			end
 			ansi.printf("{green}Report written to %s", target)
 		end

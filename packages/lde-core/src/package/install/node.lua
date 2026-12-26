@@ -4,9 +4,13 @@
 
 const path = require("path")
 
+const rocksClient = require("lde-core.rocks.client")
 local features = require("lde-core.package.features")
 
-local lde = require("lde-core")
+const registry = require("lde-core.global.registry")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
+const gitCache = require("lde-core.global.git")
 
 --- onto a lock entry. `exclude` is the resolved file list the disabled features
 --- drop from this package's bundle; it is derived from the dependency's own
@@ -117,7 +121,7 @@ end
 ---@param url string
 local function gitSourceKey(url)
 	if url:match("://") then
-		return "git:" .. lde.util.normalizeGitUrl(url)
+		return "git:" .. gitCache.normalizeGitUrl(url)
 	end
 	return "git:" .. url
 end
@@ -143,7 +147,7 @@ local function depSourceKey(alias, depInfo, relativeTo)
 		-- constraints that land on the same version don't conflict.
 		local name = depInfo.name or depInfo.luarocks
 		const constraint = depInfo.version or ""
-		const v = lde.util.resolveLuarocksBest(name, constraint)
+		const v = rocksClient.resolveBest(name, constraint)
 		return "luarocks:" .. name .. "@" .. (v or constraint)
 	elseif depInfo.version then
 		-- Registry deps resolve to a git repo, so their identity is the
@@ -152,10 +156,10 @@ local function depSourceKey(alias, depInfo, relativeTo)
 		-- hasn't been synced yet this run) or the constraint doesn't resolve
 		-- (makeNode raises the real error for that later).
 		local packageName = depInfo.name or alias
-		local portfile = lde.global.lookupRegistryPackage(packageName)
+		local portfile = registry.lookupRegistryPackage(packageName)
 		if portfile then
 			local ok, _, _, git, _, archive, sha256 = pcall(
-				lde.global.resolveRegistryVersion, portfile, depInfo.version)
+				registry.resolveRegistryVersion, portfile, depInfo.version)
 			if ok then
 				if archive then
 					return "archive:" .. archive .. "@" .. (sha256 or "")
@@ -202,7 +206,7 @@ local function applyLock(ctx, alias, depInfo)
 	-- dependency. Failing loudly instead of resolving a fresh commit/version
 	-- is what keeps `lde sync --locked` reproducible and offline.
 	if ctx.isLocked and not depInfo.path then
-		lde.error.raise("Lockfile is out of date: '" .. alias .. "' is not pinned. Run `lde sync` to update it.")
+		errors.raise("Lockfile is out of date: '" .. alias .. "' is not pinned. Run `lde sync` to update it.")
 	end
 	return depInfo
 end
@@ -213,9 +217,9 @@ end
 ---@return lde.install.Node
 local function makeLuarocksNode(alias, depInfo)
 	local name = depInfo.name or depInfo.luarocks -- the luarocks package name (alias may differ)
-	local version, rockspecUrl, srcUrl, err = lde.util.resolveLuarocksBest(name, depInfo.version)
+	local version, rockspecUrl, srcUrl, err = rocksClient.resolveBest(name, depInfo.version)
 	if not version then
-		lde.error.raise("Failed to resolve luarocks dep '" .. alias .. "': " .. (err or ""))
+		errors.raise("Failed to resolve luarocks dep '" .. alias .. "': " .. (err or ""))
 	end
 
 	return {
@@ -227,7 +231,7 @@ local function makeLuarocksNode(alias, depInfo)
 		sourceKey = "luarocks:" .. name .. "@" .. version,
 		hasMetadata = rockspecUrl ~= nil,
 		rockspecUrl = rockspecUrl,
-		rockspecFile = rockspecUrl ? lde.util.rockspecCacheFile(rockspecUrl) : nil,
+		rockspecFile = rockspecUrl ? rocksClient.rockspecCacheFile(rockspecUrl) : nil,
 		srcUrl = srcUrl, -- preferred content artifact; nil when no src rock exists
 		isExpandAfter = not rockspecUrl, -- without a rockspec the deps come from the content
 	}
@@ -252,7 +256,7 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 			sourceKey = "path:" .. dir,
 		}
 	elseif depInfo.git then
-		local gitPlan = lde.global.planGitRepo(alias, depInfo.git, depInfo.branch, depInfo.commit)
+		local gitPlan = gitCache.planGitRepo(alias, depInfo.git, depInfo.branch, depInfo.commit)
 		gitPlan.sha256 = depInfo.sha256
 		return {
 			alias = alias,
@@ -278,13 +282,13 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 		-- selected version may override the portfile's top-level source, so the
 		-- effective git/branch travels with the node from here on.
 		local packageName = depInfo.name or alias
-		lde.global.syncRegistry()
-		local portfile, err = lde.global.lookupRegistryPackage(packageName)
+		registry.syncRegistry()
+		local portfile, err = registry.lookupRegistryPackage(packageName)
 		if not portfile then
-			lde.error.raise("Registry lookup failed for '" .. alias .. "': " .. (err or "unknown error"))
+			errors.raise("Registry lookup failed for '" .. alias .. "': " .. (err or "unknown error"))
 		end ---@cast portfile -nil
 		local _, commit, git, branch, archive, sha256 =
-			lde.global.resolveRegistryVersion(portfile, depInfo.version)
+			registry.resolveRegistryVersion(portfile, depInfo.version)
 
 		if archive then
 			local nodeDep = {}
@@ -304,9 +308,9 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 		git = git or portfile.git
 		branch = branch or portfile.branch
 		if not git then
-			lde.error.raise("Registry package '" .. packageName .. "' has no git repository URL")
+			errors.raise("Registry package '" .. packageName .. "' has no git repository URL")
 		end
-		local gitPlan = lde.global.planGitRepo(packageName, git, branch, commit)
+		local gitPlan = gitCache.planGitRepo(packageName, git, branch, commit)
 		gitPlan.sha256 = sha256
 		-- The config entry only carries the version; the repo URL lives in the
 		-- portfile. Record it on the plan so the lockfile entry can pin the git
@@ -335,7 +339,7 @@ local function makeNode(alias, depInfo, relativeTo, ctx)
 			isExpandAfter = true,
 		}
 	else
-		lde.error.raise("Unsupported dependency type for: " .. alias)
+		errors.raise("Unsupported dependency type for: " .. alias)
 	end
 end
 

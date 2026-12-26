@@ -1,6 +1,7 @@
 const test = require("lde-test")
 
 const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 const dylibExports = require("lde-core.util.dylib-exports")
 const fs = require("fs")
 const env = require("env")
@@ -427,17 +428,17 @@ end)
 
 test.it("compile: cross target context selects the cross compiler and flags", function()
 	const cross = assert(sea.getTarget(crossTargetName()))
-	lde.global.setTarget(cross)
+	toolchain.setTarget(cross)
 
-	local flag = lde.global.getTargetFlag()
-	const ccCommand = lde.global.getCCCommand()
-	local ok, cc = pcall(lde.global.getCCBin)
+	local flag = toolchain.getTargetFlag()
+	const ccCommand = toolchain.getCCCommand()
+	local ok, cc = pcall(toolchain.getCCBin)
 
-	lde.global.setTarget(nil)
+	toolchain.setTarget(nil)
 
 	test.equal(flag, "--target=" .. cross.triple) ---@cast flag -nil
 	test.truthy(ccCommand:find(flag, 1, true), "CC command should carry the -target flag")
-	test.equal(lde.global.getTarget(), nil, "target context must be reset")
+	test.equal(toolchain.getTarget(), nil, "target context must be reset")
 
 	-- getCCBin must resolve a clang for cross builds (unless SEA_CC is set to
 	-- something else, or no clang exists — a machine with only gcc).

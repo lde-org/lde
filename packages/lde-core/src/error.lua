@@ -76,13 +76,9 @@ function M.show(err, trace)
 		os.exit(err.code or 1)
 	end
 
-	local version = "unknown"
-	const ok, v = pcall(require, "lde.version")
-	if ok and type(v) == "string" then version = v end
-
 	ansi.eprintf("{bold}{red}lde crashed.{reset}")
 	ansi.eprintf("{reset}")
-	ansi.eprintf("{red}This is a bug in lde{reset} ({gray}v%s{reset}). Please file an issue at:", version)
+	ansi.eprintf("{red}This is a bug in lde{reset} ({gray}v%s{reset}). Please file an issue at:", require("lde-core.version"))
 	ansi.eprintf("{cyan}https://github.com/lde-org/lde/issues/new")
 	ansi.eprintf("{reset}")
 	ansi.eprintf("{gray}%s", trace or tostring(err))

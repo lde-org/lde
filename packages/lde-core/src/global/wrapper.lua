@@ -6,7 +6,7 @@ const process = require("process")
 const env = require("env")
 const ansi = require("ansi")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
 
 local M = {}
@@ -56,7 +56,7 @@ function M.writeWrapper(toolName, packageDir, packageName)
 		if fs.exists(wrapperPath) and fs.read(wrapperPath) == content then return end
 
 		if not fs.write(wrapperPath, content) then
-			lde.error.raise("Failed to write wrapper script: " .. wrapperPath)
+			errors.raise("Failed to write wrapper script: " .. wrapperPath)
 		end
 
 		ansi.printf("{green}Installed tool '%s' -> %s", toolName, wrapperPath)
@@ -70,12 +70,12 @@ function M.writeWrapper(toolName, packageDir, packageName)
 		if fs.exists(wrapperPath) and fs.read(wrapperPath) == content then return end
 
 		if not fs.write(wrapperPath, content) then
-			lde.error.raise("Failed to write wrapper script: " .. wrapperPath)
+			errors.raise("Failed to write wrapper script: " .. wrapperPath)
 		end
 
 		local child, err = process.spawn("chmod", { "+x", wrapperPath })
 		if not child then
-			lde.error.raise("Failed to make wrapper executable: " .. (err or "unknown error"))
+			errors.raise("Failed to make wrapper executable: " .. (err or "unknown error"))
 		end ---@cast child -nil
 		child:wait()
 

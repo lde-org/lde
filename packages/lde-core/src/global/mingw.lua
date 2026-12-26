@@ -7,7 +7,8 @@ const ansi = require("ansi")
 const env = require("env")
 const util = require("util")
 
-const lde = require("lde-core")
+const verbosity = require("lde-core.verbosity")
+const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
 const installLock = require("util.lock")
 const curl = util.lazy(|| -> require("curl-sys"))
@@ -64,12 +65,12 @@ function M.install(toolchain)
 		---@param dest string
 		---@param what string
 		local function download(url, dest, what)
-			const bar = lde.isVerbose ? ansi.progress("Downloading " .. what) : nil
+			const bar = verbosity.isVerbose ? ansi.progress("Downloading " .. what) : nil
 			const downloaded, dlErr = curl().download(url, dest,
 				{ progress = installLock.heartbeat(handle, bar and ansi.downloadProgress(bar) or nil) })
 			if not downloaded then
 				if bar then bar:fail("Downloading " .. what) end
-				lde.error.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))
+				errors.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))
 			end
 			if bar then bar:done("Downloaded " .. what) end
 		end
@@ -86,13 +87,13 @@ function M.install(toolchain)
 		end
 		download(TOOLCHAIN_BASE .. "/" .. toolchain.name .. (isWindows and ".7z" or ".tar.xz"), archivePath, "toolchain")
 
-		const bar = lde.isVerbose ? ansi.progress("Extracting toolchain") : nil
+		const bar = verbosity.isVerbose ? ansi.progress("Extracting toolchain") : nil
 		installLock.touch(handle)
 		fs.mkdir(extractDir)
 		const code, _, stderr = process.exec(extractor, extractArgs)
 		if code ~= 0 then
 			if bar then bar:fail() end
-			lde.error.raise("Failed to extract toolchain archive"
+			errors.raise("Failed to extract toolchain archive"
 				.. (isWindows and "" or " (this needs tar and xz)") .. ": " .. (stderr or ""))
 		end
 
@@ -104,7 +105,7 @@ function M.install(toolchain)
 		if fs.exists(toolchain.dir) then fs.rmdir(toolchain.dir) end
 		const moved, moveErr = fs.move(sourceDir, toolchain.dir)
 		if not moved and not fs.exists(toolchain.marker) then
-			lde.error.raise("Failed to install toolchain: " .. (moveErr or "move failed"))
+			errors.raise("Failed to install toolchain: " .. (moveErr or "move failed"))
 		end
 
 		if bar then bar:done("Extracted toolchain") end
@@ -124,7 +125,7 @@ function M.ensureMingw(opts)
 	const arch = opts?.arch ?? jit.arch
 	const urlArch = arch == "x64" and "x86-64" or arch == "arm64" and "aarch64" or nil
 	if not urlArch then
-		lde.error.raise("Unsupported architecture for toolchain: " .. arch)
+		errors.raise("Unsupported architecture for toolchain: " .. arch)
 	end
 
 	const mingwDir = dirs.getMingwDir()

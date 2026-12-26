@@ -5,7 +5,10 @@ const path = require("path")
 const json = require("json")
 const semver = require("semver")
 
-const lde = require("lde-core")
+const rocksClient = require("lde-core.rocks.client")
+const registry = require("lde-core.global.registry")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
 const luarocks = require("luarocks")
 const prompt = require("lde.util.prompt")
 
@@ -59,7 +62,7 @@ end
 local function searchRegistry(query)
 	---@type lde.search.Result[]
 	local results = {}
-	local packagesDir = path.join(lde.global.getRegistryDir(), "packages")
+	local packagesDir = path.join(registry.getRegistryDir(), "packages")
 	if fs.isdir(packagesDir) then
 		for rel in fs.scan(packagesDir, "**" .. path.separator .. "*.json") do
 			const content = fs.read(path.join(packagesDir, rel))
@@ -82,12 +85,12 @@ end
 --- Manifest names only; version keys are excluded by requiring a version block.
 ---@param query string
 local function searchRocks(query)
-	local manifest = lde.util.getManifest()
+	local manifest = rocksClient.getManifest()
 	if not manifest then return {} end
 
 	---@type lde.search.Result[]
 	local results = {}
-	for _, name in ipairs(lde.util.getManifestNames()) do
+	for _, name in ipairs(rocksClient.getManifestNames()) do
 		if type(name) == "string" and name:lower():find(query, 1, true) then
 			results[#results + 1] = { name = name, kind = "rocks" }
 		end
@@ -99,7 +102,7 @@ end
 ---@param r lde.search.Result
 local function ensureLatest(r)
 	if r.latest ~= nil then return end
-	local manifest = lde.util.getManifest()
+	local manifest = rocksClient.getManifest()
 	if manifest then
 		const best = luarocks.listBest(manifest, r.name)
 		r.latest = best[1] ? best[1].version : nil
@@ -242,7 +245,7 @@ local function search(args)
 	args:flag("rocks") -- accepted for compatibility; rocks are included by default
 	const rawQuery = args:pop()
 	if not rawQuery then
-		lde.error.raise("Usage: lde search <query> [--all]", {
+		errors.raise("Usage: lde search <query> [--all]", {
 			hint = "Searches the lde registry and luarocks; rocks:<query> searches luarocks only.",
 		})
 	end ---@cast rawQuery -nil
@@ -254,7 +257,7 @@ local function search(args)
 		query = query:sub(7)
 	end
 	if query == "" then
-		lde.error.raise("Usage: lde search <query> [--all]", {
+		errors.raise("Usage: lde search <query> [--all]", {
 			hint = "Searches the lde registry and luarocks; rocks:<query> searches luarocks only.",
 		})
 	end ---@cast query -nil
@@ -263,7 +266,7 @@ local function search(args)
 	---@type lde.search.Result[]
 	local results = {}
 	if not rocksOnly then
-		const regOk = pcall(require("lde-core.global").syncRegistry)
+		const regOk = pcall(registry.syncRegistry)
 		if regOk then
 			for _, r in ipairs(searchRegistry(query)) do results[#results + 1] = r end
 		end
@@ -288,7 +291,7 @@ local function search(args)
 	ansi.printf("Found {green}%d{reset} package%s matching {yellow}'%s'{reset}{gray}:{reset}",
 		total, total == 1 ? "" : "s", query)
 
-	const inPackage = lde.Package.open() ~= nil
+	const inPackage = Package.open() ~= nil
 	local limit = showAll and total or DEFAULT_LIMIT
 
 	if prompt.interactive then

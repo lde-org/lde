@@ -2,6 +2,7 @@
 --- embeds the shared libraries and bytecode blobs and wires up package.preload
 --- and the ffi.load shim. Driven by sea.compile in the sea facade.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const path = require("path")
 const env = require("env")
 const fs = require("fs")
@@ -310,7 +311,7 @@ function emit.buildParts(main, source, sharedLibs, platform, salt, staticLink, w
 			-- Written through a private name and renamed: the path is content-addressed,
 			-- so a concurrent compile (or the runtime) may read it at any moment and
 			-- must never observe a half-written blob.
-			local part = libPath .. ".part-" .. (tostring({}):match("0x(%x+)$") or tostring(os.time()))
+			local part = libPath .. ".part-" .. uniqueSuffix()
 			fs.write(part, lib.content)
 			if not fs.exists(libPath) then fs.move(part, libPath) end
 			if fs.exists(part) then fs.delete(part) end
@@ -413,7 +414,7 @@ char lde_tmpdir[4096];
 			-- Renamed into place for the same reason as the library blob below: the
 			-- path is content-addressed and shared, so a concurrent link must never
 			-- incbin a partially written file.
-			local part = bcPath .. ".part-" .. (tostring({}):match("0x(%x+)$") or tostring(os.time()))
+			local part = bcPath .. ".part-" .. uniqueSuffix()
 			fs.write(part, content)
 			if not fs.exists(bcPath) then fs.move(part, bcPath) end
 			if fs.exists(part) then fs.delete(part) end

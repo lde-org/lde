@@ -1,6 +1,7 @@
 const test = require("lde-test")
 
 const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 const sea = require("sea")
 const ios = require("sea.ios")
 const staticlib = require("lde-core.package.staticlib")
@@ -140,12 +141,12 @@ test.it("staticlib: an iOS artifact with no recoverable objects fails the build 
 		getModulesDir = function() return path.join(pkgDir, "target") end,
 	}
 
-	local previousTarget = lde.global.getTarget()
-	lde.global.setTarget(assert(sea.getTarget("ios-aarch64-app")))
+	local previousTarget = toolchain.getTarget()
+	toolchain.setTarget(assert(sea.getTarget("ios-aarch64-app")))
 	local ok, err = pcall(staticlib.collect, pkg, {
 		{ name = "prebuilt", path = artifact, ext = "so", cpath = "prebuilt.so" },
 	})
-	lde.global.setTarget(previousTarget)
+	toolchain.setTarget(previousTarget)
 
 	test.falsy(ok, "iOS must reject an artifact that cannot be statically linked")
 	local message = tostring(err)
@@ -165,12 +166,12 @@ test.it("staticlib: non-iOS targets still fall back to extract-and-load", functi
 		getModulesDir = function() return path.join(pkgDir, "target") end,
 	}
 
-	local previousTarget = lde.global.getTarget()
-	lde.global.setTarget(assert(sea.getTarget("macos-x86-64")))
+	local previousTarget = toolchain.getTarget()
+	toolchain.setTarget(assert(sea.getTarget("macos-x86-64")))
 	local ok, collected = pcall(staticlib.collect, pkg, {
 		{ name = "prebuilt", path = artifact, ext = "so", cpath = "prebuilt.so" },
 	})
-	lde.global.setTarget(previousTarget)
+	toolchain.setTarget(previousTarget)
 
 	test.truthy(ok, tostring(collected))
 	test.equal(#collected.fellBack, 1, "the fallback is reported, not raised")

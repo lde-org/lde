@@ -2,7 +2,8 @@ const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
 const prompt = require("lde.util.prompt")
 
 ---@param args clap.Args
@@ -16,12 +17,12 @@ local function init(args)
 	-- Fail fast (and before any interactive prompts) when this is already a project.
 	const configPath = path.join(dir, "lde.json")
 	if fs.exists(configPath) or fs.exists(path.join(dir, "lpm.json")) then
-		lde.error.raise("Directory already contains lde.json: " .. dir)
+		errors.raise("Directory already contains lde.json: " .. dir)
 	end
 
 	opts.name = nameFlag or prompt.resolveName(args, path.basename(dir))
 
-	const package = lde.Package.init(dir, opts)
+	const package = Package.init(dir, opts)
 	if package and opts.language then
 		prompt.ensureCompiler(opts.language)
 	end

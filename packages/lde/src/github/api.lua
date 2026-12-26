@@ -18,8 +18,7 @@ const json = require("json")
 local api = {}
 
 local function defaultUserAgent()
-	local ok, version = pcall(require, "lde.version")
-	return "lde/" .. (ok and tostring(version) or "0.11.2")
+	return "lde/" .. require("lde-core.version")
 end
 
 ---@param opts curl.CurlOptions

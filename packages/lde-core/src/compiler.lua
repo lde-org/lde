@@ -62,9 +62,9 @@ end
 
 ---@return lua.State
 function Compiler:ensureLocked()
-	const ldeUtil = require("lde-core.util")
+	const rocks = require("lde-core.rocks")
 	for attempt = 1, 2 do
-		local pkg, _, err = ldeUtil.openLuarocksPackage(self.spec.packageName)
+		local pkg, _, err = rocks.open(self.spec.packageName)
 		if not pkg then
 			errorMod.raise("Failed to resolve the " .. self.spec.name .. " compiler (luarocks:" .. self.spec.packageName .. "): " .. (err or "unknown error"))
 		end ---@cast pkg -nil
@@ -103,9 +103,9 @@ function Compiler:ensureLocked()
 				.. tostring(reason))
 		end
 
-		const url = ldeUtil.resolveLuarocksSource(self.spec.packageName)
+		const url = require("lde-core.rocks.client").resolveSource(self.spec.packageName)
 		if url then
-			const archiveDir = require("lde-core.global").getArchiveDir(url)
+			const archiveDir = require("lde-core.global.archive").getArchiveDir(url)
 			-- Retire the cached entry instead of deleting it in place: this runs while
 			-- other processes (parallel test shards, another terminal) may be reading
 			-- the same directory — a recursive delete lets them scan a half-emptied
@@ -116,7 +116,7 @@ function Compiler:ensureLocked()
 			const retireLock = installLock.acquire(
 				path.join(archiveDir, self.spec.packageName, "target", self.spec.packageName),
 				{ createParent = false })
-			ldeUtil.retireCacheDir(archiveDir)
+			require("lde-core.rocks.unpacked").retire(archiveDir)
 			-- The downloaded .archive is left in place: it is a shared cache entry and
 			-- another process may be extracting those same bytes right now.
 			installLock.release(retireLock)

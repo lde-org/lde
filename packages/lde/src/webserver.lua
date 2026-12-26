@@ -5,7 +5,7 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const tcp = require("lde.util.tcp")
 
 ---@type table<string, string>
@@ -92,7 +92,7 @@ function Server.new(port, isExact)
 			return setmetatable({ port = candidate, dir = "", listener = listener, connections = {}, pages = {} }, Server)
 		end
 	end
-	lde.error.raise("Cannot open port " .. port .. ": " .. tostring(err))
+	errors.raise("Cannot open port " .. port .. ": " .. tostring(err))
 end
 
 ---@param handle lde.tcp.Handle

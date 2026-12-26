@@ -4,6 +4,7 @@
 --- The LuaJIT dist for the web has all of it built already, except for the C
 --- code of the app and the table with which the FFI finds C functions.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
@@ -334,7 +335,7 @@ function web.compileWeb(source, compiler, opts)
 	const names = collectNames(modules)
 	for file, code in pairs(modules) do files[file] = web.compileModule(code, file) end
 
-	const token = tostring({}):match("0x(%x+)$") or tostring(os.time())
+	const token = uniqueSuffix()
 	const appDir = path.join(env.tmpdir(), "lde-web-" .. token)
 	const staging = appDir .. "-build"
 	fs.mkdirAll(appDir)

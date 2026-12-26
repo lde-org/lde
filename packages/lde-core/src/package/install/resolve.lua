@@ -6,13 +6,20 @@
 
 const fs = require("fs")
 const rocked = require("rocked")
+const addRockspecDependencies = require("lde-core.rocks.dependencies")
+const findPackage = require("lde-core.package.find")
+const unpackedRock = require("lde-core.rocks.unpacked")
+const rocks = require("lde-core.rocks")
 const md5 = require("lde-core.util.md5")
 const sha256 = require("lde-core.util.sha256")
 local download = require("lde-core.util.download")
 
 local features = require("lde-core.package.features")
 
-local lde = require("lde-core")
+const errors = require("lde-core.error")
+const archiveCache = require("lde-core.global.archive")
+const gitCache = require("lde-core.global.git")
+const Package = require("lde-core.package")
 
 -- Dependency-node model: type declarations, node constructors, and the
 -- source-identity helpers used to detect conflicts and apply lockfile pins.
@@ -40,7 +47,7 @@ local function verifyMd5(n, c)
 	const content = fs.read(c.file --[[@as string]])
 	if content and md5.sumhexa(content) ~= expected:lower() then
 		download.invalidate(c.file --[[@as string]])
-		lde.error.raise("MD5 check for " .. (c.url or c.file or "?") .. " has failed.")
+		errors.raise("MD5 check for " .. (c.url or c.file or "?") .. " has failed.")
 	end
 end
 
@@ -57,11 +64,11 @@ local function verifySha256(n, c)
 	if not c.file or not fs.exists(c.file) then return end
 	local content = fs.read(c.file)
 	if not content then
-		lde.error.raise("Could not read downloaded artifact for " .. (n.alias or "?"))
+		errors.raise("Could not read downloaded artifact for " .. (n.alias or "?"))
 	end
 	if sha256.sumhexa(content) ~= expected:lower() then
 		download.invalidate(c.file --[[@as string]])
-		lde.error.raise("SHA-256 check for " .. (c.url or c.file or "?")
+		errors.raise("SHA-256 check for " .. (c.url or c.file or "?")
 			.. " has failed; the source changed after it was published.")
 	end
 end
@@ -76,7 +83,7 @@ local function packageDirOf(n, c)
 	if not c.dir then return nil end
 	if c.kind ~= "src" and not c.srcDir then
 		const source = n.spec?.source
-		c.srcDir = lde.global.sourceDirFor(c.dir, source?.dir, source?.file)
+		c.srcDir = archiveCache.sourceDirFor(c.dir, source?.dir, source?.file)
 	end
 	return c.kind == "src" and c.dir or (c.srcDir or c.dir)
 end
@@ -103,14 +110,14 @@ local function materializeContent(n, c)
 	if c.kind == "clone" then
 		local plan = n.gitPlan or n._fallbackGit --[[@as lde.install.GitPlan]]
 		local clone = plan.clone --[[@as { repoName: string, repoUrl: string, commit: string, branch: string? }]]
-		local ok, err = lde.global.cloneDir(clone.repoName, clone.repoUrl, clone.commit, clone.branch)
-		if not ok then lde.error.raise("Failed to clone git repository: " .. (err or "unknown error")) end
+		local ok, err = gitCache.cloneDir(clone.repoName, clone.repoUrl, clone.commit, clone.branch)
+		if not ok then errors.raise("Failed to clone git repository: " .. (err or "unknown error")) end
 		return
 	end
 	local res = download.result(c.file --[[@as string]])
 	if res and not res.ok then
 		const label = c.kind == "archive" and ("archive '" .. c.url --[[@as string]] .. "'") or c.url --[[@as string]]
-		lde.error.raise("Failed to download " .. label .. ": " .. (res.err or ""))
+		errors.raise("Failed to download " .. label .. ": " .. (res.err or ""))
 	end
 	verifyMd5(n, c)
 	verifySha256(n, c)
@@ -119,20 +126,20 @@ local function materializeContent(n, c)
 	-- layout and resolve their source directory afterwards.
 	local ok, err
 	if c.kind == "git" then
-		ok, err = lde.global.extractGitTarball(c.file --[[@as string]], c.dir --[[@as string]])
+		ok, err = gitCache.extractGitTarball(c.file --[[@as string]], c.dir --[[@as string]])
 	else
-		ok, err = lde.global.extractArchive(c.url --[[@as string]], c.file --[[@as string]], c.dir --[[@as string]])
+		ok, err = archiveCache.extractArchive(c.url --[[@as string]], c.file --[[@as string]], c.dir --[[@as string]])
 	end
 	if not ok then
 		-- The seeded copy may itself be corrupt; don't let the next run
 		-- re-trust (and re-fail on) it.
 		download.invalidate(c.file --[[@as string]])
 		if c.kind == "git" then
-			lde.error.raise("Failed to extract " .. (n.repoName or c.url or c.dir or "unknown") .. ": " .. (err or ""))
+			errors.raise("Failed to extract " .. (n.repoName or c.url or c.dir or "unknown") .. ": " .. (err or ""))
 		elseif c.kind == "archive" then
-			lde.error.raise("Failed to extract archive '" .. c.url --[[@as string]] .. "': " .. (err or ""))
+			errors.raise("Failed to extract archive '" .. c.url --[[@as string]] .. "': " .. (err or ""))
 		else
-			lde.error.raise("Failed to extract '" .. (c.url or c.dir or "unknown") .. "': " .. (err or ""))
+			errors.raise("Failed to extract '" .. (c.url or c.dir or "unknown") .. "': " .. (err or ""))
 		end
 	end
 	-- A src rock's tree must hold its rockspec. An incomplete cache directory
@@ -140,11 +147,11 @@ local function materializeContent(n, c)
 	-- later run with "No rockspec found in src rock": retire it and extract
 	-- once more instead of trusting it forever.
 	if c.kind == "src" and not hasSrcRockRockspec(c.dir --[[@as string]]) then
-		lde.util.retireCacheDir(c.dir --[[@as string]])
-		ok, err = lde.global.extractArchive(c.url --[[@as string]], c.file --[[@as string]], c.dir --[[@as string]])
+		unpackedRock.retire(c.dir --[[@as string]])
+		ok, err = archiveCache.extractArchive(c.url --[[@as string]], c.file --[[@as string]], c.dir --[[@as string]])
 		if not ok or not hasSrcRockRockspec(c.dir --[[@as string]]) then
 			download.invalidate(c.file --[[@as string]])
-			lde.error.raise("Failed to load src rock: no rockspec in " .. (c.dir or "?") .. (err and (" (" .. err .. ")") or ""))
+			errors.raise("Failed to load src rock: no rockspec in " .. (c.dir or "?") .. (err and (" (" .. err .. ")") or ""))
 		end
 	end
 	if c.kind ~= "git" then
@@ -152,7 +159,7 @@ local function materializeContent(n, c)
 		-- directory inside the extraction root (source.dir, or the single
 		-- top-level directory), not at the root itself.
 		const source = n.spec?.source
-		c.srcDir = lde.global.sourceDirFor(c.dir --[[@as string]], source?.dir, source?.file)
+		c.srcDir = archiveCache.sourceDirFor(c.dir --[[@as string]], source?.dir, source?.file)
 	end
 end
 
@@ -198,7 +205,7 @@ end
 local function open(node)
 	if node.pkg then return node.pkg end
 	h(node).open(node)
-	return node.pkg --[[@as lde.Package]]
+	return node.pkg --[[@as Package]]
 end
 
 --- Emit the lockfile entry for this node.
@@ -228,7 +235,7 @@ local function registerNode(node, ctx)
 		local existingKey = sourceKey(existing.lock, existing.pkg)
 		local newKey = sourceKey(lockEntry, pkg)
 		if existingKey ~= newKey then
-			lde.error.raise("Conflicting sources for dependency '" .. node.alias .. "':\n  " .. existingKey .. "\n  " .. newKey)
+			errors.raise("Conflicting sources for dependency '" .. node.alias .. "':\n  " .. existingKey .. "\n  " .. newKey)
 		end
 	else
 		-- Flags on for this dependency; the union is kept across aliases so its build script can branch on them like the bundler drops files.
@@ -318,7 +325,7 @@ local function addDeps(deps, relativeTo, ctx, graph, order, parent)
 			local existingKey = graph[alias].sourceKey
 			local newKey = depSourceKey(alias, effective, relativeTo)
 			if existingKey ~= newKey then
-				lde.error.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. existingKey .. "\n  " .. newKey)
+				errors.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. existingKey .. "\n  " .. newKey)
 			end
 		end
 	end
@@ -331,9 +338,9 @@ handlers.path = {
 	materialize = function() end,
 	---@param n lde.install.Node
 	open = function(n)
-		local pkg, err = lde.Package.open(n.dir, n.depInfo.rockspec)
+		local pkg, err = Package.open(n.dir, n.depInfo.rockspec)
 		if not pkg then
-			lde.error.raise("Failed to load local dependency package for: " .. n.alias .. "\nError: " .. (err or "unknown error"))
+			errors.raise("Failed to load local dependency package for: " .. n.alias .. "\nError: " .. (err or "unknown error"))
 		end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
@@ -359,7 +366,7 @@ handlers.git = {
 			return { url = g.tarballUrl, file = g.archiveFile, dir = g.dir, kind = "git", sha256 = g.sha256 }
 		elseif g.clone then
 			if g.sha256 then
-				lde.error.raise("Cannot verify the published SHA-256 for '" .. (n.alias or "?")
+				errors.raise("Cannot verify the published SHA-256 for '" .. (n.alias or "?")
 					.. "': this host has no archive endpoint, only git clone")
 			end
 			return { kind = "clone" } -- unrecognized host: git clone directly
@@ -372,10 +379,10 @@ handlers.git = {
 		local gitPlan = n.gitPlan --[[@as lde.install.GitPlan]]
 		local repoName = n.repoName
 		if not repoName then
-			lde.error.raise("Git dependency '" .. n.alias .. "' has no package name")
+			errors.raise("Git dependency '" .. n.alias .. "' has no package name")
 		end
-		local pkg, err = lde.util.findNamedPackage(gitPlan.dir, repoName, n.depInfo.rockspec)
-		if not pkg then lde.error.raise(err or "No package found in git repository") end ---@cast pkg -nil
+		local pkg, err = findPackage(gitPlan.dir, repoName, n.depInfo.rockspec)
+		if not pkg then errors.raise(err or "No package found in git repository") end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
 	end,
@@ -407,7 +414,7 @@ handlers.archive = {
 	---@return lde.install.ContentPlan
 	content = function(n)
 		local archive = assert(n.depInfo.archive, "archive dependency has no archive URL")
-		local dir = lde.global.getArchiveDir(archive)
+		local dir = archiveCache.getArchiveDir(archive)
 		return {
 			url = archive,
 			file = dir .. ".archive",
@@ -428,14 +435,14 @@ handlers.archive = {
 			pkgDir = packageDirOf(n, c)
 		end
 		if archive:match("%.src%.rock$") and not n.depInfo.rockspec then
-			local srcDir, srcRockspec, merr = lde.util.materializeSrcRock(c.dir --[[@as string]])
+			local srcDir, srcRockspec, merr = unpackedRock.materialize(c.dir --[[@as string]])
 			if not srcDir then
-				lde.error.raise("Failed to load archive dependency '" .. n.alias .. "': " .. (merr or "unknown error"))
+				errors.raise("Failed to load archive dependency '" .. n.alias .. "': " .. (merr or "unknown error"))
 			end
 			pkgDir, rockspecPath = srcDir, srcRockspec
 		end
-		local pkg, err = lde.Package.open(pkgDir, rockspecPath)
-		if not pkg then lde.error.raise("Failed to load archive dependency '" .. n.alias .. "': " .. (err or "")) end ---@cast pkg -nil
+		local pkg, err = Package.open(pkgDir, rockspecPath)
+		if not pkg then errors.raise("Failed to load archive dependency '" .. n.alias .. "': " .. (err or "")) end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
 	end,
@@ -464,7 +471,7 @@ handlers.luarocks = {
 		if n._content then return n._content end
 
 		if n.srcUrl then
-			local dir = lde.global.getArchiveDir(n.srcUrl)
+			local dir = archiveCache.getArchiveDir(n.srcUrl)
 			n._content = { url = n.srcUrl, file = dir .. ".archive", dir = dir, kind = "src" }
 			return n._content
 		end
@@ -473,14 +480,14 @@ handlers.luarocks = {
 		consume(n)
 		const source = n.spec?.source
 		if not source or not source.url then
-			lde.error.raise("No source artifact for '" .. n.alias .. "'")
+			errors.raise("No source artifact for '" .. n.alias .. "'")
 		end ---@cast source { url: string, branch: string?, tag: string? }
 		local sourceUrl = source.url
 		-- LuaRocks treats any of these as a git source: git://, git+https://,
 		-- or a plain URL ending in .git; anything else is a plain archive.
 		if sourceUrl:match("^git") or sourceUrl:match("%.git$") then
-			sourceUrl = lde.util.normalizeGitUrl(sourceUrl)
-			local fallback = lde.global.planGitRepo(n.name --[[@as string]], sourceUrl, source.branch or source.tag, nil)
+			sourceUrl = gitCache.normalizeGitUrl(sourceUrl)
+			local fallback = gitCache.planGitRepo(n.name --[[@as string]], sourceUrl, source.branch or source.tag, nil)
 			fallback.url = sourceUrl
 			n._fallbackGit = fallback
 			if fallback.tarballUrl then
@@ -497,7 +504,7 @@ handlers.luarocks = {
 				n._content = nil
 			end
 		else
-			local dir = lde.global.getArchiveDir(sourceUrl)
+			local dir = archiveCache.getArchiveDir(sourceUrl)
 			n._content = { url = sourceUrl, file = dir .. ".archive", dir = dir, kind = "archive" }
 		end
 		return n._content
@@ -509,20 +516,20 @@ handlers.luarocks = {
 			local content = fs.read(n.rockspecFile) --[[@as string]]
 			local ok, spec = rocked.parse(content)
 			if not ok then
-				lde.error.raise("Failed to parse rockspec '" .. tostring(n.rockspecUrl) .. "': " .. tostring(spec))
+				errors.raise("Failed to parse rockspec '" .. tostring(n.rockspecUrl) .. "': " .. tostring(spec))
 			end ---@cast spec rocked.raw.Output
 			n.spec = spec
 			n.deps = {}
-			lde.util.addRockspecDeps(n.deps, spec.dependencies or {})
+			addRockspecDependencies(n.deps, spec.dependencies or {})
 			-- Build backends (e.g. luarocks-build-rust-mlua) install alongside
 			-- runtime deps so their modules resolve at build time.
-			lde.util.addRockspecDeps(n.deps, spec.build_dependencies or {})
+			addRockspecDependencies(n.deps, spec.build_dependencies or {})
 		elseif n.srcUrl then
 			-- No published rockspec: read deps from the extracted content.
 			local pkg = open(n)
 			n.deps = pkg:readConfig().dependencies or {}
 		else
-			lde.error.raise("Missing rockspec for '" .. n.alias .. "': " .. tostring(n.rockspecUrl))
+			errors.raise("Missing rockspec for '" .. n.alias .. "': " .. tostring(n.rockspecUrl))
 		end
 	end,
 	---@param n lde.install.Node
@@ -530,14 +537,14 @@ handlers.luarocks = {
 		local c = content(n)
 		local pkg, err
 		if c and c.kind == "src" then
-			pkg, err = lde.util.openSrcRock(c.dir --[[@as string]], c.url --[[@as string]])
+			pkg, err = rocks.openSrcRock(c.dir --[[@as string]], c.url --[[@as string]])
 		else
 			-- Rockspec-backed, or a git fallback whose repo dir was already
 			-- cached (content() returns nil in that case).
 			const pkgDir = (c and packageDirOf(n, c)) ?? n._fallbackGit?.dir ?? n.dir
-			pkg, err = lde.Package.openRockspec(pkgDir, n.rockspecUrl)
+			pkg, err = Package.openRockspec(pkgDir, n.rockspecUrl)
 		end
-		if not pkg then lde.error.raise("Failed to load '" .. (n.name or n.alias) .. "': " .. (err or "")) end ---@cast pkg -nil
+		if not pkg then errors.raise("Failed to load '" .. (n.name or n.alias) .. "': " .. (err or "")) end ---@cast pkg -nil
 		n.pkg = pkg
 		n.expandDir = pkg:getDir()
 	end,

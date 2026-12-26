@@ -1,6 +1,9 @@
 const test = require("lde-test")
 
+const unpackedRock = require("lde-core.rocks.unpacked")
+const rocks = require("lde-core.rocks")
 const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 
 const fs = require("fs")
 const env = require("env")
@@ -597,7 +600,7 @@ build = {
 	fs.mkdirAll(path.join(base, "ceru", "target", "ceru"))
 	fs.write(path.join(base, "ceru", "target", "ceru", ".lde-built"), "stale")
 
-	local srcDir, rockspecPath, merr = lde.util.materializeSrcRock(base)
+	local srcDir, rockspecPath, merr = unpackedRock.materialize(base)
 	test.truthy(srcDir, merr or "materializeSrcRock failed")
 	test.falsy(merr)
 	test.equal(rockspecPath, path.join(base, "ceru-1.0-1.rockspec"))
@@ -608,7 +611,7 @@ build = {
 
 	-- openSrcRock opens a real package from it, and the build materializes the
 	-- custom bin name (cerulean's rockspec installs bin "ceru").
-	local pkg, perr = lde.util.openSrcRock(base, "https://luarocks.org/ceru-1.0-1.src.rock")
+	local pkg, perr = rocks.openSrcRock(base, "https://luarocks.org/ceru-1.0-1.src.rock")
 	test.truthy(pkg, perr or "openSrcRock failed") ---@cast pkg -nil
 	test.equal(pkg:getName(), "ceru")
 	local config = pkg:readConfig()
@@ -681,7 +684,7 @@ test.it("Package:runScript appends args to the script command", function()
 	local ok, out = pkg:runScript("args", true, { "hello", "world" })
 	test.truthy(ok, "runScript with args failed: " .. tostring(out))
 	-- cmd.exe echo prints its quoted args verbatim; POSIX sh joins with spaces.
-	local _, _, isCmd = lde.global.getScriptShell()
+	local _, _, isCmd = toolchain.getScriptShell()
 	if isCmd then
 		test.includes(out or "", "hello")
 		test.includes(out or "", "world")
@@ -701,7 +704,7 @@ test.it("Package:runScript shell-quotes args with spaces and quotes", function()
 	local pkg = assert(lde.Package.open(dir))
 	local ok, out = pkg:runScript("args", true, { "a b", "it's" })
 	test.truthy(ok, "runScript with quoted args failed: " .. tostring(out))
-	local _, _, isCmd = lde.global.getScriptShell()
+	local _, _, isCmd = toolchain.getScriptShell()
 	if isCmd then
 		test.includes(out or "", "a b")
 		test.includes(out or "", "it's")

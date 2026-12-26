@@ -3,7 +3,7 @@ const fs = require("fs")
 const util = require("util")
 const ansi = require("ansi")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 
 const git2 = util.lazy(|| -> require("git2-sys"))
 
@@ -118,28 +118,28 @@ local function initPackage(dir, opts)
 
 	local projectType = opts.type or "blank"
 	if projectType ~= "blank" and projectType ~= "library" then
-		lde.error.raise("Unknown project type: " .. projectType .. " (expected 'blank' or 'library')")
+		errors.raise("Unknown project type: " .. projectType .. " (expected 'blank' or 'library')")
 	end
 
 	const language = opts.language or "lua"
 	if language ~= "lua" and language ~= "teal" then
-		lde.error.raise("Unknown language: " .. language .. " (expected 'lua' or 'teal')")
+		errors.raise("Unknown language: " .. language .. " (expected 'lua' or 'teal')")
 	end
 
 	local packageName = path.basename(dir)
 	if opts.name and opts.name ~= "" then
 		packageName = opts.name --[[@as string]]
 		if packageName:find("[%s/\\]") then
-			lde.error.raise("Invalid package name: '" .. packageName .. "' (no spaces or path separators)")
+			errors.raise("Invalid package name: '" .. packageName .. "' (no spaces or path separators)")
 		end
 	end
 	if packageName == "tests" then
-		lde.error.raise("The name 'tests' is reserved for the test fixtures directory (target/tests during lde test); choose another name")
+		errors.raise("The name 'tests' is reserved for the test fixtures directory (target/tests during lde test); choose another name")
 	end
 
 	local configPath = path.join(dir, "lde.json")
 	if fs.exists(configPath) then
-		lde.error.raise("Directory already contains lde.json: " .. dir)
+		errors.raise("Directory already contains lde.json: " .. dir)
 	end
 
 	if not fs.isdir(dir) then
@@ -170,7 +170,7 @@ local function initPackage(dir, opts)
 	else
 		local content = fs.read(gitignorePath)
 		if not content then
-			lde.error.raise("Failed to read existing .gitignore at: " .. gitignorePath)
+			errors.raise("Failed to read existing .gitignore at: " .. gitignorePath)
 		end ---@cast content -nil
 
 		if not string.find(content, "/target/", 1, true) then
@@ -226,7 +226,7 @@ local function initPackage(dir, opts)
 
 	const package = Package.open(dir)
 	if not package then
-		lde.error.raise("Failed to initialize package at directory: " .. dir)
+		errors.raise("Failed to initialize package at directory: " .. dir)
 	end ---@cast package -nil
 
 	local src = package:getSrcDir()

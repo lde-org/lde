@@ -4,7 +4,6 @@
 --- download what they share once.
 
 const fs = require("fs")
-const ffi = require("ffi")
 local path = require("path")
 
 -- A holder killed without releasing must not wedge the cache forever: a lock
@@ -13,14 +12,7 @@ const STALE_SECONDS = 120
 
 local lock = {}
 
-local sleep
-if jit.os == "Windows" then
-	pcall(ffi.cdef, "void Sleep(unsigned long dwMilliseconds);")
-	sleep = function(ms) ffi.C.Sleep(ms) end
-else
-	pcall(ffi.cdef, "int usleep(unsigned int usec);")
-	sleep = function(ms) ffi.C.usleep(ms * 1000) end
-end
+const sleep = require("util.system").sleep
 
 ---@class util.Lock
 ---@field dir string

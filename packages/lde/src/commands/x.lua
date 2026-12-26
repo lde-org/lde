@@ -2,7 +2,7 @@ const ansi = require("ansi")
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 
 const resolvePackage = require("lde.util.resolve")
 const compiled = require("lde.util.compiled")
@@ -31,7 +31,7 @@ local function executePackage(pkg, scriptArgs, cwd)
 		if errorsnippet.printRunError(pkg:getDir(), result or "Script exited with a non-zero exit code", nil, remap) then
 			os.exit(1)
 		end
-		lde.error.raise(result or "Script exited with a non-zero exit code")
+		errors.raise(result or "Script exited with a non-zero exit code")
 	end
 
 	-- A library entry returns its table instead of running; say so rather than exiting 0 silently.
@@ -56,7 +56,7 @@ local function x(args)
 
 	local pkg, err, hint = resolvePackage(args)
 	if not pkg then
-		lde.error.raise(err, { hint = hint })
+		errors.raise(err, { hint = hint })
 	end ---@cast pkg -nil
 
 	args:flag("") -- consume -- separator if present

@@ -3,25 +3,28 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const safeJson = require("lde-core.util.json")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
+const Lockfile = require("lde-core.lockfile")
 
 ---@param name string
 local function removeOne(name)
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	local configPath = pkg:getConfigPath()
 
 	const configRaw = fs.read(configPath)
 	if not configRaw then
-		lde.error.raise("Failed to read config: " .. configPath)
+		errors.raise("Failed to read config: " .. configPath)
 	end ---@cast configRaw -nil
 
-	const config, derr = lde.util.decodeJson(configRaw)
+	const config, derr = safeJson.decodeJson(configRaw)
 	if not config then
-		lde.error.raise("Failed to parse " .. configPath .. ": " .. derr)
+		errors.raise("Failed to parse " .. configPath .. ": " .. derr)
 	end ---@cast config -nil
 
 	-- The name may be in either dependencies or devDependencies; remove from whichever holds it.
@@ -44,7 +47,7 @@ local function removeOne(name)
 		json.removeField(lockfile.raw.dependencies, name)
 		-- Hash the canonical view install compares against: `package` aliases are
 		-- normalized to `name` on read, so the raw decoded table would differ.
-		lockfile:setManifestHash(lde.Lockfile.manifestHash(pkg:reloadConfig()))
+		lockfile:setManifestHash(Lockfile.manifestHash(pkg:reloadConfig()))
 		lockfile:save()
 	end
 
@@ -61,7 +64,7 @@ end
 local function remove(args)
 	const names = args:drain()
 	if #names == 0 then
-		lde.error.raise("Usage: lde remove <name>...")
+		errors.raise("Usage: lde remove <name>...")
 	end
 	for _, name in ipairs(names) do removeOne(name) end
 end

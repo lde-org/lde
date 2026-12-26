@@ -5,7 +5,7 @@ local path = require("path")
 local semver = require("semver")
 const util = require("util")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
 const config = require("lde-core.global.config")
 const git2 = util.lazy(|| -> require("git2-sys"))
@@ -29,8 +29,8 @@ local function getRegistry()
 			path = path --[[@as lde.RegistryPath]],
 			semver = semver --[[@as lde.RegistrySemver]],
 			git = git2,
-			decodeJson = require("lde-core.util").decodeJson,
-			raise = lde.error.raise,
+			decodeJson = require("lde-core.util.json").decodeJson,
+			raise = errors.raise,
 		})
 	end
 	return registered

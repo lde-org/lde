@@ -322,8 +322,7 @@ end
 
 --- The version line under run errors; separate so trace frames can slot in.
 local function versionFooter()
-	const ok, v = pcall(require, "lde.version")
-	return string.format("lde v%s", ok and v or "0.11.2")
+	return "lde v" .. require("lde-core.version")
 end
 
 --- Render a run/x error Bun-style (left-aligned source, caret, error line, at file:line:col, footer); false when the error has no position.

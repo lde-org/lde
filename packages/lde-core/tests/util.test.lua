@@ -19,6 +19,8 @@ test.afterAll(function()
 	env.set("HOME", realHome)
 end)
 
+const rocksClient = require("lde-core.rocks.client")
+const rocks = require("lde-core.rocks")
 const lde = require("lde-core")
 
 local userDir = path.join(tmpBase, ".lde")
@@ -45,7 +47,7 @@ test.it("URL cache entries survive a manifest refresh and a later resolution", f
 	fs.write(path.join(userDir, "luarocks-manifest.raw"),
 		'repository = {\n  gamma = {\n    ["1.0.0-1"] = {\n      arch = "src"\n    }\n  }\n}\n')
 
-	local url, arch, err = lde.util.resolveLuarocksSource("gamma", nil, false)
+	local url, arch, err = rocksClient.resolveSource("gamma", nil, false)
 	test.truthy(url, "unversioned online resolution failed: " .. tostring(err))
 	test.equal(arch, "src")
 	test.includes(url or "", "gamma-1.0.0-1.src.rock")
@@ -79,7 +81,7 @@ build = { type = "builtin", modules = { zqcachetool = "src/init.lua" } }
 
 	-- zqcachetool is not in the url cache (alpha/beta/gamma only), so the
 	-- offline lookup must recover it from the tar cache instead of erroring.
-	local pkg, lockEntry, err = lde.util.openLuarocksPackage("zqcachetool", nil, true)
+	local pkg, lockEntry, err = rocks.open("zqcachetool", nil, true)
 	test.truthy(pkg, "offline open of a materialized src rock failed: " .. tostring(err)) ---@cast pkg -nil
 	test.equal(pkg:getName(), "zqcachetool")
 	test.truthy(lockEntry, "offline fallback must return a lock entry")
@@ -101,7 +103,7 @@ repository = {
 }
 ]])
 
-	local names = assert(lde.util.getManifestNames())
+	local names = assert(rocksClient.getManifestNames())
 	test.equal(#names, 2)
 	const firstName, secondName = assert(names[1]), assert(names[2])
 	test.includes(firstName .. "," .. secondName, "alpha-pkg")
@@ -110,12 +112,12 @@ repository = {
 	-- The derived index is persisted and served on the next call.
 	local cachePath = path.join(userDir, "luarocks-names-5.1.json")
 	test.truthy(fs.exists(cachePath), "the name index must be written")
-	local cached = lde.util.getManifestNames()
+	local cached = rocksClient.getManifestNames()
 	test.equal(#cached, 2)
 
 	-- A newer manifest rebuilds the index.
 	fs.write(path.join(userDir, "luarocks-manifest.raw"), "repository = {\n  gamma = {\n    [\"3.0.0-1\"] = { arch = \"src\" }\n  }\n}\n")
-	local rebuilt = lde.util.getManifestNames()
+	local rebuilt = rocksClient.getManifestNames()
 	test.equal(#rebuilt, 1)
 	test.equal(rebuilt[1], "gamma")
 end)

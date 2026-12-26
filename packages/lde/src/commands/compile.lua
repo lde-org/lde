@@ -2,7 +2,8 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
 const sea = require("sea")
 
 ---@param args clap.Args
@@ -10,7 +11,7 @@ local function compile(args)
 	const wantJSON = args:flag("json")
 	local timings = nil
 	if args:flag("timings") or wantJSON then
-		timings = lde.timings
+		timings = require("lde-core.util.timings")
 	end
 
 	local outFile = args:option("outfile")
@@ -22,22 +23,21 @@ local function compile(args)
 	if targetName then
 		const resolved, terr = sea.getTarget(targetName)
 		if not resolved then
-			lde.error.raise(terr)
+			errors.raise(terr)
 		end ---@cast resolved -nil
 		target = resolved
 	end
 
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	if timings then
-		local ok, version = pcall(require, "lde.version")
 		timings.begin({
 			command = "compile",
 			package = pkg:getName(),
-			version = ok ? version : nil,
+			version = require("lde-core.version"),
 		})
 	end
 
@@ -52,12 +52,12 @@ local function compile(args)
 	const isApp = target ~= nil and target.kind == "app"
 
 	if isApp and isShared then
-		lde.error.raise("Cannot build a shared library for " .. assert(target).name
+		errors.raise("Cannot build a shared library for " .. assert(target).name
 			.. ": iOS forbids loading code at run time")
 	end
 
 	if isWeb and isShared then
-		lde.error.raise("Cannot build a shared library for the web")
+		errors.raise("Cannot build a shared library for the web")
 	end
 
 	if not outFile then
@@ -96,7 +96,7 @@ local function compile(args)
 			for _ in fs.readdir(outFile) do isEmpty = false end
 		end
 		if not isEmpty then
-			lde.error.raise(outFile .. " exists and is not a web app. Delete it, or choose another --outfile")
+			errors.raise(outFile .. " exists and is not a web app. Delete it, or choose another --outfile")
 		end
 	end
 
@@ -119,13 +119,13 @@ local function compile(args)
 	end
 	local ok, moveErr = fs.move(executable, staged)
 	if not ok then
-		lde.error.raise("Failed to move executable: " .. (moveErr or "unknown error"))
+		errors.raise("Failed to move executable: " .. (moveErr or "unknown error"))
 	end
 
 	const finalOk, finalErr = fs.move(staged, outFile)
 	if not finalOk then
 		fs.delete(staged)
-		lde.error.raise("Failed to move executable: " .. (finalErr or "unknown error"))
+		errors.raise("Failed to move executable: " .. (finalErr or "unknown error"))
 	end
 
 	if timings then
@@ -137,7 +137,7 @@ local function compile(args)
 			okWrite, werr = timings.writeHTML(reportPath)
 		end
 		if not okWrite then
-			lde.error.raise("Failed to write timings report: " .. (werr or "unknown error"))
+			errors.raise("Failed to write timings report: " .. (werr or "unknown error"))
 		end
 		ansi.printf("{green}Timings report: {bold}%s", reportPath)
 	end

@@ -1,5 +1,6 @@
 --- Archive cache and extraction.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
 const path = require("path")
 const ansi = require("ansi")
@@ -7,19 +8,14 @@ const md5 = require("lde-core.util.md5")
 const sha256 = require("lde-core.util.sha256")
 const util = require("util")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const verbosity = require("lde-core.verbosity")
 const dirs = require("lde-core.global.dirs")
 const consts = require("lde-core.global.consts")
 const curl = util.lazy(|| -> require("curl-sys"))
 local Archive = util.lazy(|| -> require("archive"))
 
 local M = {}
-
---- Suffix that keeps a temp cache dir private to this process (tostring of a
---- fresh table yields its address, which is unique while the table lives).
-local function uniqueSuffix()
-	return tostring({}):match("0x(%x+)$") or tostring(os.time())
-end
 
 --- Downloads and extracts an archive URL (.zip, .tar.gz, .tar.bz2, etc.) into the cache.
 --- Uses `tar -xf` which auto-detects format on all platforms (bsdtar on Windows 10+).
@@ -55,11 +51,11 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 	end
 
 	if isOffline then
-		lde.error.raise("offline: archive is not cached locally (run once online to cache it): " .. url)
+		errors.raise("offline: archive is not cached locally (run once online to cache it): " .. url)
 	end
 
 	const filename = url:match("([^/]+)$") or url
-	local bar = lde.isVerbose ? ansi.progress("Downloading " .. filename) : nil
+	local bar = verbosity.isVerbose ? ansi.progress("Downloading " .. filename) : nil
 	-- Per-process download path: two installs fetching the same URL must not
 	-- write (and truncate) the same file.
 	local archiveFile = archiveDir .. ".archive" .. uniqueSuffix()
@@ -78,7 +74,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 	if not ok then
 		fs.delete(archiveFile)
 		if bar then bar:fail("Downloading " .. filename) end
-		lde.error.raise("Failed to download archive '" .. url .. "': " .. (dlErr or "unknown error"))
+		errors.raise("Failed to download archive '" .. url .. "': " .. (dlErr or "unknown error"))
 	end
 
 	const expectedMd5 = source and source.md5
@@ -87,7 +83,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 		if content and md5.sumhexa(content) ~= expectedMd5:lower() then
 			fs.delete(archiveFile)
 			if bar then bar:fail("Downloading " .. filename) end
-			lde.error.raise("MD5 check for " .. filename .. " has failed.")
+			errors.raise("MD5 check for " .. filename .. " has failed.")
 		end
 	end
 
@@ -96,7 +92,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 		if not content or sha256.sumhexa(content) ~= expectedSha256:lower() then
 			fs.delete(archiveFile)
 			if bar then bar:fail("Downloading " .. filename) end
-			lde.error.raise("SHA-256 check for " .. filename
+			errors.raise("SHA-256 check for " .. filename
 				.. " has failed; the source changed after it was published.")
 		end
 	end
@@ -106,7 +102,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 	local ok2, err2 = M.extractArchive(url, archiveFile, archiveDir)
 	if not ok2 then
 		if bar then bar:fail("Downloading " .. filename) end
-		lde.error.raise("Failed to extract archive '" .. url .. "': " .. (err2 or "unknown error"))
+		errors.raise("Failed to extract archive '" .. url .. "': " .. (err2 or "unknown error"))
 	end
 
 	if bar then bar:done("Downloaded " .. filename) end

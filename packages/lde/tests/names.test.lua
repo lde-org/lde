@@ -1,10 +1,11 @@
--- Tests for lde.global.validatePackageName. The rules mirror what the lde
+-- Tests for registry.validatePackageName. The rules mirror what the lde
 -- registry enforces (schemas/registry.schema.json in lde-org/registry), so
 -- anything lde accepts can actually be published/looked up.
 const test = require("lde-test")
 
 const lde = require("lde-core")
-const validate = lde.global.validatePackageName
+const registry = require("lde-core.global.registry")
+const validate = registry.validatePackageName
 
 ---@param name string
 local function isValid(name)

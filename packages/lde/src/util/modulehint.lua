@@ -3,7 +3,7 @@
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const Package = require("lde-core.package")
 
 ---@param message string # An error of a program
 ---@param packageDir string
@@ -13,7 +13,7 @@ local function moduleHint(message, packageDir)
 	const looped = message:match("loop or previous error loading module '([^']+)'")
 	const required = missing or looped
 	if not required or not fs.exists(path.join(packageDir, "lde.json")) then return nil end
-	const pkg = lde.Package.open(packageDir)
+	const pkg = Package.open(packageDir)
 	if not pkg then return nil end
 	const name = pkg:getName()
 

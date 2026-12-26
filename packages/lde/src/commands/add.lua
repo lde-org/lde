@@ -4,7 +4,17 @@ const fs = require("fs")
 local path = require("path")
 const semver = require("semver")
 
-const lde = require("lde-core")
+const safeJson = require("lde-core.util.json")
+const rocksClient = require("lde-core.rocks.client")
+const findPackage = require("lde-core.package.find")
+const rocks = require("lde-core.rocks")
+const suggestPackage = require("lde.util.suggest-package")
+const gitCache = require("lde-core.global.git")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
+const registry = require("lde-core.global.registry")
+const archiveCache = require("lde-core.global.archive")
+const Lockfile = require("lde-core.lockfile")
 const featureFlags = require("lde-core.package.features")
 const gitShorthand = require("lde.util.gitShorthand")
 
@@ -33,7 +43,7 @@ local function defaultsOf(dir, name)
 	const direct = readFeatures(dir)
 	if direct and (direct.name == name or direct.name == nil) then return direct.defaults end
 
-	const pkg = lde.global.findNamedPackageIn(dir, name)
+	const pkg = findPackage(dir, name)
 	if pkg then
 		const nested = readFeatures(pkg.dir)
 		if nested then return nested.defaults end
@@ -57,7 +67,7 @@ end
 ---@param branch string?
 ---@param commit string?
 local function fetchGitSource(repoName, repoUrl, branch, commit)
-	local ok, repoDir = pcall(lde.global.getOrInitGitRepo, repoName, repoUrl, branch, commit)
+	local ok, repoDir = pcall(gitCache.getOrInitGitRepo, repoName, repoUrl, branch, commit)
 	if not ok then return nil end
 	return repoDir --[[@as string]]
 end
@@ -95,32 +105,32 @@ local function addOne(rawName, opts)
 		-- Dep key is the sub-package name (or repo basename), what lde expects to find inside the repo.
 		const shorthandUrl, subPackage, serr = gitShorthand.expand(rawName)
 		if serr then
-			lde.error.raise(serr)
+			errors.raise(serr)
 		end
 		if shorthandUrl then
 			depType = "git"
 			depValue = shorthandUrl
-			name = subPackage or lde.global.repoNameFromUrl(shorthandUrl)
+			name = subPackage or gitCache.repoNameFromUrl(shorthandUrl)
 		end
 	end
 
 	const registryVersion = opts.version or versionFromName
 
-	local p, err = lde.Package.open()
+	local p, err = Package.open()
 	if not p then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast p -nil
 
 	local configPath = p:getConfigPath()
 
 	const configRaw = fs.read(configPath)
 	if not configRaw then
-		lde.error.raise("Config file not found: " .. configPath)
+		errors.raise("Config file not found: " .. configPath)
 	end ---@cast configRaw -nil
 
-	local config, derr = lde.util.decodeJson(configRaw)
+	local config, derr = safeJson.decodeJson(configRaw)
 	if not config then
-		lde.error.raise("Failed to parse " .. configPath .. ": " .. derr)
+		errors.raise("Failed to parse " .. configPath .. ": " .. derr)
 	end ---@cast config lde.Package.Config
 
 	local dependencyTable ---@type lde.Package.Config.Dependencies
@@ -153,7 +163,7 @@ local function addOne(rawName, opts)
 		if not depType and existing.luarocks then
 			isRocks = true
 		elseif not depType and (existing.git or existing.path) then
-			lde.error.raise("Cannot set a version on '" .. name .. "': it is a " .. (existing.git ? "git" : "path") .. " dependency", {
+			errors.raise("Cannot set a version on '" .. name .. "': it is a " .. (existing.git ? "git" : "path") .. " dependency", {
 				hint = "Use `lde add " .. name .. " --" .. (existing.git ? "git" : "path") .. " <value>` to change its source.",
 			})
 		end
@@ -176,9 +186,9 @@ local function addOne(rawName, opts)
 		-- Resolve the ref now so a typo'd/dead URL fails at add time; --commit skips resolution.
 		local pin = commit
 		if not pin then
-			const sha, rerr = lde.global.resolveGitRef(depValue, branch)
+			const sha, rerr = gitCache.resolveGitRef(depValue, branch)
 			if not sha then
-				lde.error.raise(
+				errors.raise(
 					"Failed to resolve '" .. (branch or "HEAD") .. "' for " .. depValue .. ": " .. (rerr or "unknown error"),
 					{ hint = "Double-check the repository URL. It may not exist or may require authentication." })
 			end
@@ -197,44 +207,44 @@ local function addOne(rawName, opts)
 			depSourceDir = fetchGitSource(name, depValue, branch, pin) or localSourceDir(depValue)
 		end
 	elseif isRocks then
-		local rocksPkg, _, err = lde.util.openLuarocksPackage(name, registryVersion)
+		local rocksPkg, _, err = rocks.open(name, registryVersion)
 		if err then
-			lde.error.raise(err, { hint = lde.util.suggestPackage(name, true) })
+			errors.raise(err, { hint = suggestPackage(name, true) })
 		end
 		depSourceDir = rocksPkg?.dir
 
 		-- @latest pins the concrete newest version now; other constraints stored as given.
 		local pinnedVersion = registryVersion
 		if registryVersion == "latest" then
-			pinnedVersion = lde.util.resolveLuarocksBest(name, "latest")
+			pinnedVersion = rocksClient.resolveBest(name, "latest")
 		end
 
 		dep = { luarocks = name, version = pinnedVersion or nil }
 		ansi.printf("{green}%s luarocks %s: %s{reset}%s", verb, isDevelopment ? "dev dependency" : "dependency", name,
 			pinnedVersion ? ansi.format(" ({cyan}version: %s{reset})", pinnedVersion) : "")
 	else
-		lde.global.syncRegistry()
+		registry.syncRegistry()
 
-		local portfile, err = lde.global.lookupRegistryPackage(name)
+		local portfile, err = registry.lookupRegistryPackage(name)
 		if not portfile then
-			lde.error.raise(err, { hint = lde.util.suggestPackage(name, false) })
+			errors.raise(err, { hint = suggestPackage(name, false) })
 		end ---@cast portfile -nil
 
 		-- "latest" means "newest", so a bare name and @latest resolve the same here.
 		local resolvedVersion, resolvedCommit, registryGit, registryBranch, registryArchive, registrySha256 =
-			lde.global.resolveRegistryVersion(portfile, registryVersion)
+			registry.resolveRegistryVersion(portfile, registryVersion)
 
 		-- Read the manifest from the source install would use, and leave it in the
 		-- cache so the later sync/install does not fetch it again. Fall back to a
 		-- local source when the fetch fails (offline fake registries).
 		if registryArchive then
 			local ok, archiveDir, sourceDir = pcall(
-				lde.global.getOrInitArchive, registryArchive, nil, nil, registrySha256)
+				archiveCache.getOrInitArchive, registryArchive, nil, nil, registrySha256)
 			if ok then depSourceDir = sourceDir or archiveDir end
 		elseif registryGit then
 			if registrySha256 then
 				-- What was published has to be what arrives, so here a failure is not passed over.
-				depSourceDir = lde.global.getOrInitGitRepo(name, registryGit --[[@as string]],
+				depSourceDir = gitCache.getOrInitGitRepo(name, registryGit --[[@as string]],
 					registryBranch --[[@as string?]], resolvedCommit --[[@as string?]], nil, registrySha256)
 			else
 				depSourceDir = fetchGitSource(name, registryGit --[[@as string]], registryBranch --[[@as string?]],
@@ -280,7 +290,7 @@ local function addOne(rawName, opts)
 
 	local lockfile = p:readLockfile()
 	if not lockfile then
-		lockfile = lde.Lockfile.new(p:getLockfilePath(), {})
+		lockfile = Lockfile.new(p:getLockfilePath(), {})
 	end
 	lockfile.raw.dependencies = lockfile.raw.dependencies or {}
 	json.removeField(lockfile.raw.dependencies, name)
@@ -289,7 +299,7 @@ local function addOne(rawName, opts)
 	end
 	-- Hash the canonical view install compares against: `package` aliases are
 	-- normalized to `name` on read, so the raw decoded table would differ.
-	lockfile:setManifestHash(lde.Lockfile.manifestHash(p:reloadConfig()))
+	lockfile:setManifestHash(Lockfile.manifestHash(p:reloadConfig()))
 	lockfile:save()
 
 	fs.delete(path.join(p:getModulesDir(), ".installed"))
@@ -309,10 +319,10 @@ local function add(args)
 
 	const names = args:drain()
 	if #names == 0 then
-		lde.error.raise("Usage: lde add <name>[@<version>]... | <name> --path <path> | <name> --git <url>")
+		errors.raise("Usage: lde add <name>[@<version>]... | <name> --path <path> | <name> --git <url>")
 	end
 	if #names > 1 and (opts.git or opts.path or opts.version) then
-		lde.error.raise("--git, --path and --version are for one package, but there are " .. #names .. " names: "
+		errors.raise("--git, --path and --version are for one package, but there are " .. #names .. " names: "
 			.. table.concat(names, ", "))
 	end
 	for _, name in ipairs(names) do addOne(name, opts) end

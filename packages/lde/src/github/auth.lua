@@ -46,12 +46,9 @@ function auth.new(opts)
 		---@cast ms number
 		require("lde-core.util.childpool").sleep(ms)
 	end
-	local getConfig = opts.getConfig or (|| -> require("lde-core.global").getConfig())
+	local getConfig = opts.getConfig or (|| -> require("lde-core.global.config")())
 	local authPath = opts.authPath or (|| -> path.join(require("lde-core.global.dirs").getUserDir(), "auth.json"))
-	local userAgent = opts.userAgent or (function()
-		local ok, version = pcall(require, "lde.version")
-		return "lde/" .. (ok and tostring(version) or "0.11.2")
-	end)()
+	local userAgent = opts.userAgent or "lde/" .. require("lde-core.version")
 	local getEnv = opts.getEnv or os.getenv
 
 	local store = storeModule.new({

@@ -2,7 +2,8 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
 const sea = require("sea")
 
 ---@param args clap.Args
@@ -14,21 +15,21 @@ local function bundle(args)
 	if targetName then
 		const resolved, terr = sea.getTarget(targetName)
 		if not resolved then
-			lde.error.raise(terr)
+			errors.raise(terr)
 		end ---@cast resolved -nil
 		if resolved.kind == "apk" or resolved.kind == "aab" then
-			lde.error.raise("Cannot bundle for " .. targetName .. ": an Android app is made by `lde compile`, use android-aarch64 or android-x86-64")
+			errors.raise("Cannot bundle for " .. targetName .. ": an Android app is made by `lde compile`, use android-aarch64 or android-x86-64")
 		elseif resolved.kind == "app" then
-			lde.error.raise("Cannot bundle for " .. targetName
+			errors.raise("Cannot bundle for " .. targetName
 				.. ": an iOS app bundle is made by `lde compile`, use ios-aarch64-app, ios-sim-aarch64-app or ios-sim-x86-64-app")
 		elseif resolved.kind == "web" then
-			lde.error.raise("Cannot bundle for the web: a web app is made by `lde compile --target web`")
+			errors.raise("Cannot bundle for the web: a web app is made by `lde compile --target web`")
 		end
 	end
 
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	if not outFile then
@@ -49,9 +50,9 @@ local function bundle(args)
 	if not fs.write(outFile, result --[[@as string]]) then
 		const dir = path.dirname(outFile)
 		if dir ~= "" and not fs.isdir(dir) then
-			lde.error.raise("Cannot write the bundle to " .. outFile .. ": the folder " .. dir .. " does not exist")
+			errors.raise("Cannot write the bundle to " .. outFile .. ": the folder " .. dir .. " does not exist")
 		end
-		lde.error.raise("Cannot write the bundle to " .. outFile)
+		errors.raise("Cannot write the bundle to " .. outFile)
 	end
 	ansi.printf("{green}Bundled to %s", outFile)
 end

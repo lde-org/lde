@@ -3,7 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const process = require("process")
 
-const lde = require("lde-core")
+const dirs = require("lde-core.global.dirs")
 
 ---@param ldeDir string
 ---@param toolsDir string
@@ -116,8 +116,8 @@ local function installBinaries(ldeDir)
 end
 
 local function setup()
-	local ldeDir = lde.global.getDir()
-	local toolsDir = lde.global.getToolsDir()
+	local ldeDir = dirs.getDir()
+	local toolsDir = dirs.getToolsDir()
 
 	updatePath(ldeDir, toolsDir)
 	-- A fresh LDE_HOME (or ~/.lde) may not exist yet; ldx is written into it.

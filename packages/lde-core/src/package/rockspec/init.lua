@@ -4,7 +4,11 @@
 
 const rocked = require("rocked")
 const sea = require("sea")
-const lde = require("lde-core")
+const addRockspecDependencies = require("lde-core.rocks.dependencies")
+const dirs = require("lde-core.global.dirs")
+const Package = require("lde-core.package")
+const verbosity = require("lde-core.verbosity")
+const toolchain = require("lde-core.global.toolchain")
 
 const fs = require("fs")
 local env = require("env")
@@ -80,7 +84,7 @@ local function openRockspec(dir, rockspecPath)
 			return nil, "Could not read rockspec: " .. rockspecPath
 		end
 	elseif rockspecPath:match("^https?://") then -- Looks like a URL
-		const cacheFile = path.join(lde.global.getRockspecCacheDir(), (rockspecPath:gsub("[^%w]", "_")))
+		const cacheFile = path.join(dirs.getRockspecCacheDir(), (rockspecPath:gsub("[^%w]", "_")))
 		if fs.exists(cacheFile) then
 			content = fs.read(cacheFile)
 		else
@@ -107,7 +111,7 @@ local function openRockspec(dir, rockspecPath)
 		return nil, "Failed to parse rockspec: " .. (spec or rockspecPath)
 	end ---@cast spec rocked.raw.Output
 
-	local pkg = setmetatable({ dir = dir }, lde.Package)
+	local pkg = setmetatable({ dir = dir }, Package)
 	pkg.isRockspec = true
 	pkg.rockspecData = spec
 
@@ -128,7 +132,7 @@ local function openRockspec(dir, rockspecPath)
 					modules[modname] = src
 				elseif path.extension(src) == "c" then
 					nativeModules[modname] = { sources = { src } }
-				elseif lde.isVerbose and interpretsModules then
+				elseif verbosity.isVerbose and interpretsModules then
 					io.stderr:write("warning: " ..
 						(spec.package or "?") ..
 						": unrecognised source type for module '" .. modname .. "': " .. src .. "\n")
@@ -137,7 +141,7 @@ local function openRockspec(dir, rockspecPath)
 				nativeModules[modname] = native.normalizeModule(src, spec.build)
 			elseif type(src) == "table" and (src --[[@as table]])[1] then
 				nativeModules[modname] = native.normalizeModule({ sources = src }, spec.build)
-			elseif type(src) == "table" and lde.isVerbose and interpretsModules then
+			elseif type(src) == "table" and verbosity.isVerbose and interpretsModules then
 				io.stderr:write("warning: " ..
 					(spec.package or "?") .. ": module '" .. modname .. "' has no sources field, skipping\n")
 			end
@@ -250,7 +254,7 @@ local function openRockspec(dir, rockspecPath)
 	for _, copyDir in ipairs(spec.build and spec.build.copy_directories or {}) do stampSource(copyDir) end
 	table.sort(sourceHash)
 	const buildStamp = util.hash(content .. "\n" .. tostring(BUILD_STAMP_VERSION)
-		.. "\n" .. tostring(jit.version) .. "\n" .. lde.global.getTargetKey()
+		.. "\n" .. tostring(jit.version) .. "\n" .. toolchain.getTargetKey()
 		.. "\n" .. table.concat(sourceHash, ","))
 
 	---@param outputDir string
@@ -273,7 +277,7 @@ local function openRockspec(dir, rockspecPath)
 		end
 
 		-- Only rocks with something to compile need the compiler for the web.
-		if lde.global.getTarget()?.kind == "web" and (next(nativeModules) ~= nil or buildType ~= "builtin" and buildType ~= "module"
+		if toolchain.getTarget()?.kind == "web" and (next(nativeModules) ~= nil or buildType ~= "builtin" and buildType ~= "module"
 				and buildType ~= "none") then
 			const hasCompiler, ccErr = pcall(require("lde-core.global.wasmcc").ensure)
 			if not hasCompiler then return nil, tostring(ccErr) end
@@ -287,7 +291,7 @@ local function openRockspec(dir, rockspecPath)
 
 		const modulesDir = path.dirname(outputDir)
 		const makePath = vars.makePathFn()
-		const luajitPath = sea.getLuajitPath(nil, lde.global.getTarget())
+		const luajitPath = sea.getLuajitPath(nil, toolchain.getTarget())
 		const stdVars = vars.standard(modulesDir, luajitPath, makePath)
 		for k, v in pairs(extVars) do stdVars[k] = v end
 
@@ -359,10 +363,10 @@ local function openRockspec(dir, rockspecPath)
 
 	pkg.readConfig = function()
 		local deps = {}
-		lde.util.addRockspecDeps(deps, spec.dependencies or {})
+		addRockspecDependencies(deps, spec.dependencies or {})
 		-- Build backends (e.g. luarocks-build-rust-mlua) install alongside runtime
 		-- deps so their modules resolve at build time.
-		lde.util.addRockspecDeps(deps, spec.build_dependencies or {})
+		addRockspecDependencies(deps, spec.build_dependencies or {})
 
 		local resolvedBin = binEntry
 		if not resolvedBin and (buildType == "make" or buildType == "cmake") then
@@ -387,7 +391,7 @@ local function openRockspec(dir, rockspecPath)
 			end
 		end
 
-		return lde.Package.Config.new({
+		return Package.Config.new({
 			name = spec.package,
 			version = spec.version,
 			bin = resolvedBin,

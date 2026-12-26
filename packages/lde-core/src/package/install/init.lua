@@ -3,7 +3,13 @@ const path = require("path")
 const util = require("util")
 const ansi = require("ansi")
 
-const lde = require("lde-core")
+const ldeVersion = require("lde-core.version")
+const toolchain = require("lde-core.global.toolchain")
+const Lockfile = require("lde-core.lockfile")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
+const verbosity = require("lde-core.verbosity")
+const dirs = require("lde-core.global.dirs")
 
 -- Dependency resolution (the graph walk, node kinds, conflict detection).
 -- Resolution drives the scheduler via ctx.build.
@@ -25,8 +31,8 @@ const timings = require("lde-core.util.timings")
 ---@param content string
 ---@param manifest string
 local function installedHash(content, manifest)
-	return util.hash(content .. "\n" .. tostring(lde.global.currentVersion)
-		.. "\n" .. manifest .. "\n" .. lde.global.getTargetKey())
+	return util.hash(content .. "\n" .. tostring(ldeVersion)
+		.. "\n" .. manifest .. "\n" .. toolchain.getTargetKey())
 end
 
 --- Saves the lockfile and writes the .installed hash marker.
@@ -54,10 +60,10 @@ local function commitLockfile(pkg, stack, modulesDir, isStale)
 		lockEntries[alias] = entry.lock
 	end
 
-	local lockfile = lde.Lockfile.new(pkg:getLockfilePath(), lockEntries)
+	local lockfile = Lockfile.new(pkg:getLockfilePath(), lockEntries)
 	-- Pin the manifest hash alongside the entries: installs only trust the pins
 	-- while lde.json's dependency declarations still match (Lockfile:isStale).
-	lockfile:setManifestHash(lde.Lockfile.manifestHash(pkg:readConfig()))
+	lockfile:setManifestHash(Lockfile.manifestHash(pkg:readConfig()))
 	lockfile:save()
 
 	local content = assert(fs.read(pkg:getLockfilePath()), "Failed to read " .. pkg:getLockfilePath())
@@ -153,7 +159,7 @@ local function isInstallIntact(package, dependencies, enabledOptional, modulesDi
 		if depInfo.path then
 			local depDir = path.resolve(package.dir, path.normalize(depInfo.path))
 			if fs.exists(path.join(depDir, "build.lua")) then
-				local ok, depPkg = pcall(lde.Package.open, depDir)
+				local ok, depPkg = pcall(Package.open, depDir)
 				local dest = path.join(modulesDir, alias)
 				if not ok or not depPkg or build.isStale(depPkg, dest) then
 					return false
@@ -249,7 +255,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	local rootLockfile = package:readLockfile()
 	const isLockfileStale = rootLockfile ~= nil and rootLockfile:isStale(package:readConfig())
 	if opts.isLocked and isLockfileStale then
-		lde.error.raise("Lockfile is out of date: lde.json dependencies changed since it was written. Run `lde sync` to update it.")
+		errors.raise("Lockfile is out of date: lde.json dependencies changed since it was written. Run `lde sync` to update it.")
 	end
 	if isLockfileStale then rootLockfile = nil end
 
@@ -280,7 +286,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	-- session is left for that caller to end.
 	const download = require("lde-core.util.download")
 	const isSessionActive = download.active()
-	const progress = (not lde.isVerbose and not lde.isQuiet and installs > 0)
+	const progress = (not verbosity.isVerbose and not verbosity.isQuiet and installs > 0)
 		? ansi.installProgress("Downloading dependencies") : nil
 	ctx.progress = progress
 	if not isSessionActive then
@@ -289,13 +295,13 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 		-- dirs stay per-tree). Fresh trees seed from it instead of the network,
 		-- mirroring how the URL cache and manifest are already user-level.
 		download.begin(progress and {
-			archiveCache = path.join(lde.global.getUserDir(), "archives"),
+			archiveCache = path.join(dirs.getUserDir(), "archives"),
 			progress = function(done, total)
 				local ratio = total > 0 ? (done / total) : nil
 				progress:update(ratio, ansi.formatBytes(done) .. " / " .. ansi.formatBytes(total))
 			end
 		} or {
-			archiveCache = path.join(lde.global.getUserDir(), "archives"),
+			archiveCache = path.join(dirs.getUserDir(), "archives"),
 		})
 	end
 
@@ -308,7 +314,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 		ctx.build.abort()
 		-- Clear the live progress line; the error boundary prints the message.
 		if progress then progress:clear() end
-		lde.error.raise(err)
+		errors.raise(err)
 	end
 	if not isSessionActive then download.finish() end
 	if resolveHandle then timings.finish(resolveHandle) end
@@ -326,7 +332,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	if not finished then
 		ctx.build.abort()
 		if progress then progress:clear() end
-		lde.error.raise(finishErr)
+		errors.raise(finishErr)
 	end
 
 	if not fs.exists(modulesDir) then fs.mkdir(modulesDir) end
@@ -360,7 +366,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 		for _, node in ipairs(failures) do
 			parts[#parts + 1] = "  - " .. node.alias .. ": " .. (node.error or "")
 		end
-		lde.error.raise("Failed to install " .. #failures .. " dependenc"
+		errors.raise("Failed to install " .. #failures .. " dependenc"
 			.. (#failures == 1 ? "y" : "ies") .. ":\n" .. table.concat(parts, "\n"))
 	end
 

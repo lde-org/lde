@@ -7,6 +7,7 @@ const json = require("json")
 const git2 = require("git2-sys")
 
 const lde = require("lde-core")
+const gitCache = require("lde-core.global.git")
 
 const ldecli = require("tests.lib.ldecli")
 
@@ -17,9 +18,9 @@ test.it("should not ignore --git in ldx", function()
 	local commit = assert(git2.lsRemote(cloneUrl, "HEAD")) ---@cast commit string
 
 	-- Pre-populate the cache with a fake repo that lacks a "triangle" package.
-	local repoDir = lde.global.getGitRepoDir("hood", commit)
+	local repoDir = gitCache.getGitRepoDir("hood", commit)
 	fs.rmdir(repoDir)
-	fs.mkdir(repoDir)
+	gitCache.markGitRepoCached(repoDir)
 	fs.write(path.join(repoDir, "lde.json"), json.encode({
 		name = "hood",
 		version = "1.0.0",

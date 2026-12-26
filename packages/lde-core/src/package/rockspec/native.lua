@@ -4,7 +4,7 @@
 const fs = require("fs")
 local path = require("path")
 
-const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 
 local native = {}
 
@@ -124,12 +124,12 @@ end
 
 ---@param ctx lde.rockspec.NativeGccContext
 local function isWindowsBuild(ctx)
-	const target = ctx.targetFlag or lde.global.getTargetTriple()
+	const target = ctx.targetFlag or toolchain.getTargetTriple()
 	return target ~= nil and target:lower():find("windows", 1, true) ~= nil
 end
 
 local function isWebBuild()
-	return lde.global.getTarget()?.kind == "web"
+	return toolchain.getTarget()?.kind == "web"
 end
 
 ---@param ctx lde.rockspec.NativeGccContext

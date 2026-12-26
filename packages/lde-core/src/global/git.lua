@@ -1,11 +1,13 @@
 --- Git cache: clone/checkout, host tarball downloads, ref resolution.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
 const path = require("path")
 const ansi = require("ansi")
 const util = require("util")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const verbosity = require("lde-core.verbosity")
 const dirs = require("lde-core.global.dirs")
 const sha256 = require("lde-core.util.sha256")
 const consts = require("lde-core.global.consts")
@@ -14,12 +16,6 @@ const Archive = util.lazy(|| -> require("archive"))
 const git2 = util.lazy(|| -> require("git2-sys"))
 
 local M = {}
-
---- Suffix that keeps a temp cache dir private to this process (tostring of a
---- fresh table yields its address, which is unique while the table lives).
-local function uniqueSuffix()
-	return tostring({}):match("0x(%x+)$") or tostring(os.time())
-end
 
 --- Returns "github", "gitlab", "codeberg", "bitbucket", or nil if the URL is
 --- not a recognized git host (hosts with archive endpoints for tarball downloads).
@@ -51,7 +47,7 @@ local function buildTarballUrl(url, ref, hostType)
 		return base .. "/get/" .. ref .. ".tar.gz"
 	end
 
-	lde.error.raise("Unknown host type: " .. hostType)
+	errors.raise("Unknown host type: " .. hostType)
 end
 
 --- Downloads and extracts a git tarball for a recognized host into repoDir.
@@ -63,7 +59,7 @@ end
 ---@param expectedSha256 string? # of the tarball, as it was published
 local function downloadTarball(url, commit, hostType, repoDir, label, expectedSha256)
 	local tarballUrl = buildTarballUrl(url, commit, hostType)
-	local bar = lde.isVerbose ? ansi.progress("Downloading " .. label) : nil
+	local bar = verbosity.isVerbose ? ansi.progress("Downloading " .. label) : nil
 	-- mkdirAll: namespaced names nest the cache dir (git/ns/pkg-<commit>).
 	fs.mkdirAll(repoDir)
 
@@ -81,7 +77,7 @@ local function downloadTarball(url, commit, hostType, repoDir, label, expectedSh
 		fs.rmdir(repoDir)
 		fs.delete(archiveFile)
 		if bar then bar:fail("Downloading " .. label) end
-		lde.error.raise("Failed to download " .. tarballUrl .. ": " .. (dlErr or ""))
+		errors.raise("Failed to download " .. tarballUrl .. ": " .. (dlErr or ""))
 	end
 
 	if expectedSha256 and expectedSha256 ~= "" then
@@ -90,7 +86,7 @@ local function downloadTarball(url, commit, hostType, repoDir, label, expectedSh
 			fs.rmdir(repoDir)
 			fs.delete(archiveFile)
 			if bar then bar:fail("Downloading " .. label) end
-			lde.error.raise("SHA-256 check for " .. (tarballUrl or url) .. " has failed; the source changed after it was published.")
+			errors.raise("SHA-256 check for " .. (tarballUrl or url) .. " has failed; the source changed after it was published.")
 		end
 	end
 
@@ -104,14 +100,14 @@ local function downloadTarball(url, commit, hostType, repoDir, label, expectedSh
 		fs.rmdir(tmpDir)
 		fs.rmdir(repoDir)
 		if bar then bar:fail("Downloading " .. label) end
-		lde.error.raise("Failed to extract " .. label .. ": " .. (err2 or ""))
+		errors.raise("Failed to extract " .. label .. ": " .. (err2 or ""))
 	end
 
 	if not fs.move(tmpDir, repoDir) then
 		fs.rmdir(tmpDir)
 		if not fs.exists(repoDir) then
 			if bar then bar:fail("Downloading " .. label) end
-			lde.error.raise("Failed to move extracted repo into " .. repoDir)
+			errors.raise("Failed to move extracted repo into " .. repoDir)
 		end
 	end
 
@@ -139,26 +135,11 @@ function M.markGitRepoCached(repoDir)
 	fs.write(path.join(repoDir, consts.CACHE_MARKER), "")
 end
 
---- Whether a git cache dir is usable: it exists and either carries the
---- completion marker (written after a successful extract/clone) or still
---- yields the named package (legacy dirs materialized before the marker
---- existed — adopted here so later runs skip the scan). A dir that fails both
---- checks is a partial leftover from an interrupted run.
+--- Whether a git cache dir is complete. One without the marker is left over from a run that was
+--- interrupted, or from an lde before 0.11.
 ---@param repoDir string
----@param packageName string
----@return boolean
-function M.isGitRepoCached(repoDir, packageName)
-	if not fs.exists(repoDir) then return false end
-	local marker = path.join(repoDir, consts.CACHE_MARKER)
-	if fs.exists(marker) then return true end
-	-- Note: `require("util")` here is packages/util (dedent/hash/lazy), not
-	-- lde-core's util — the named-package scan lives on lde.util.
-	local pkg = lde.util.findNamedPackage(repoDir, packageName)
-	if pkg then
-		fs.write(marker, "")
-		return true
-	end
-	return false
+function M.isGitRepoCached(repoDir)
+	return fs.exists(path.join(repoDir, consts.CACHE_MARKER))
 end
 
 --- Shallow (depth=1) clone without submodules. `branch` may be nil (default
@@ -274,33 +255,33 @@ M.resolveGitRef = resolveGitRef
 function M.getOrInitGitRepo(repoName, repoUrl, branch, commit, isOffline, expectedSha256)
 	if not commit then
 		if isOffline then
-			lde.error.raise("offline: cannot resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl)
+			errors.raise("offline: cannot resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl)
 		end
 		local sha, err = resolveGitRef(repoUrl, branch)
 		if not sha then
-			lde.error.raise("Failed to resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl .. ": " .. (err or ""))
+			errors.raise("Failed to resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl .. ": " .. (err or ""))
 		end
 		commit = sha
 	end ---@cast commit string
 
 	local repoDir = M.getGitRepoDir(repoName, commit)
 	-- A partial cache dir from an interrupted run must not count as cached.
-	if fs.exists(repoDir) and not M.isGitRepoCached(repoDir, repoName) then
+	if fs.exists(repoDir) and not M.isGitRepoCached(repoDir) then
 		fs.rmdir(repoDir)
 	end
-	if isOffline and not M.isGitRepoCached(repoDir, repoName) then
-		lde.error.raise("offline: '" .. repoName .. "' is not cached locally (run once online to cache it)")
+	if isOffline and not M.isGitRepoCached(repoDir) then
+		errors.raise("offline: '" .. repoName .. "' is not cached locally (run once online to cache it)")
 	end
-	if not M.isGitRepoCached(repoDir, repoName) then
+	if not M.isGitRepoCached(repoDir) then
 		local hostType = isRecognizedGitHost(repoUrl)
 		if hostType then
 			downloadTarball(repoUrl, commit, hostType, repoDir, repoName, expectedSha256)
 		elseif expectedSha256 and expectedSha256 ~= "" then
-			lde.error.raise("Cannot verify the published SHA-256 for '" .. repoName
+			errors.raise("Cannot verify the published SHA-256 for '" .. repoName
 				.. "': this host has no archive endpoint, only git clone")
 		else
 			local progress
-			local bar = lde.isVerbose ? ansi.progress("Cloning " .. repoName) : nil
+			local bar = verbosity.isVerbose ? ansi.progress("Cloning " .. repoName) : nil
 			if bar then
 				local totalObjs = 0
 				progress = function(stats)
@@ -317,7 +298,7 @@ function M.getOrInitGitRepo(repoName, repoUrl, branch, commit, isOffline, expect
 			local ok, err = M.cloneDir(repoName, repoUrl, commit, branch, progress)
 			if not ok then
 				if bar then bar:fail("Cloning " .. repoName) end
-				lde.error.raise("Failed to clone git repository: " .. err)
+				errors.raise("Failed to clone git repository: " .. err)
 			end
 			if bar then bar:done("Cloned " .. repoName) end
 		end
@@ -351,7 +332,7 @@ function M.planGitRepo(repoName, repoUrl, branch, commit)
 	if not commit then
 		local sha, err = resolveGitRef(repoUrl, branch)
 		if not sha then
-			lde.error.raise("Failed to resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl .. ": " .. (err or ""))
+			errors.raise("Failed to resolve '" .. (branch or "HEAD") .. "' for " .. repoUrl .. ": " .. (err or ""))
 		end
 		commit = sha
 	end ---@cast commit string
@@ -364,7 +345,7 @@ function M.planGitRepo(repoName, repoUrl, branch, commit)
 	-- Heal a partial cache dir from an interrupted run: existence alone must
 	-- not count as "cached", or the walk trusts a half-extracted tree and
 	-- fails with "No lde.json with name '<name>' found in: <dir>".
-	if fs.exists(repoDir) and not M.isGitRepoCached(repoDir, repoName) then
+	if fs.exists(repoDir) and not M.isGitRepoCached(repoDir) then
 		fs.rmdir(repoDir)
 	end
 	const plan = { dir = repoDir, commit = commit }
@@ -460,26 +441,26 @@ end
 function M.getOrCloneRepo(repoName, cloneUrl, branch)
 	local commit, err = resolveGitRef(cloneUrl, branch)
 	if not commit then
-		lde.error.raise("Failed to resolve ref for " .. cloneUrl .. ": " .. (err or ""))
+		errors.raise("Failed to resolve ref for " .. cloneUrl .. ": " .. (err or ""))
 	end ---@cast commit string
 
 	local repoDir = M.getGitRepoDir(repoName, commit)
 	-- A partial cache dir from an interrupted run must not count as cached.
-	if fs.exists(repoDir) and not M.isGitRepoCached(repoDir, repoName) then
+	if fs.exists(repoDir) and not M.isGitRepoCached(repoDir) then
 		fs.rmdir(repoDir)
 	end
-	if not M.isGitRepoCached(repoDir, repoName) then
+	if not M.isGitRepoCached(repoDir) then
 		local hostType = isRecognizedGitHost(cloneUrl)
 		if hostType then
 			downloadTarball(cloneUrl, commit, hostType, repoDir, repoName)
 		else
 			local repo, cerr = shallowClone(cloneUrl, repoDir, branch)
 			if not repo then
-				lde.error.raise("Failed to clone git repository: " .. (cerr or "unknown error"))
+				errors.raise("Failed to clone git repository: " .. (cerr or "unknown error"))
 			end
 			local ok, cerr2 = repo:checkout(commit)
 			if not ok then
-				lde.error.raise("Failed to checkout commit: " .. (cerr2 or "unknown error"))
+				errors.raise("Failed to checkout commit: " .. (cerr2 or "unknown error"))
 			end
 			M.markGitRepoCached(repoDir)
 		end
@@ -487,29 +468,14 @@ function M.getOrCloneRepo(repoName, cloneUrl, branch)
 	return repoDir, commit
 end
 
---- Finds a named package inside a directory by scanning for lde.json files.
----@param dir string
----@param name string
----@return lde.Package? pkg
----@return string? err
-function M.findNamedPackageIn(dir, name)
-	-- Most path runs name a package at the root of the directory they pass. Check it first:
-	-- the recursive scan also opens every fixture manifest below it.
-	if fs.exists(path.join(dir, "lde.json")) then
-		local pkg = lde.Package.open(dir)
-		if pkg and pkg:getName() == name then
-			return pkg, nil
-		end
+---@param url string
+function M.normalizeGitUrl(url)
+	url = url:gsub("^git%+", "")
+	url = url:gsub("^git://", "https://")
+	if not url:match("%.git$") then
+		url = url .. ".git"
 	end
-	for config in fs.scan(dir, "**" .. path.separator .. "lde.json") do
-		const parentDir = path.join(dir, path.dirname(config))
-		local pkg = lde.Package.open(parentDir)
-		if pkg and pkg:getName() == name then
-			return pkg, nil
-		end
-	end
-
-	return nil, "No package named '" .. name .. "' found in: " .. dir
+	return url
 end
 
 return M

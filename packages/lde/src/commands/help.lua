@@ -4,11 +4,7 @@ const util = require("util")
 const usage = require("lde.commands.usage")
 const suggest = require("lde.util.suggest")
 
-local ok, currentVersion = pcall(require, "lde.version")
-currentVersion = ok and currentVersion or "0.11.2"
-
--- Lazy-load lde-core: it is only needed to raise the unknown-command error, so fast help paths skip it.
-const lde = util.lazy(|| -> require("lde-core"))
+const currentVersion = require("lde-core.version")
 
 ---@param opts table<string, { arg?: string, desc: string }>
 local function printOptions(opts)
@@ -35,7 +31,7 @@ local function forCommand(name)
 	const spec = usage.commands[canonical]
 	if not spec then
 		local hint = suggest.command(name, usage.names) or "Run 'lde help' to see all commands."
-		lde().error.raise("Unknown command " .. ansi.colorize("yellow", '"' .. name .. '"'), { hint = hint })
+		require("lde-core.error").raise("Unknown command " .. ansi.colorize("yellow", '"' .. name .. '"'), { hint = hint })
 	end
 
 	ansi.printf("{bold}{blue}Usage:{reset} %s", spec.usage)

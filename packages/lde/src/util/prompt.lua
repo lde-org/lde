@@ -1,7 +1,8 @@
 const ansi = require("ansi")
 const ffi = require("ffi")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
 
 const raw = jit.os == "Windows"
 	and require("readline.raw.windows")
@@ -157,7 +158,7 @@ function prompt.select(opts)
 	raw.exitRaw()
 
 	if not ok then
-		lde.error.raise(err)
+		errors.raise(err)
 	end
 
 	local opt = opts.options[idx]
@@ -225,7 +226,7 @@ function prompt.ask(opts)
 		end)
 		raw.exitRaw()
 		if not ok then
-			lde.error.raise(err)
+			errors.raise(err)
 		end
 
 		io.write("\n")
@@ -287,7 +288,7 @@ function prompt.scaffoldOptions(args)
 	elseif typeFlag == "library" then
 		opts.type = "library"
 	elseif typeFlag then
-		lde.error.raise("Invalid --type '" .. typeFlag .. "' (expected 'blank' or 'library')")
+		errors.raise("Invalid --type '" .. typeFlag .. "' (expected 'blank' or 'library')")
 	end
 
 	const languageFlag = args:option("language")
@@ -296,7 +297,7 @@ function prompt.scaffoldOptions(args)
 	elseif languageFlag == "teal" then
 		opts.language = "teal"
 	elseif languageFlag then
-		lde.error.raise("Invalid --language '" .. languageFlag .. "' (expected 'lua' or 'teal')")
+		errors.raise("Invalid --language '" .. languageFlag .. "' (expected 'lua' or 'teal')")
 	end
 
 	if interactive then

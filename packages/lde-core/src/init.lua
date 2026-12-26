@@ -1,48 +1,42 @@
-local lde = {}
+--- What other packages use of lde-core. Its own modules do not require this one, but the module they
+--- need: that shows what depends on what.
+const errors = require("lde-core.error")
+const verbosity = require("lde-core.verbosity")
 
-package.loaded[(...)] = lde
-
-lde.isVerbose = false
--- `lde ... --json` pipes a report to stdout; progress output must not mix in.
-lde.isQuiet = false
-
--- `error` is eager (crash boundary); eager-requiring the rest pulled the whole graph on every start (~1.5ms).
-lde.error = require("lde-core.error")
+---@class lde.Core
+---@field isVerbose boolean
+---@field isQuiet boolean
+const lde = { error = errors }
 
 -- Never executed: gives the language server real types for the lazy fields below.
 if false then
-	lde.timings = require("lde-core.util.timings")
-	lde.Registry = require("lde-registry")
-	lde.Package = require("lde-core.package")
 	lde.Lockfile = require("lde-core.lockfile")
-	lde.global = require("lde-core.global")
+	lde.Package = require("lde-core.package")
 	lde.runtime = require("lde-core.runtime")
-	lde.flamegraph = require("lde-core.flamegraph")
-	lde.watchrun = require("lde-core.watchrun")
-	lde.util = require("lde-core.util")
 end
 
+-- Loaded on first use: all of them at once took 1.5 ms of every start.
 ---@type table<string, string>
 const lazyModules = {
-	timings    = "lde-core.util.timings",
-	Registry   = "lde-registry",
-	Package    = "lde-core.package",
-	Lockfile   = "lde-core.lockfile",
-	global     = "lde-core.global",
-	runtime    = "lde-core.runtime",
-	flamegraph = "lde-core.flamegraph",
-	watchrun   = "lde-core.watchrun",
-	util       = "lde-core.util",
+	Lockfile = "lde-core.lockfile",
+	Package = "lde-core.package",
+	runtime = "lde-core.runtime",
 }
 
-setmetatable(lde, {
-	__index = function(t, k)
-		const name = lazyModules[k]
-		if not name then return nil end
-		const m = require(name)
-		rawset(t, k, m)
-		return m
+return setmetatable(lde, {
+	__index = function(self, name)
+		if verbosity[name] ~= nil then return verbosity[name] end
+		const moduleName = lazyModules[name]
+		if not moduleName then return nil end
+		const loaded = require(moduleName)
+		rawset(self, name, loaded)
+		return loaded
+	end,
+	__newindex = function(self, name, value)
+		if verbosity[name] ~= nil then
+			verbosity[name] = value
+		else
+			rawset(self, name, value)
+		end
 	end,
 })
-
-return lde

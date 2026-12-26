@@ -7,9 +7,13 @@ local lua            = require("lua-sys")
 const process        = require("process")
 local ansi           = require("ansi")
 const ldetest        = require("lde-test.test")
+const addRockspecDependencies = require("lde-core.rocks.dependencies")
 const coverageModule = require("lde-core.coverage")
 const teal           = require("lde-core.teal")
-local lde            = require("lde-core")
+const verbosity = require("lde-core.verbosity")
+const dirs = require("lde-core.global.dirs")
+const toolchain = require("lde-core.global.toolchain")
+const Package = require("lde-core.package")
 const rocked         = require("rocked")
 const childPool      = require("lde-core.util.childpool")
 const stamp          = require("lde-core.util.stamp")
@@ -34,11 +38,11 @@ const stamp          = require("lde-core.util.stamp")
 --- Silences flush-left install/build progress so it doesn't interleave with indented test results; flags always restored, skipped in verbose mode.
 ---@param fn fun()
 local function quiet(fn)
-	if lde.isVerbose then return fn() end
-	local wasQuiet, wasAnsiQuiet = lde.isQuiet, ansi.isQuiet
-	lde.isQuiet, ansi.isQuiet = true, true
+	if verbosity.isVerbose then return fn() end
+	local wasQuiet, wasAnsiQuiet = verbosity.isQuiet, ansi.isQuiet
+	verbosity.isQuiet, ansi.isQuiet = true, true
 	local ok, result = pcall(fn)
-	ansi.isQuiet, lde.isQuiet = wasAnsiQuiet, wasQuiet
+	ansi.isQuiet, verbosity.isQuiet = wasAnsiQuiet, wasQuiet
 	if not ok then error(result, 0) end
 	return result
 end
@@ -120,10 +124,10 @@ local function runTestFile(testFile, luaPath, luaCPath, reporter, coverage)
 	local ok, err = pcall(state.eval, state, source, "@" .. testFile)
 	if ok then
 		-- Silences install/build progress for test bodies that install deps themselves (e.g. luarocks integration tests); guest module copies, so host reporter/verbose output is untouched.
-		if not lde.isVerbose then
+		if not verbosity.isVerbose then
 			pcall(state.eval, state,
-				"local lde = package.loaded[\"lde-core\"]\n"
-				.. "if lde then lde.isQuiet = true end\n"
+				"local verbosity = package.loaded[\"lde-core.verbosity\"]\n"
+				.. "if verbosity then verbosity.isQuiet = true end\n"
 				.. "local ansi = package.loaded[\"ansi\"]\n"
 				.. "if ansi then ansi.isQuiet = true end\n",
 				"@lde-test.quiet")
@@ -147,8 +151,7 @@ end
 --- on PATH resolves to lde running as a plain interpreter (honoring LUA_PATH/LUA_CPATH),
 --- and include//lib/ come from LuaJIT so C rocks can build against it.
 local function ensureMockLuaDir()
-	local lde = require("lde-core")
-	local luaDir = path.join(lde.global.getDir(), "lua")
+	local luaDir = path.join(dirs.getDir(), "lua")
 	if not fs.isdir(luaDir) then fs.mkdir(luaDir) end
 
 	const ldeBin = assert(env.execPath(), "no executable path")
@@ -159,7 +162,7 @@ local function ensureMockLuaDir()
 	-- A bare `lua` (some harnesses shell out to one) still needs a real executable
 	-- on PATH, which keeps the mock install in the platform's native shape.
 	const scriptPath = path.join(luaDir, "lua")
-	fs.write(scriptPath, "#!" .. lde.global.getShellPath() .. "\n"
+	fs.write(scriptPath, "#!" .. toolchain.getShellPath() .. "\n"
 		.. "exec '" .. ldeBin .. "' --lua \"$@\"\n")
 	if jit.os == "Windows" then
 		fs.write(path.join(luaDir, "lua.cmd"), '@"' .. ldeBin .. '" --lua %*\r\n')
@@ -277,14 +280,14 @@ local function runCommandTests(package, testSpec, flags, luaBin, luaDir, luaPath
 		exitCode = process.exec(luaExec, argv, { cwd = package.dir, env = childEnv, stdout = "inherit", stderr = "inherit" })
 	else
 		if type(command) ~= "string" then return failure("Malformed rockspec: 'command' expects a string") end
-		local _, _, isCmd = lde.global.getScriptShell()
+		local _, _, isCmd = toolchain.getScriptShell()
 		local cmdLine = subst(command)
 		for _, flag in ipairs(flags) do
-			cmdLine = cmdLine .. " " .. lde.Package.quoteShellArg(flag, isCmd)
+			cmdLine = cmdLine .. " " .. Package.quoteShellArg(flag, isCmd)
 		end
 		-- cmd.exe re-parses the line with its own quote rules: the helper wraps
 		-- it so /c cannot strip the quotes around the executable path.
-		const shellBin, shellArgs, isCmdShell = lde.global.getShellExec(cmdLine)
+		const shellBin, shellArgs, isCmdShell = toolchain.getShellExec(cmdLine)
 		const opts = { cwd = package.dir, env = childEnv, stdout = "inherit", stderr = "inherit" }
 		if isCmdShell then opts.unsafe = true end
 		exitCode = process.exec(shellBin, shellArgs, opts)
@@ -374,7 +377,7 @@ local function runRockspecTests(package, filters, coverage)
 	if coverage then testDeps.luacov = { luarocks = "luacov" } end
 	-- A custom backend arrives through the rockspec's test_dependencies (its
 	-- luarocks-test-<type> rock), exactly as LuaRocks expects.
-	lde.util.addRockspecDeps(testDeps, spec.test_dependencies or {})
+	addRockspecDependencies(testDeps, spec.test_dependencies or {})
 	local luaDir, luaBin
 	quiet(function()
 		package:installDependencies(testDeps, package.dir)
@@ -557,9 +560,9 @@ local function runSharded(testFiles, package, jobs, reporter, status)
 		argvFor = function(relPath, resultFile)
 			local args = { "test", "--shard-file", relPath, "--shard-results", resultFile }
 			-- A --tree run must keep every shard on the same tree.
-			if lde.global.getDir() ~= lde.global.getUserDir() then
+			if dirs.getDir() ~= dirs.getUserDir() then
 				args[#args + 1] = "--tree"
-				args[#args + 1] = lde.global.getDir()
+				args[#args + 1] = dirs.getDir()
 			end
 			return args
 		end,
@@ -751,7 +754,7 @@ local function runTests(package, reporter, filters, opts)
 		testFiles = filtered
 	end
 
-	if opts.jobs and opts.jobs > 1 and #testFiles > 1 and not coverage and not lde.isVerbose then
+	if opts.jobs and opts.jobs > 1 and #testFiles > 1 and not coverage and not verbosity.isVerbose then
 		return runSharded(testFiles, package, opts.jobs, reporter, opts.status)
 	end
 

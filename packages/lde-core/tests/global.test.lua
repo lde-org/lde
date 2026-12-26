@@ -5,7 +5,9 @@
 const test = require("lde-test")
 
 const lde = require("lde-core")
-const global = lde.global
+const gitCache = require("lde-core.global.git")
+const dirs = require("lde-core.global.dirs")
+const archiveCache = require("lde-core.global.archive")
 
 const fs = require("fs")
 const env = require("env")
@@ -22,34 +24,34 @@ fs.mkdir(tmpBase)
 --
 
 test.it("getGitRepoDir combines sanitized repo name and commit", function()
-	local dir = global.getGitRepoDir("middleclass", "abc123")
-	test.equal(dir, path.join(global.getGitCacheDir(), "middleclass-abc123"))
+	local dir = gitCache.getGitRepoDir("middleclass", "abc123")
+	test.equal(dir, path.join(dirs.getGitCacheDir(), "middleclass-abc123"))
 end)
 
 test.it("getGitRepoDir sanitizes unsafe characters but keeps namespace slashes", function()
-	local dir = global.getGitRepoDir("my/repo name", "x y")
+	local dir = gitCache.getGitRepoDir("my/repo name", "x y")
 	-- Space -> _, "-" separator, and the "/" nests the cache dir instead of
 	-- flattening (so namespaced names can't collide with flat ones).
-	test.equal(dir, path.join(global.getGitCacheDir(), "my", "repo_name-x_y"))
+	test.equal(dir, path.join(dirs.getGitCacheDir(), "my", "repo_name-x_y"))
 end)
 
 test.it("getGitRepoDir nests namespaced names instead of flattening them", function()
-	local dir = global.getGitRepoDir("ns/pkg", "abc123")
-	test.equal(dir, path.join(global.getGitCacheDir(), "ns", "pkg-abc123"))
+	local dir = gitCache.getGitRepoDir("ns/pkg", "abc123")
+	test.equal(dir, path.join(dirs.getGitCacheDir(), "ns", "pkg-abc123"))
 end)
 
 test.it("getArchiveDir keys the tar cache by sanitized URL", function()
-	local dir = global.getArchiveDir("https://example.com/pkg-1.0.tar.gz")
-	test.truthy(dir:find(global.getTarCacheDir() .. path.separator))
+	local dir = archiveCache.getArchiveDir("https://example.com/pkg-1.0.tar.gz")
+	test.truthy(dir:find(dirs.getTarCacheDir() .. path.separator))
 	test.truthy(dir:find("pkg%-1_0_tar_gz$"))
 end)
 
 test.it("cache subdirectories live under the lde dir", function()
-	local root = global.getDir()
-	test.equal(global.getGitCacheDir(), path.join(root, "git"))
-	test.equal(global.getTarCacheDir(), path.join(root, "tar"))
-	test.equal(global.getRockspecCacheDir(), path.join(root, "rockspecs"))
-	test.equal(global.getToolsDir(), path.join(root, "tools"))
+	local root = dirs.getDir()
+	test.equal(dirs.getGitCacheDir(), path.join(root, "git"))
+	test.equal(dirs.getTarCacheDir(), path.join(root, "tar"))
+	test.equal(dirs.getRockspecCacheDir(), path.join(root, "rockspecs"))
+	test.equal(dirs.getToolsDir(), path.join(root, "tools"))
 end)
 
 --
@@ -57,24 +59,24 @@ end)
 --
 
 test.it("parseGitUrl extracts the branch from a /tree/ URL", function()
-	local cloneUrl, branch = global.parseGitUrl("https://github.com/user/repo/tree/main")
+	local cloneUrl, branch = gitCache.parseGitUrl("https://github.com/user/repo/tree/main")
 	test.equal(cloneUrl, "https://github.com/user/repo.git")
 	test.equal(branch, "main")
 end)
 
 test.it("parseGitUrl leaves plain URLs untouched", function()
-	local cloneUrl, branch = global.parseGitUrl("https://github.com/user/repo")
+	local cloneUrl, branch = gitCache.parseGitUrl("https://github.com/user/repo")
 	test.equal(cloneUrl, "https://github.com/user/repo")
 	test.equal(branch, nil)
 
-	local withGit = global.parseGitUrl("https://github.com/user/repo.git")
+	local withGit = gitCache.parseGitUrl("https://github.com/user/repo.git")
 	test.equal(withGit, "https://github.com/user/repo.git")
 end)
 
 test.it("repoNameFromUrl strips the .git suffix", function()
-	test.equal(global.repoNameFromUrl("https://github.com/user/repo.git"), "repo")
-	test.equal(global.repoNameFromUrl("https://github.com/user/repo"), "repo")
-	test.equal(global.repoNameFromUrl("git@github.com:user/repo.git"), "repo")
+	test.equal(gitCache.repoNameFromUrl("https://github.com/user/repo.git"), "repo")
+	test.equal(gitCache.repoNameFromUrl("https://github.com/user/repo"), "repo")
+	test.equal(gitCache.repoNameFromUrl("git@github.com:user/repo.git"), "repo")
 end)
 
 --
@@ -82,8 +84,8 @@ end)
 --
 
 test.it("planGitRepo pins a tarball plan for recognized hosts", function()
-	local plan = global.planGitRepo("mypkg", "https://github.com/user/repo.git", nil, "abc123")
-	test.equal(plan.dir, global.getGitRepoDir("mypkg", "abc123"))
+	local plan = gitCache.planGitRepo("mypkg", "https://github.com/user/repo.git", nil, "abc123")
+	test.equal(plan.dir, gitCache.getGitRepoDir("mypkg", "abc123"))
 	test.equal(plan.commit, "abc123")
 	test.truthy(plan.tarballUrl, "github URLs must plan a tarball download")
 	test.equal(plan.archiveFile, plan.dir .. ".archive")
@@ -91,17 +93,17 @@ test.it("planGitRepo pins a tarball plan for recognized hosts", function()
 end)
 
 test.it("planGitRepo builds tarball URLs for codeberg and bitbucket", function()
-	const codeberg = global.planGitRepo("mypkg", "https://codeberg.org/user/repo.git", nil, "codeberg123")
+	const codeberg = gitCache.planGitRepo("mypkg", "https://codeberg.org/user/repo.git", nil, "codeberg123")
 	test.equal(codeberg.tarballUrl, "https://codeberg.org/user/repo/archive/codeberg123.tar.gz")
 	test.falsy(codeberg.clone)
 
-	const bitbucket = global.planGitRepo("mypkg", "https://bitbucket.org/user/repo", nil, "bitbucket123")
+	const bitbucket = gitCache.planGitRepo("mypkg", "https://bitbucket.org/user/repo", nil, "bitbucket123")
 	test.equal(bitbucket.tarballUrl, "https://bitbucket.org/user/repo/get/bitbucket123.tar.gz")
 	test.falsy(bitbucket.clone)
 end)
 
 test.it("planGitRepo plans a git clone for unrecognized hosts", function()
-	local plan = global.planGitRepo("mypkg", "/tmp/some/repo", "dev", "abc123")
+	local plan = gitCache.planGitRepo("mypkg", "/tmp/some/repo", "dev", "abc123")
 	test.truthy(plan.clone, "local/unknown hosts must plan a git clone")
 	test.equal(plan.clone.repoName, "mypkg")
 	test.equal(plan.clone.repoUrl, "/tmp/some/repo")
@@ -112,38 +114,22 @@ end)
 
 test.it("planGitRepo returns no content plan when the repo is already cached", function()
 	local commit = "cached123"
-	local repoDir = global.getGitRepoDir("cachedpkg", commit)
+	local repoDir = gitCache.getGitRepoDir("cachedpkg", commit)
 	fs.rmdir(repoDir)
 	fs.mkdirAll(repoDir)
 	-- A cached dir is one that carried a completed materialization (the
 	-- completion marker written by extract/clone).
-	global.markGitRepoCached(repoDir)
+	gitCache.markGitRepoCached(repoDir)
 
-	local plan = global.planGitRepo("cachedpkg", "https://github.com/user/repo.git", nil, commit)
+	local plan = gitCache.planGitRepo("cachedpkg", "https://github.com/user/repo.git", nil, commit)
 	test.equal(plan.dir, repoDir)
 	test.falsy(plan.tarballUrl, "cached repos must not plan a download")
 	test.falsy(plan.clone)
 end)
 
-test.it("planGitRepo adopts a legacy cached dir that still yields the package", function()
-	local commit = "legacy123"
-	local repoDir = global.getGitRepoDir("legacypkg", commit)
-	fs.rmdir(repoDir)
-	fs.mkdirAll(repoDir)
-	-- A dir materialized before the completion marker existed: no marker, but
-	-- a usable package. It must count as cached (and be adopted with a marker)
-	-- instead of being re-downloaded.
-	fs.write(path.join(repoDir, "lde.json"), json.encode({ name = "legacypkg", version = "0.1.0" }))
-
-	local plan = global.planGitRepo("legacypkg", "https://github.com/user/repo.git", nil, commit)
-	test.equal(plan.dir, repoDir)
-	test.falsy(plan.tarballUrl, "adopted legacy dirs must not plan a download")
-	test.truthy(fs.exists(path.join(repoDir, ".lde-complete")), "legacy dir must be adopted with a marker")
-end)
-
 test.it("planGitRepo heals a partial cache dir from an interrupted run", function()
 	local commit = "partial123"
-	local repoDir = global.getGitRepoDir("partialpkg", commit)
+	local repoDir = gitCache.getGitRepoDir("partialpkg", commit)
 	fs.rmdir(repoDir)
 	fs.mkdirAll(repoDir)
 	-- A half-extracted tree (no marker, no usable package): the exact state an
@@ -152,7 +138,7 @@ test.it("planGitRepo heals a partial cache dir from an interrupted run", functio
 	-- "No lde.json with name '<name>' found in: <dir>".
 	fs.write(path.join(repoDir, "README.md"), "partial")
 
-	local plan = global.planGitRepo("partialpkg", "https://github.com/user/repo.git", nil, commit)
+	local plan = gitCache.planGitRepo("partialpkg", "https://github.com/user/repo.git", nil, commit)
 	test.falsy(fs.exists(repoDir), "partial cache dir must be removed")
 	test.truthy(plan.tarballUrl, "a fresh download must be planned")
 end)
@@ -173,7 +159,7 @@ test.it("openEnclosingRepo finds the repository enclosing a nested package dir",
 	direct:free()
 	test.truthy(expectedWorkdir) ---@cast expectedWorkdir -nil
 
-	local repo, err = global.openEnclosingRepo(nested)
+	local repo, err = gitCache.openEnclosingRepo(nested)
 	test.truthy(repo, err) ---@cast repo -nil
 	local workdir = repo:workdir()
 	test.truthy(workdir) ---@cast workdir -nil
@@ -188,19 +174,19 @@ end)
 
 test.it("getOrInitGitRepo returns the cached dir without resolving anything", function()
 	local commit = "warmcached123"
-	local repoDir = global.getGitRepoDir("warmpkg", commit)
+	local repoDir = gitCache.getGitRepoDir("warmpkg", commit)
 	fs.rmdir(repoDir)
 	fs.mkdirAll(repoDir)
-	global.markGitRepoCached(repoDir)
+	gitCache.markGitRepoCached(repoDir)
 
-	local dir, resolved = global.getOrInitGitRepo("warmpkg", "https://example.com/repo.git", nil, commit)
+	local dir, resolved = gitCache.getOrInitGitRepo("warmpkg", "https://example.com/repo.git", nil, commit)
 	test.equal(dir, repoDir)
 	test.equal(resolved, commit, "the pinned commit must be used as-is")
 end)
 
 test.it("getOrInitGitRepo heals a partial cache dir and re-fetches", function()
 	local commit = "warmpartial123"
-	local repoDir = global.getGitRepoDir("warmpartial", commit)
+	local repoDir = gitCache.getGitRepoDir("warmpartial", commit)
 	fs.rmdir(repoDir)
 	fs.mkdirAll(repoDir)
 	fs.write(path.join(repoDir, "README.md"), "partial")
@@ -209,7 +195,7 @@ test.it("getOrInitGitRepo heals a partial cache dir and re-fetches", function()
 	-- shallowClone; assert it happens by pointing the URL at a git repo that
 	-- does not exist and checking the failure is a clone failure (not the
 	-- "already cached" fast path, which would have returned the partial dir).
-	local ok, err = pcall(function() global.getOrInitGitRepo("warmpartial", "/nonexistent/repo", nil, commit) end)
+	local ok, err = pcall(function() gitCache.getOrInitGitRepo("warmpartial", "/nonexistent/repo", nil, commit) end)
 	test.falsy(ok, "a partial dir must not be returned as cached")
 	test.falsy(fs.exists(repoDir), "partial cache dir must be removed before re-fetch")
 	test.truthy(tostring(err):find("clone", 1, true) or tostring(err):find("Failed", 1, true))
@@ -219,7 +205,7 @@ test.it("getOrInitGitRepo refuses a tarball which is not the published one", fun
 	const curl = require("curl-sys")
 	const download = curl.download
 	const commit = "hashed123"
-	const repoDir = global.getGitRepoDir("hashedpkg", commit)
+	const repoDir = gitCache.getGitRepoDir("hashedpkg", commit)
 	fs.rmdir(repoDir)
 
 	const staging = path.join(env.tmpdir(), "lde-hashed-repo")
@@ -231,10 +217,10 @@ test.it("getOrInitGitRepo refuses a tarball which is not the published one", fun
 	curl.download = function(_, dest) return fs.copy(tarball, dest), nil end
 
 	const url = "https://github.com/example/hashedpkg.git"
-	local ok, err = pcall(global.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, string.rep("0", 64))
+	local ok, err = pcall(gitCache.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, string.rep("0", 64))
 	const isLeft = fs.exists(repoDir)
 	const hash = require("lde-core.util.sha256").sumhexa(assert(fs.read(tarball)))
-	local good, dir = pcall(global.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, hash)
+	local good, dir = pcall(gitCache.getOrInitGitRepo, "hashedpkg", url, nil, commit, nil, hash)
 	curl.download = download
 
 	test.falsy(ok)
@@ -255,39 +241,39 @@ const savedLdeHome = env.var("LDE_HOME")
 
 test.afterEach(function()
 	env.set("LDE_HOME", savedLdeHome)
-	global.setDir(nil)
+	dirs.setDir(nil)
 end)
 
 test.it("getUserDir defaults to ~/.lde without LDE_HOME", function()
 	env.set("LDE_HOME", nil)
 	local home = assert(env.var("HOME") or env.var("USERPROFILE"), "tests need HOME or USERPROFILE set")
-	test.equal(global.getUserDir(), path.join(home, ".lde"))
-	test.equal(global.getDir(), path.join(home, ".lde"), "getDir must default to the user dir")
+	test.equal(dirs.getUserDir(), path.join(home, ".lde"))
+	test.equal(dirs.getDir(), path.join(home, ".lde"), "getDir must default to the user dir")
 end)
 
 test.it("LDE_HOME replaces ~/.lde for the user dir and the default tree dir", function()
 	local custom = path.join(env.tmpdir(), "lde-dir-custom")
 	env.set("LDE_HOME", custom)
 
-	test.equal(global.getUserDir(), custom, "getUserDir must return LDE_HOME")
-	test.equal(global.getDir(), custom, "getDir must build off getUserDir")
-	test.equal(global.getGitCacheDir(), path.join(custom, "git"))
-	test.equal(global.getToolsDir(), path.join(custom, "tools"))
+	test.equal(dirs.getUserDir(), custom, "getUserDir must return LDE_HOME")
+	test.equal(dirs.getDir(), custom, "getDir must build off getUserDir")
+	test.equal(dirs.getGitCacheDir(), path.join(custom, "git"))
+	test.equal(dirs.getToolsDir(), path.join(custom, "tools"))
 end)
 
 test.it("an empty LDE_HOME is ignored", function()
 	env.set("LDE_HOME", "")
 	local home = assert(env.var("HOME") or env.var("USERPROFILE"), "tests need HOME or USERPROFILE set")
-	test.equal(global.getUserDir(), path.join(home, ".lde"))
+	test.equal(dirs.getUserDir(), path.join(home, ".lde"))
 end)
 
 test.it("--tree wins over LDE_HOME for getDir but not getUserDir", function()
 	local custom = path.join(env.tmpdir(), "lde-dir-custom")
 	local tree = path.join(env.tmpdir(), "lde-dir-tree")
 	env.set("LDE_HOME", custom)
-	global.setDir(tree)
+	dirs.setDir(tree)
 
-	test.equal(global.getDir(), tree, "--tree must override the user dir")
-	test.equal(global.getUserDir(), custom, "getUserDir must ignore --tree")
-	test.equal(global.getGitCacheDir(), path.join(tree, "git"), "caches must follow --tree")
+	test.equal(dirs.getDir(), tree, "--tree must override the user dir")
+	test.equal(dirs.getUserDir(), custom, "getUserDir must ignore --tree")
+	test.equal(dirs.getGitCacheDir(), path.join(tree, "git"), "caches must follow --tree")
 end)

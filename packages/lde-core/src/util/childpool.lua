@@ -1,20 +1,13 @@
 -- Starts child processes that each write one JSON result file, reaps them as they finish, and hands decoded results to the caller. The callers differ only in argv and rendering.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
 const path = require("path")
 const env = require("env")
 const json = require("json")
 const process = require("process")
-const ffi = require("ffi")
 
-local sleep
-if jit.os == "Windows" then
-	pcall(ffi.cdef, "void Sleep(unsigned long dwMilliseconds);")
-	sleep = function(ms) ffi.C.Sleep(ms) end
-else
-	pcall(ffi.cdef, "int usleep(unsigned int usec);")
-	sleep = function(ms) ffi.C.usleep(ms * 1000) end
-end
+const sleep = require("util.system").sleep
 
 ---@class lde.childPool.Entry
 ---@field item any
@@ -40,7 +33,7 @@ end
 ---@param opts lde.childPool.Opts
 function childPool.run(opts)
 	const execPath = assert(env.execPath(), "no executable path")
-	const scratch = path.join(env.tmpdir(), opts.prefix .. "-" .. (tostring({}):match("0x(%x+)$") or tostring(os.time())))
+	const scratch = path.join(env.tmpdir(), opts.prefix .. "-" .. uniqueSuffix())
 	fs.mkdirAll(scratch)
 
 	---@type lde.childPool.Entry[]

@@ -4,7 +4,8 @@ const fs = require("fs")
 local path = require("path")
 const process = require("process")
 
-const lde = require("lde-core")
+const mingw = require("lde-core.global.mingw")
+const toolchain = require("lde-core.global.toolchain")
 const declared = require("lde-core.package.rockspec.declared")
 
 local make = {}
@@ -13,8 +14,8 @@ local make = {}
 ---@return boolean?
 ---@return string?
 function make.run(ctx)
-	lde.global.ensureMingw()
-	local makeBin = lde.global.getMakeBin()
+	mingw.ensureMingw()
+	local makeBin = toolchain.getMakeBin()
 	if not process.exec(makeBin, { "--version" }) then
 		return nil,
 			"Package '" .. (ctx.spec.package or "?") .. "' requires 'make' to build, but it was not found." ..

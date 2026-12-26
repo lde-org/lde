@@ -2,16 +2,17 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const dirs = require("lde-core.global.dirs")
 
 ---@param args clap.Args
 local function toolUninstall(args)
 	const toolName = args:pop()
 	if not toolName then
-		lde.error.raise("Usage: lde uninstall <name>")
+		errors.raise("Usage: lde uninstall <name>")
 	end
 
-	local toolsDir = lde.global.getToolsDir()
+	local toolsDir = dirs.getToolsDir()
 
 	local candidates
 	if jit.os == "Windows" then
@@ -29,7 +30,7 @@ local function toolUninstall(args)
 	for _, wrapperPath in ipairs(candidates) do
 		if fs.exists(wrapperPath) then
 			if not fs.delete(wrapperPath) then
-				lde.error.raise("Failed to remove wrapper: " .. wrapperPath)
+				errors.raise("Failed to remove wrapper: " .. wrapperPath)
 			end
 			ansi.printf("{green}Uninstalled tool '%s'", toolName)
 			removed = true

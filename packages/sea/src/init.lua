@@ -2,6 +2,7 @@
 --- executable. Target/triple resolution lives in sea.target, the C launcher
 --- source in sea.emit; this facade re-exports both so `sea.<fn>` stays one API.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const process = require("process")
 local path = require("path")
 local env = require("env")
@@ -122,7 +123,7 @@ local function build(main, source, sharedLibs, compiler, targetName, exports, op
 	-- test shards, two terminals) link into the same file, and the loser's caller
 	-- picks up the winner's binary.
 	local outPath = path.join(env.tmpdir(),
-		"sea.out-" .. (tostring({}):match("0x(%x+)$") or tostring(os.time())))
+		"sea.out-" .. uniqueSuffix())
 	sharedLibs = sharedLibs or {}
 	local compiler = compiler or env.var("SEA_CC") or "gcc"
 	const isShared = exports ~= nil

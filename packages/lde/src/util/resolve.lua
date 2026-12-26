@@ -2,7 +2,13 @@ const env = require("env")
 const fs = require("fs")
 local path = require("path")
 
-const lde = require("lde-core")
+const findPackage = require("lde-core.package.find")
+const rocks = require("lde-core.rocks")
+const suggestPackage = require("lde.util.suggest-package")
+const gitCache = require("lde-core.global.git")
+const Package = require("lde-core.package")
+const registry = require("lde-core.global.registry")
+const archiveCache = require("lde-core.global.archive")
 const gitShorthand = require("lde.util.gitShorthand")
 
 ---@param name string e.g. "rocks:busted@2.0"
@@ -12,7 +18,7 @@ local function resolveRocks(name, isOffline)
 	local rocksName, versionStr = name:match("^rocks:([^@]+)@?(.*)$")
 	versionStr = versionStr ~= "" ? versionStr : nil
 
-	local pkg, _, err = lde.util.openLuarocksPackage(rocksName, versionStr, isOffline)
+	local pkg, _, err = rocks.open(rocksName, versionStr, isOffline)
 	return pkg, err
 end
 
@@ -27,24 +33,24 @@ local function resolvePackage(args, parsed)
 	local userCwd = env.cwd()
 
 	if gitUrl then
-		local cloneUrl, branch = lde.global.parseGitUrl(gitUrl)
-		local repoName = lde.global.repoNameFromUrl(cloneUrl)
-		local repoDir = lde.global.getOrCloneRepo(repoName, cloneUrl, branch)
+		local cloneUrl, branch = gitCache.parseGitUrl(gitUrl)
+		local repoName = gitCache.repoNameFromUrl(cloneUrl)
+		local repoDir = gitCache.getOrCloneRepo(repoName, cloneUrl, branch)
 
 		local packageName = args:pop()
 		if packageName then
-			return lde.global.findNamedPackageIn(repoDir, packageName)
+			return findPackage(repoDir, packageName)
 		else
-			return lde.Package.open(repoDir)
+			return Package.open(repoDir)
 		end
 	elseif localPath then
 		local resolved = path.isAbsolute(localPath) and localPath or path.resolve(userCwd, localPath)
 
 		local packageName = args:pop()
 		if packageName then
-			return lde.global.findNamedPackageIn(resolved, packageName)
+			return findPackage(resolved, packageName)
 		else
-			return lde.Package.open(resolved)
+			return Package.open(resolved)
 		end
 	else
 		local name = args:pop()
@@ -54,16 +60,16 @@ local function resolvePackage(args, parsed)
 		const shorthandUrl, subPackage, serr = gitShorthand.expand(name)
 		if serr then return nil, serr end
 		if shorthandUrl then
-			local cloneUrl, branch = lde.global.parseGitUrl(shorthandUrl)
-			local repoName = lde.global.repoNameFromUrl(cloneUrl)
-			local repoDir = lde.global.getOrCloneRepo(repoName, cloneUrl, branch)
+			local cloneUrl, branch = gitCache.parseGitUrl(shorthandUrl)
+			local repoName = gitCache.repoNameFromUrl(cloneUrl)
+			local repoDir = gitCache.getOrCloneRepo(repoName, cloneUrl, branch)
 
 			local subName = subPackage or args:pop()
 			if subName == "--" then subName = nil end
 			if subName then
-				return lde.global.findNamedPackageIn(repoDir, subName)
+				return findPackage(repoDir, subName)
 			end
-			return lde.Package.open(repoDir)
+			return Package.open(repoDir)
 		end
 
 		local packageName, versionStr = name:match("^([^@]+)@(.+)$")
@@ -78,39 +84,39 @@ local function resolvePackage(args, parsed)
 			local pkg, err = resolveRocks(name, isOffline)
 			if not pkg then
 				local rocksName = name:match("^rocks:([^@]+)") or name
-				return nil, err, lde.util.suggestPackage(rocksName, true)
+				return nil, err, suggestPackage(rocksName, true)
 			end
 			return pkg
 		end
 
 		if not isOffline then
-			lde.global.syncRegistry()
-		elseif not fs.exists(lde.global.getRegistryDir()) then
+			registry.syncRegistry()
+		elseif not fs.exists(registry.getRegistryDir()) then
 			return nil, "offline: lde registry is not cached (run `lde x " .. packageName .. "` online once to cache it)"
 		end
 
-		local portfile, err = lde.global.lookupRegistryPackage(packageName)
+		local portfile, err = registry.lookupRegistryPackage(packageName)
 		if not portfile then
-			return nil, err, lde.util.suggestPackage(packageName, false)
+			return nil, err, suggestPackage(packageName, false)
 		end
 
 		local _, commit, git, branch, archive, sha256 =
-			lde.global.resolveRegistryVersion(portfile, versionStr or nil)
+			registry.resolveRegistryVersion(portfile, versionStr or nil)
 
 		if archive then
 			local ok, archiveDir, sourceDir = pcall(
-				lde.global.getOrInitArchive, archive, isOffline == true, nil, sha256)
+				archiveCache.getOrInitArchive, archive, isOffline == true, nil, sha256)
 			if not ok then
 				return nil, tostring(archiveDir)
 			end
-			return lde.util.findNamedPackage(sourceDir or archiveDir, packageName)
+			return findPackage(sourceDir or archiveDir, packageName)
 		end
 
 		git = git or portfile.git
 		branch = branch or portfile.branch
 		local repoDir
 		if isOffline then
-			repoDir = lde.global.getGitRepoDir(packageName, commit --[[@as string]])
+			repoDir = gitCache.getGitRepoDir(packageName, commit --[[@as string]])
 			if not fs.exists(repoDir) then
 				return nil, "offline: '" .. packageName .. "' is not cached locally (run `lde x " .. packageName .. "` online once to cache it)"
 			end
@@ -118,10 +124,10 @@ local function resolvePackage(args, parsed)
 			if not git then
 				return nil, "Registry entry for '" .. packageName .. "' has no git or archive source"
 			end
-			repoDir = lde.global.getOrInitGitRepo(packageName, git, branch, commit, nil, sha256)
+			repoDir = gitCache.getOrInitGitRepo(packageName, git, branch, commit, nil, sha256)
 		end
 
-		return lde.util.findNamedPackage(repoDir, packageName)
+		return findPackage(repoDir, packageName)
 	end
 end
 

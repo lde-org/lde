@@ -1,6 +1,6 @@
 const ansi = require("ansi")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const auth = require("lde.github.auth")
 const browser = require("lde.util.browser")
 
@@ -16,7 +16,7 @@ local function login()
 	})
 
 	if not session then
-		lde.error.raise(err or "GitHub login failed")
+		errors.raise(err or "GitHub login failed")
 	end ---@cast session -nil
 
 	ansi.printf("{green}Logged in to GitHub as {bold}%s{reset}.", session.login or "unknown user")

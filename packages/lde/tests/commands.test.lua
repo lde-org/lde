@@ -922,7 +922,7 @@ test.it("lde <script> -- <args> passes args after -- to the script", function()
 	local ok, out = cli({ "greet", "--", "a b", "c", "it's" }, dir)
 	test.truthy(ok, "lde <script> -- args failed: " .. tostring(out))
 	-- cmd.exe echo prints its quoted args verbatim; POSIX sh joins with spaces.
-	local _, _, isCmd = require("lde-core").global.getScriptShell()
+	local _, _, isCmd = require("lde-core.global.toolchain").getScriptShell()
 	if isCmd then
 		test.includes(out or "", "a b")
 		test.includes(out or "", "it's")
@@ -938,7 +938,7 @@ test.it("lde run <script> -- <args> passes args after -- to the script", functio
 
 	local ok, out = cli({ "run", "greet", "--", "hello", "world" }, dir)
 	test.truthy(ok, "lde run <script> -- args failed: " .. tostring(out))
-	local _, _, isCmd = require("lde-core").global.getScriptShell()
+	local _, _, isCmd = require("lde-core.global.toolchain").getScriptShell()
 	if isCmd then
 		test.includes(out or "", "hello")
 		test.includes(out or "", "world")

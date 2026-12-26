@@ -1,6 +1,7 @@
 const test = require("lde-test")
 
 const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 const dylibExports = require("lde-core.util.dylib-exports")
 const fs = require("fs")
 const env = require("env")
@@ -15,7 +16,7 @@ fs.mkdir(tmpBase)
 --- PATH), or nil when no working compiler exists.
 ---@return string?
 local function findCompiler()
-	const ok, cc = pcall(lde.global.getCCBin)
+	const ok, cc = pcall(toolchain.getCCBin)
 	if not ok or not cc then return nil end
 	if process.exec(cc, { "--version" }) ~= 0 then return nil end
 	return cc

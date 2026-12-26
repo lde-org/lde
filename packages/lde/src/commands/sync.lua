@@ -1,23 +1,23 @@
 const ansi = require("ansi")
 const path = require("path")
-const lde = require("lde-core")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
 
 ---@param args clap.Args
 local function sync(args)
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	const wantJSON = args:flag("json")
 	local timings = nil
 	if args:flag("timings") or wantJSON then
-		timings = lde.timings
-		local ok, version = pcall(require, "lde.version")
+		timings = require("lde-core.util.timings")
 		timings.begin({
 			command = "sync",
 			package = pkg:getName(),
-			version = ok ? version : nil,
+			version = require("lde-core.version"),
 		})
 	end
 
@@ -58,7 +58,7 @@ local function sync(args)
 			okWrite, werr = timings.writeHTML(reportPath)
 		end
 		if not okWrite then
-			lde.error.raise("Failed to write timings report: " .. (werr or "unknown error"))
+			errors.raise("Failed to write timings report: " .. (werr or "unknown error"))
 		end
 		ansi.printf("{green}Timings report: {bold}%s", reportPath)
 	end

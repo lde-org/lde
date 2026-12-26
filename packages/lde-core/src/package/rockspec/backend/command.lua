@@ -4,7 +4,7 @@ const fs = require("fs")
 local path = require("path")
 const process = require("process")
 
-const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 const env = require("env")
 
 const command = {}
@@ -22,9 +22,9 @@ function command.run(ctx)
 		LIBDIR        = ctx.modulesDir,
 		LUADIR        = ctx.modulesDir,
 		PREFIX        = ctx.modulesDir,
-		CC            = lde.global.getCCCommand(),
-		LD            = lde.global.getCCCommand(),
-		MAKE          = lde.global.getMakeBin(),
+		CC            = toolchain.getCCCommand(),
+		LD            = toolchain.getCCCommand(),
+		MAKE          = toolchain.getMakeBin(),
 		LIBFLAG       = jit.os == "OSX" and "-shared -undefined dynamic_lookup" or "-shared",
 		-- LuaJIT modules are .so on every platform; rockspecs passing
 		-- $(LIB_EXTENSION) to their build (luaposix's luke) assume .so.

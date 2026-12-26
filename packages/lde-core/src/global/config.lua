@@ -23,13 +23,13 @@ const defaults = Config.new({
 	registry = "https://github.com/lde-org/registry"
 })
 
-const global = require("lde-core.global")
+const dirs = require("lde-core.global.dirs")
 
 ---@return lde.global.Config
 local function getConfig()
 	if cache then return cache end
 
-	const configPath = global.getConfigPath()
+	const configPath = dirs.getConfigPath()
 
 	if not fs.exists(configPath) then
 		cache = defaults

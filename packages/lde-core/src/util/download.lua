@@ -1,20 +1,12 @@
+const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
-local ffi = require("ffi")
 local path = require("path")
 const util = require("util")
 const consts = require("lde-core.global.consts")
 
 const curl = util.lazy(|| -> require("curl-sys"))
 
--- Short wait while a concurrent process releases a handle we need.
-local sleep
-if jit.os == "Windows" then
-	pcall(ffi.cdef, "void Sleep(unsigned int ms);")
-	sleep = function(ms) ffi.C.Sleep(ms) end
-else
-	pcall(ffi.cdef, "int usleep(unsigned int usec);")
-	sleep = function(ms) ffi.C.usleep(ms * 1000) end
-end
+const sleep = require("util.system").sleep
 
 --- Parallel download session for installs: the resolver prefetches a whole level in
 --- parallel so the sequential work that follows hits the cache. Without a session,
@@ -57,7 +49,7 @@ function download.begin(opts)
 		-- place once complete: two installs fetching the same URL (parallel test
 		-- shards, two terminals) would otherwise interleave writes and both
 		-- extract a truncated file.
-		token = tostring({}):match("0x(%x+)$") or tostring(os.time()),
+		token = uniqueSuffix(),
 		parts = 0,
 		partFor = {},
 	}

@@ -56,9 +56,9 @@ local function applyOverrides()
 		end
 	end
 	if treeOverride then
-		local lde = require("lde-core")
-		lde.global.setDir(treeOverride)
-		lde.global.init()
+		const dirs = require("lde-core.global.dirs")
+		dirs.setDir(treeOverride)
+		dirs.createAll()
 	end
 end
 
@@ -75,8 +75,7 @@ if versionRequested and args:count() == 0 then
 	if cwdOverride or treeOverride then
 		applyOverrides()
 	end
-	local ok, v = pcall(require, "lde.version")
-	print(ok and v or "0.11.2")
+	print(require("lde-core.version"))
 	return
 end
 
@@ -175,19 +174,22 @@ local ok, boundaryErr = xpcall(function()
 	-- lde-core is required here (after the fast commands) so startup stays ~1ms.
 	-- Compact output by default; --verbose restores streaming; LDE_VERBOSE carries
 	-- the choice to the hidden build worker.
-	local lde = require("lde-core")
+	const errors = require("lde-core.error")
+	const verbosity = require("lde-core.verbosity")
+	const Package = require("lde-core.package")
+	const runtime = require("lde-core.runtime")
 	if os.getenv("LDE_VERBOSE") == "1" or verboseRequested then
-		lde.isVerbose = true
+		verbosity.isVerbose = true
 	end
 
 	-- Fail cleanly when the shell's cwd was deleted instead of crashing on
 	-- path.resolve(nil, ...).
 	if not require("env").cwd() then
-		lde.error.raise("Current working directory no longer exists (it may have been deleted); use an absolute path with -C or cd to an existing directory")
+		errors.raise("Current working directory no longer exists (it may have been deleted); use an absolute path with -C or cd to an existing directory")
 	end
 
 	if commandName == "--ensure-mingw" or args:flag("ensure-mingw") then
-		lde.global.ensureMingw()
+		require("lde-core.global.mingw").ensureMingw()
 		return
 	end
 
@@ -209,7 +211,7 @@ local ok, boundaryErr = xpcall(function()
 		const buildLog = require("lde-core.util.build-log")
 		-- Capture all build output; on failure write it to the deterministic
 		-- buildLog.pathFor temp file and exit (the parent renders the error).
-		const capture = (not lde.isVerbose) ? buildLog.newCapture() : nil
+		const capture = (not verbosity.isVerbose) ? buildLog.newCapture() : nil
 		local ok, msg = pcall(function()
 			if not pkgDir or not outDir then
 				error("__build-pkg: missing package dir or output dir", 0)
@@ -220,9 +222,9 @@ local ok, boundaryErr = xpcall(function()
 				if not target then
 					error("__build-pkg: " .. (terr or ("unknown target '" .. targetName .. "'")), 0)
 				end ---@cast target -nil
-				lde.global.setTarget(target)
+				require("lde-core.global.toolchain").setTarget(target)
 			end
-			local pkg, perr = lde.Package.open(pkgDir)
+			local pkg, perr = Package.open(pkgDir)
 			if not pkg then
 				error("__build-pkg: " .. (perr or "failed to open package"), 0)
 			end ---@cast pkg -nil
@@ -242,7 +244,7 @@ local ok, boundaryErr = xpcall(function()
 			-- Capture the error itself: a build failing before any subprocess output
 			-- would otherwise leave the log empty.
 			if capture then
-				capture:append("__build-pkg: " .. lde.error.message(msg) .. "\n")
+				capture:append("__build-pkg: " .. errors.message(msg) .. "\n")
 				if outDir then capture:write(outDir) end
 			end
 			os.exit(1)
@@ -251,17 +253,17 @@ local ok, boundaryErr = xpcall(function()
 	end
 
 	if evalCode then
-		local pkg = lde.Package.open()
+		local pkg = Package.open()
 		local eok, result
 		if pkg then
 			pkg:installDependencies()
 			eok, result = pkg:runString(evalCode)
 		else
-			eok, result = lde.runtime.executeString(evalCode)
+			eok, result = runtime.executeString(evalCode)
 		end
 
 		if not eok then
-			lde.error.raise(tostring(result))
+			errors.raise(tostring(result))
 		elseif result ~= nil then
 			print(tostring(result))
 		end
@@ -270,9 +272,9 @@ local ok, boundaryErr = xpcall(function()
 	end
 
 	if luaCliArgs then
-		const lok, lerr = lde.runtime.executeLuaCLI(luaCliArgs, { cwd = require("env").cwd() })
+		const lok, lerr = runtime.executeLuaCLI(luaCliArgs, { cwd = require("env").cwd() })
 		if not lok then
-			lde.error.raise(lerr)
+			errors.raise(lerr)
 		end
 		return
 	end
@@ -322,7 +324,7 @@ local ok, boundaryErr = xpcall(function()
 	const noInitCommands = { help = true, completion = true }
 
 	if not noInitCommands[commandName] and not treeOverride then
-		lde.global.init()
+		require("lde-core.global.dirs").createAll()
 	end
 
 	const commandFile = commandFiles[commandName]
@@ -333,7 +335,7 @@ local ok, boundaryErr = xpcall(function()
 		table.insert(args.raw, 1, commandName) ---@cast args clap.Args
 		require("lde.commands.run")(args)
 	else
-		local pkg = lde.Package.open()
+		local pkg = Package.open()
 		const scripts = pkg and pkg:readConfig().scripts
 
 		if scripts and scripts[commandName] then
@@ -351,15 +353,15 @@ local ok, boundaryErr = xpcall(function()
 
 			const sok, serr = pkg:runScript(commandName, nil, scriptArgs)
 			if not sok then
-				lde.error.raise("Script '" .. commandName .. "' failed: " .. (serr or "exited with a non-zero exit code"))
+				errors.raise("Script '" .. commandName .. "' failed: " .. (serr or "exited with a non-zero exit code"))
 			end
 		else
 			if looksLikePath(commandName) then
-				lde.error.raise("No file at path '" .. commandName .. "'")
+				errors.raise("No file at path '" .. commandName .. "'")
 			end
 
 			local hint = suggest.command(commandName, usage.names)
-			lde.error.raise("Unknown command " .. require("ansi").colorize("yellow", '"' .. tostring(commandName) .. '"'), {
+			errors.raise("Unknown command " .. require("ansi").colorize("yellow", '"' .. tostring(commandName) .. '"'), {
 				hint = hint
 			})
 		end

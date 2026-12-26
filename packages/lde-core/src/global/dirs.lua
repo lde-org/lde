@@ -1,5 +1,6 @@
 --- Global lde directory layout and user-level paths.
 
+const fs = require("fs")
 local path = require("path")
 const util = require("util")
 
@@ -66,6 +67,14 @@ end
 --- The clang which compiles C code for the web.
 function M.getWasmDir()
 	return path.join(M.getDir(), "wasm")
+end
+
+--- Makes the directories which others expect to be there. LDE_HOME or --tree may name a path whose
+--- parents are missing, too.
+function M.createAll()
+	for _, dir in ipairs({ M.getGitCacheDir(), M.getTarCacheDir(), M.getRockspecCacheDir(), M.getToolsDir() }) do
+		if not fs.exists(dir) then fs.mkdirAll(dir) end
+	end
 end
 
 return M

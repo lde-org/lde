@@ -4,7 +4,7 @@
 const env = require("env")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
 
 const M = {}
@@ -27,7 +27,7 @@ function M.ensure()
 
 	const platform, arch = PLATFORMS[jit.os], ARCHITECTURES[jit.arch]
 	if not platform or not arch then
-		lde.error.raise("lde has no WebAssembly compiler for " .. jit.os .. " on " .. jit.arch
+		errors.raise("lde has no WebAssembly compiler for " .. jit.os .. " on " .. jit.arch
 			.. ". Set SEA_CC to a clang with the WebAssembly target.")
 	end
 	require("lde-core.global.mingw").install({

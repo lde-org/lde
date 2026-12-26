@@ -6,7 +6,7 @@ const process = require("process")
 const env = require("env")
 const util = require("util")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const sea = util.lazy(|| -> require("sea"))
 const dirs = require("lde-core.global.dirs")
 
@@ -112,7 +112,7 @@ function M.getCCBin()
 		-- see one executable that already targets the right triple and sysroot.
 		if currentTarget.ios then
 			if jit.os ~= "OSX" then
-				lde.error.raise("iOS builds require macOS with Xcode (xcrun), but the host is "
+				errors.raise("iOS builds require macOS with Xcode (xcrun), but the host is "
 					.. jit.os .. ". Compile iOS targets on a macOS runner.")
 			end
 			const seaModule = sea()
@@ -134,7 +134,7 @@ function M.getCCBin()
 			if not fs.exists(wrapperPath) or fs.read(wrapperPath) ~= script then
 				fs.mkdirAll(wrapperDir)
 				if not fs.write(wrapperPath, script) then
-					lde.error.raise("Could not write the iOS compiler wrapper " .. wrapperPath)
+					errors.raise("Could not write the iOS compiler wrapper " .. wrapperPath)
 				end
 			end
 			if jit.os ~= "Windows" then ---@cast fs fs.raw.posix
@@ -155,7 +155,7 @@ function M.getCCBin()
 			const ndkcc = require("sea.android").getNDKCompiler(currentTarget)
 			if ndkcc then return ndkcc end
 
-			lde.error.raise("Android builds need the NDK's clang (it carries the bionic sysroot), "
+			errors.raise("Android builds need the NDK's clang (it carries the bionic sysroot), "
 				.. "but no NDK was found. Set ANDROID_NDK_HOME or LDE_ANDROID_CC.")
 		end
 
@@ -178,7 +178,7 @@ function M.getCCBin()
 			clang = "clang"
 		end
 		if not clang then
-			lde.error.raise("Cross-compiling to '" .. currentTarget.name
+			errors.raise("Cross-compiling to '" .. currentTarget.name
 				.. "' requires clang, but none was found. Install clang, or set SEA_CC to a clang with a sysroot for '"
 				.. currentTarget.triple .. "'.")
 		end

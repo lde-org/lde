@@ -2,7 +2,7 @@ const ansi      = require("ansi")
 const readline  = require("readline")
 local highlight = require("ansi.highlight")
 
-const lde     = require("lde-core")
+const Package = require("lde-core.package")
 const runtime = require("lde-core.runtime")
 const prompt  = require("lde.util.prompt")
 
@@ -26,7 +26,7 @@ local function repl(_args)
 		exit = function(code) os.exit(code or 0) end,
 	}
 
-	const pkg = lde.Package.open()
+	const pkg = Package.open()
 	local state, g, cleanup
 	if pkg then
 		-- Build + install + guest state with the package's target/ on the module paths, same as `lde run`.

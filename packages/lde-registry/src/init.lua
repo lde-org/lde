@@ -1,6 +1,8 @@
 --- lde's package registry client: a git repo whose `packages/<name>.json`
 --- portfiles map versions to commits. Dependencies are injected so tests can fake them.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
+
 --- A version's source: either the bare commit hash (which inherits the
 --- portfile's top-level git/branch) or an object overriding them per version.
 ---@class lde.Portfile.VersionEntry
@@ -121,7 +123,7 @@ function Registry:sync()
 		-- Cloned beside its place and moved in whole: processes started together (a parallel
 		-- `lde test`, one per package) all find the directory missing, and one that saw another's
 		-- half-written clone read no portfiles and reported every package as not in the registry.
-		const staging = registryDir .. ".tmp" .. (tostring({}):match("0x(%x+)$") or tostring(os.time()))
+		const staging = registryDir .. ".tmp" .. uniqueSuffix()
 		local repo, err = git.clone(self.url, staging)
 		if not repo then
 			self.fs.rmdir(staging)

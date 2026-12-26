@@ -3,7 +3,8 @@ const ansi = require("ansi")
 const path = require("path")
 const env = require("env")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
 local prompt = require("lde.util.prompt")
 
 ---@param args clap.Args
@@ -14,7 +15,7 @@ local function new(args)
 	local name = args:pop()
 	if not name then
 		if not prompt.interactive then
-			lde.error.raise("Usage: lde new <name>")
+			errors.raise("Usage: lde new <name>")
 		end
 
 		const asked = prompt.ask({ prompt = "Project name" })
@@ -22,7 +23,7 @@ local function new(args)
 			os.exit(1)
 		end
 		if asked:find("[%s/\\]") then
-			lde.error.raise("Invalid project name: '" .. asked .. "' (no spaces or path separators)")
+			errors.raise("Invalid project name: '" .. asked .. "' (no spaces or path separators)")
 		end
 		name = asked
 		opts.name = nameFlag or asked
@@ -33,22 +34,22 @@ local function new(args)
 	-- A package named 'tests' would collide with the target/tests fixtures.
 	const manifestName = opts.name or path.basename(name)
 	if manifestName == "tests" then
-		lde.error.raise("The name 'tests' is reserved for the test fixtures directory; choose another project name")
+		errors.raise("The name 'tests' is reserved for the test fixtures directory; choose another project name")
 	end
 
 	if fs.exists(name) then
-		lde.error.raise("Directory " .. name .. " already exists")
+		errors.raise("Directory " .. name .. " already exists")
 	end
 
 	const parent = path.dirname(name)
 	if parent ~= "" and parent ~= "." and not fs.isdir(parent) then
-		lde.error.raise("Cannot create '" .. name .. "': parent directory does not exist")
+		errors.raise("Cannot create '" .. name .. "': parent directory does not exist")
 	end
 
 	fs.mkdir(name)
 	ansi.printf("{green}Created directory: %s", name)
 
-	const package = lde.Package.init(path.resolve(env.cwd(), name), opts)
+	const package = Package.init(path.resolve(env.cwd(), name), opts)
 	if package and opts.language then
 		prompt.ensureCompiler(opts.language)
 	end

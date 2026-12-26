@@ -1,6 +1,7 @@
 const ansi = require("ansi")
 
-const lde = require("lde-core")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
 
 ---@param results table<string, { updated: boolean, message: string }>
 local function printResults(results)
@@ -42,9 +43,9 @@ end
 ---@param args clap.Args
 local function update(args)
 	const startTime = ansi.now()
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	local name = args:pop()
@@ -55,7 +56,7 @@ local function update(args)
 		const depInfo = deps[name] or devDeps[name]
 
 		if not depInfo then
-			lde.error.raise("Unknown dependency: " .. name)
+			errors.raise("Unknown dependency: " .. name)
 		end
 
 		local results = pkg:updateDependencies({ [name] = depInfo })

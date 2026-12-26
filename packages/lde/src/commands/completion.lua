@@ -1,4 +1,4 @@
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 
 const usage = require("lde.commands.usage")
 
@@ -135,12 +135,12 @@ local scripts = {
 local function completion(args)
 	const shell = args:pop()
 	if not shell then
-		lde.error.raise("Usage: lde completion <bash|zsh|fish>")
+		errors.raise("Usage: lde completion <bash|zsh|fish>")
 	end
 
 	const script = scripts[shell]
 	if not script then
-		lde.error.raise("Unknown shell: " .. shell .. " (supported: bash, zsh, fish)")
+		errors.raise("Unknown shell: " .. shell .. " (supported: bash, zsh, fish)")
 	end
 
 	io.write(script)

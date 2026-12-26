@@ -1,9 +1,12 @@
 -- Locked on demand: only dependency reads and installs touch the lockfile.
 const Lockfile = require("util").lazy(|| -> require("lde-core.lockfile"))
 
-const lde = require("lde-core")
+const safeJson = require("lde-core.util.json")
+const errors = require("lde-core.error")
 
-const global = require("lde-core.global")
+const toolchain = require("lde-core.global.toolchain")
+const gitCache = require("lde-core.global.git")
+const archiveCache = require("lde-core.global.archive")
 
 const fs = require("fs")
 const json = require("json")
@@ -192,9 +195,9 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 	-- (cmake, ninja, make, sh, etc.) can find them. Under --target the CC env
 	-- var and build:cc() use the cross compiler so build.lua C code compiles
 	-- for the target platform.
-	local ccBin = global.getCCBin()
-	const ccCommand = global.getCCCommand()
-	const makeBin = global.getMakeBin()
+	local ccBin = toolchain.getCCBin()
+	const ccCommand = toolchain.getCCCommand()
+	const makeBin = toolchain.getMakeBin()
 	env.set("CC", ccCommand)
 	env.set("MAKE", makeBin)
 	if jit.os == "Windows" then
@@ -211,7 +214,7 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 	-- the first shared link does.
 	local function stubLib()
 		local sea = require("sea")
-		return path.join(sea.getLuajitPath(ccBin, global.getTarget()), "lib", "liblde_stub.a")
+		return path.join(sea.getLuajitPath(ccBin, toolchain.getTarget()), "lib", "liblde_stub.a")
 	end
 	-- The build script's state only passes on errors which are strings.
 	local function ensureWasm()
@@ -219,8 +222,8 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 		if not ok then error(tostring(result), 0) end
 		return result
 	end
-	const isWeb = global.getTarget()?.kind == "web"
-	Instance.setup(state, outputDir, ccBin, global.getTargetTriple(), global.getTargetFlag(), captureLog, pkg:getFeatures(),
+	const isWeb = toolchain.getTarget()?.kind == "web"
+	Instance.setup(state, outputDir, ccBin, toolchain.getTargetTriple(), toolchain.getTargetFlag(), captureLog, pkg:getFeatures(),
 		stubLib, pkg:getName(), deps, isWeb and ensureWasm or nil)
 
 	local cwd = pkg:getDir()
@@ -281,7 +284,7 @@ function Package.openLDE(dir)
 		return nil, "Could not read lde.json: " .. configPath
 	end
 
-	local decoded, derr = lde.util.decodeJson(content)
+	local decoded, derr = safeJson.decodeJson(content)
 	if not decoded then
 		return nil, "Failed to parse " .. configPath .. ": " .. derr
 	end
@@ -360,7 +363,7 @@ function Package:readConfig()
 
 	const s = fs.stat(configPath)
 	if not s then
-		lde.error.raise("Could not read lde.json: " .. configPath)
+		errors.raise("Could not read lde.json: " .. configPath)
 	end ---@cast s -nil
 
 	if self.cachedConfig and self.cachedConfigMtime == s.modifyTime then
@@ -369,12 +372,12 @@ function Package:readConfig()
 
 	local content = fs.read(configPath)
 	if not content then
-		lde.error.raise("Could not read lde.json: " .. configPath)
+		errors.raise("Could not read lde.json: " .. configPath)
 	end ---@cast content -nil
 
-	local decoded, derr = lde.util.decodeJson(content)
+	local decoded, derr = safeJson.decodeJson(content)
 	if not decoded then
-		lde.error.raise("Failed to parse " .. configPath .. ": " .. derr)
+		errors.raise("Failed to parse " .. configPath .. ": " .. derr)
 	end ---@cast decoded -nil
 
 	normalizeDependencyAliases(decoded)
@@ -479,11 +482,11 @@ function Package:getDependencyPath(dir, info, relativeTo)
 
 	if info.git then
 		if not info.commit then return nil, "no commit pinned for '" .. dir .. "'" end
-		return global.getGitRepoDir(dir, info.commit)
+		return gitCache.getGitRepoDir(dir, info.commit)
 	elseif info.path then
 		return path.normalize(path.join(relativeTo, info.path))
 	elseif info.archive then
-		return global.getOrInitArchive(info.archive)
+		return archiveCache.getOrInitArchive(info.archive)
 	end
 end
 
@@ -522,7 +525,7 @@ function Package.quoteShellArg(arg, isCmd) return shellQuote(arg, isCmd) end
 function Package:runScript(name, isCapture, args)
 	const scripts = self:readConfig().scripts
 	if not scripts or not scripts[name] then
-		lde.error.raise("No script named '" .. name .. "' in lde.json")
+		errors.raise("No script named '" .. name .. "' in lde.json")
 	end ---@cast scripts -nil
 	const opts = { cwd = self:getDir() }
 	if not isCapture then
@@ -531,7 +534,7 @@ function Package:runScript(name, isCapture, args)
 	end
 
 	local cmd = scripts[name]
-	local _, _, isCmd = global.getScriptShell()
+	local _, _, isCmd = toolchain.getScriptShell()
 	if args and #args > 0 then
 		local quoted = {}
 		for i = 1, #args do
@@ -543,7 +546,7 @@ function Package:runScript(name, isCapture, args)
 	-- cmd.exe re-parses the line with its own quote rules, so pass it through
 	-- verbatim instead of the MSVCRT-style per-arg escaping process applies on
 	-- Windows; getShellExec also compensates for /c's quote stripping.
-	const shellBin, shellArgs, isCmdShell = global.getShellExec(cmd)
+	const shellBin, shellArgs, isCmdShell = toolchain.getShellExec(cmd)
 	if isCmdShell then opts.unsafe = true end
 
 	const code, stdout, stderr = process.exec(shellBin, shellArgs, opts)

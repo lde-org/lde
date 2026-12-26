@@ -4,6 +4,7 @@
 --- on the main thread and runs the Lua entry on a secondary thread; see the
 --- lifecycle contract in the lde iOS docs.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
@@ -639,7 +640,7 @@ function ios.compileApp(main, source, compiler, targetName, opts)
 			.. ". Compile iOS targets on a macOS runner.", 0)
 	end
 
-	const token = tostring({}):match("0x(%x+)$") or tostring(os.time())
+	const token = uniqueSuffix()
 	const staging = path.join(env.tmpdir(), "lde-app-" .. token)
 	fs.mkdirAll(staging)
 	const appDir = path.join(staging, executableName(main) .. ".app")

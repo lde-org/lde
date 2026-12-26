@@ -6,7 +6,8 @@ const features = require("lde-core.package.features")
 
 const nativeext = require("lde-core.package.nativeext")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const toolchain = require("lde-core.global.toolchain")
 
 const stringEscapes = {
 	["\\"] = "\\\\",
@@ -53,8 +54,8 @@ local function compileBytecode(content, chunkName, strip, file)
 	if not fn then
 		-- The compiler says [string "<name>"]:12: message.
 		const line, message = (err or ""):match("^%[string .-\"%]:(%d+): (.*)$")
-		if file and line then lde.error.raise("Failed to compile " .. file .. ":" .. line .. ": " .. message) end
-		lde.error.raise("Failed to compile " .. chunkName .. ": " .. (err or "unknown error"))
+		if file and line then errors.raise("Failed to compile " .. file .. ":" .. line .. ": " .. message) end
+		errors.raise("Failed to compile " .. chunkName .. ": " .. (err or "unknown error"))
 	end ---@cast fn -nil
 	return string.dump(fn, strip)
 end
@@ -73,7 +74,7 @@ local function bundleDir(projectName, dir, out, excludes, transform)
 		local absPath = path.join(dir, relativePath)
 		local content = fs.read(absPath)
 		if not content then
-			lde.error.raise("Could not read file: " .. absPath)
+			errors.raise("Could not read file: " .. absPath)
 		end ---@cast content -nil
 		if transform then content = transform(content, absPath) end
 
@@ -345,14 +346,14 @@ local function bundlePackage(package, opts)
 
 	const target, terr = sea.getTarget(opts.target)
 	if not target then
-		lde.error.raise(terr)
+		errors.raise(terr)
 	end ---@cast target -nil
 	-- A target matching the host is a native build, as with `lde compile`.
 	const cross = not sea.isHostTarget(target)
 
 	-- The build scripts and rockspec native modules read the current target, so the dependencies are built for it rather than for the host; the target is cleared again whatever happens.
 	if cross then
-		lde.global.setTarget(target)
+		toolchain.setTarget(target)
 		features.setTarget(target)
 	end
 	const ok, result = pcall(function()
@@ -368,7 +369,7 @@ local function bundlePackage(package, opts)
 		})
 	end)
 	if cross then
-		lde.global.setTarget(nil)
+		toolchain.setTarget(nil)
 		features.setTarget(nil)
 	end
 	if not ok then error(result, 0) end

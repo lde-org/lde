@@ -12,7 +12,7 @@ const path = require("path")
 const process = require("process")
 const util = require("util")
 
-const lde = require("lde-core")
+const dirs = require("lde-core.global.dirs")
 
 local compiled = {}
 
@@ -47,16 +47,15 @@ end
 ---@return string
 local function executablePath(pkg)
 	const dir = pkg:getDir()
-	const ok, version = pcall(require, "lde.version")
 	const key = table.concat({
 		dir,
 		pkg:getName(),
 		gitHead(dir) or "",
-		ok and tostring(version) or "",
+		require("lde-core.version"),
 		jit.version, jit.os, jit.arch,
 	}, "\0")
 	const name = jit.os == "Windows" and (pkg:getName() .. ".exe") or pkg:getName()
-	return path.join(lde.global.getCacheDir(), "x", util.hash(key), name)
+	return path.join(dirs.getCacheDir(), "x", util.hash(key), name)
 end
 
 --- Compile `pkg` into the cache unless it is there already. Nil when it cannot be compiled.
@@ -86,7 +85,7 @@ end
 ---@param pkg lde.Package
 ---@return boolean
 function compiled.applies(pkg)
-	const owned = path.normalize(lde.global.getDir()) .. path.separator
+	const owned = path.normalize(dirs.getDir()) .. path.separator
 	const dir = path.normalize(pkg:getDir())
 	return dir:sub(1, #owned) == owned
 end

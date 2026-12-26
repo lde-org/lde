@@ -1,13 +1,16 @@
 const ansi = require("ansi")
 const semver = require("semver")
 const luarocks = require("luarocks")
-const lde = require("lde-core")
+const rocksClient = require("lde-core.rocks.client")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
+const registry = require("lde-core.global.registry")
 
 ---@param _args clap.Args
 local function outdated(_args)
-	const pkg, err = lde.Package.open()
+	const pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	const deps = pkg:getDependencies()
@@ -16,7 +19,7 @@ local function outdated(_args)
 	for name, depInfo in pairs(deps) do
 		if depInfo.luarocks then
 			-- Compare against the version pinned in the lockfile (the archive URL), not the rockspec constraint (">= 1.6").
-			local manifest, merr = lde.util.getManifest()
+			local manifest, merr = rocksClient.getManifest()
 			if not manifest then
 				ansi.printf("{red}%s: %s", name, merr)
 				goto continue
@@ -39,8 +42,8 @@ local function outdated(_args)
 				found = true
 			end
 		elseif depInfo.version then
-			lde.global.syncRegistry()
-			const portfile, rerr = lde.global.lookupRegistryPackage(depInfo.name or name)
+			registry.syncRegistry()
+			const portfile, rerr = registry.lookupRegistryPackage(depInfo.name or name)
 			if not portfile then
 				ansi.printf("{red}%s: %s", name, rerr)
 				goto continue

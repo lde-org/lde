@@ -1,6 +1,7 @@
 --- Minimal Android APK builder: compile the NativeActivity bootstrap, embed
 --- the Lua bundle and package it with aapt2/apksigner, or with bundletool as the App Bundle a store takes.
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 local fs = require("fs")
 local path = require("path")
 local process = require("process")
@@ -753,7 +754,7 @@ function android.compileAPK(main, source, compiler, targetName, opts)
 	-- A store takes each version code once, so a build server names its own.
 	local versionCode = tonumber(env.var("LDE_ANDROID_VERSION_CODE")) or tonumber(opts.versionCode) or 1
 
-	local token = tostring({}):match("0x(%x+)$") or tostring(os.time())
+	local token = uniqueSuffix()
 	local stage = path.join(env.tmpdir(), "lde-apk-" .. token)
 	local out = path.join(env.tmpdir(), "lde-apk-" .. token .. (isBundle and ".aab" or ".apk"))
 	fs.mkdirAll(stage)

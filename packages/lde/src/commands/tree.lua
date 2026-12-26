@@ -1,6 +1,7 @@
 const path = require("path")
 const ansi = require("ansi")
-const lde = require("lde-core")
+const Package = require("lde-core.package")
+const errors = require("lde-core.error")
 
 const features = require("lde-core.package.features")
 
@@ -55,7 +56,7 @@ end
 local function openDep(pkg, name, info)
 	local depPath, err = pkg:getDependencyPath(name, info)
 	if not depPath then return nil, err end
-	return lde.Package.open(depPath, info.rockspec)
+	return Package.open(depPath, info.rockspec)
 end
 
 --- Mark every alias on a root->target path for --why; `inChain` guards against cycles.
@@ -88,9 +89,9 @@ end
 local function tree(args)
 	local whyName = args:option("why")
 
-	local pkg, err = lde.Package.open()
+	local pkg, err = Package.open()
 	if not pkg then
-		lde.error.raise(err)
+		errors.raise(err)
 	end ---@cast pkg -nil
 
 	local rootName = pkg:getName()
@@ -107,7 +108,7 @@ local function tree(args)
 		relevant = { [rootName] = true }
 		collectRelevant(pkg, whyName, locked, { rootName }, { [rootName] = true }, relevant)
 		if not relevant[whyName] then
-			lde.error.raise("'" .. whyName .. "' is not a dependency of " .. rootName, {
+			errors.raise("'" .. whyName .. "' is not a dependency of " .. rootName, {
 				hint = "Run `lde sync` first — transitive dependencies are resolved from the lockfile.",
 			})
 		end

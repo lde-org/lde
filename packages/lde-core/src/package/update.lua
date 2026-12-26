@@ -3,8 +3,10 @@ const json = require("json")
 const semver = require("semver")
 const luarocks = require("luarocks")
 
-const global = require("lde-core.global")
-const util = require("lde-core.util")
+const registry = require("lde-core.global.registry")
+const gitCache = require("lde-core.global.git")
+const safeJson = require("lde-core.util.json")
+const rocksClient = require("lde-core.rocks.client")
 
 const git2 = require("util").lazy(function() return require("git2-sys") end)
 
@@ -23,7 +25,7 @@ end
 --- `.git`, or with `git://` instead of `https://`, is not a source change.
 ---@param url string?
 local function gitUrlKey(url)
-	return url and util.normalizeGitUrl(url)
+	return url and gitCache.normalizeGitUrl(url)
 end
 
 --- Whether a lockfile entry already pins the source a registry version
@@ -123,10 +125,10 @@ end
 ---@return boolean updated
 ---@return string message
 local function updateRegistryDependency(package, name, depInfo)
-	global.syncRegistry()
+	registry.syncRegistry()
 
 	const packageName = depInfo.name or name
-	local portfile, err = global.lookupRegistryPackage(packageName)
+	local portfile, err = registry.lookupRegistryPackage(packageName)
 	if not portfile then
 		return false, "registry error: " .. (err or "unknown error")
 	end
@@ -151,7 +153,7 @@ local function updateRegistryDependency(package, name, depInfo)
 		-- Compare against the selected version's effective source: a per-version
 		-- git/branch override means the commit alone no longer identifies it.
 		local _, commit, git, branch, archive, sha256 =
-			global.resolveRegistryVersion(portfile, resolved)
+			registry.resolveRegistryVersion(portfile, resolved)
 		if clearStaleLock(package, name, commit, git, branch, archive, sha256) then
 			return true, depInfo.version .. " -> " .. resolved
 		end
@@ -179,7 +181,7 @@ local function updateRegistryDependency(package, name, depInfo)
 		return false, "failed to read config"
 	end
 
-	local config, derr = util.decodeJson(configRaw)
+	local config, derr = safeJson.decodeJson(configRaw)
 	if not config then return false, "failed to parse lde.json: " .. derr end
 	if config.dependencies and config.dependencies[name] then
 		config.dependencies[name].version = best
@@ -194,7 +196,7 @@ local function updateRegistryDependency(package, name, depInfo)
 	-- The rewritten manifest already invalidates the lockfile, but the entry
 	-- must not keep claiming the previous git URL.
 	local _, commit, git, branch, archive, sha256 =
-		global.resolveRegistryVersion(portfile, best)
+		registry.resolveRegistryVersion(portfile, best)
 	clearStaleLock(package, name, commit, git, branch, archive, sha256)
 
 	return true, depInfo.version .. " -> " .. best
@@ -206,7 +208,7 @@ end
 ---@return boolean updated
 ---@return string message
 local function updateLuarocksDependency(package, name, depInfo)
-	local manifest, err = util.getManifest()
+	local manifest, err = rocksClient.getManifest()
 	if not manifest then return false, "manifest error: " .. (err or "") end
 
 	const rocksName = depInfo.name or depInfo.luarocks
@@ -224,7 +226,7 @@ local function updateLuarocksDependency(package, name, depInfo)
 	local configRaw = fs.read(configPath)
 	if not configRaw then return false, "failed to read config" end
 
-	local config, derr = util.decodeJson(configRaw)
+	local config, derr = safeJson.decodeJson(configRaw)
 	if not config then return false, "failed to parse lde.json: " .. derr end
 	if config.dependencies and config.dependencies[name] then
 		config.dependencies[name].version = latest

@@ -2,7 +2,8 @@ const fs = require("fs")
 const json = require("json")
 const util = require("util")
 
-const lde = require("lde-core")
+const safeJson = require("lde-core.util.json")
+const errors = require("lde-core.error")
 
 ---@class lde.Lockfile.BaseDependency
 ---@field name string?
@@ -48,7 +49,7 @@ function Lockfile.open(p)
 	end
 
 	-- A corrupt lockfile is treated as absent so the next install regenerates it instead of crashing every command on the package.
-	const decoded = lde.util.decodeJson(content)
+	const decoded = safeJson.decodeJson(content)
 	if not decoded then
 		return nil
 	end
@@ -79,7 +80,7 @@ end
 
 function Lockfile:getDependencies()
 	if self:getVersion() ~= "1" then
-		lde.error.raise("Unsupported lockfile version: " .. tostring(self.raw.version))
+		errors.raise("Unsupported lockfile version: " .. tostring(self.raw.version))
 	end
 	return self.raw.dependencies
 end

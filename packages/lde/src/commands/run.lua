@@ -5,7 +5,9 @@ const ansi = require("ansi")
 
 const errorsnippet = require("lde.util.errorsnippet")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const watchrun = require("lde-core.watchrun")
+const Package = require("lde-core.package")
 const runtime = require("lde-core.runtime")
 
 -- Falls back to the clean error when no file position can be located.
@@ -17,7 +19,7 @@ local function raiseRunError(err, pkgDir, knownFile, remap)
 	if errorsnippet.printRunError(pkgDir, err, knownFile, remap) then
 		os.exit(1)
 	end
-	lde.error.raise(err)
+	errors.raise(err)
 end
 
 -- --watch restarts the guest state; --hot patches package.loaded instead. Both re-run the entry point on change.
@@ -30,7 +32,7 @@ end
 local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 	if not pkg then
 		if not name or not fs.exists(name) then
-			lde.error.raise(pkgErr or "No script file given")
+			errors.raise(pkgErr or "No script file given")
 		end ---@cast name -nil
 
 		local entry = path.resolve(env.cwd(), name)
@@ -41,7 +43,7 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 			watchDirs[#watchDirs + 1] = { dir = entryDir, recursive = false }
 		end
 
-		lde.watchrun.run({
+		watchrun.run({
 			mode = mode,
 			entry = entry,
 			entryLabel = path.basename(entry),
@@ -67,14 +69,14 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 	const config = pkg:readConfig()
 	if name and config.scripts and config.scripts[name] then
 		if mode == "hot" then
-			lde.error.raise(("--hot only applies to Lua entry points, not shell scripts ('%s')"):format(name))
+			errors.raise(("--hot only applies to Lua entry points, not shell scripts ('%s')"):format(name))
 		end
 
 		-- --watch can still re-run shell scripts: they're child processes, so the in-process driver's state/hook machinery doesn't apply.
 		local watchDir = pkg:getSrcDir()
 		const watcher = fs.watch(watchDir, function() end, { recursive = true })
 		if not watcher then
-			lde.error.raise(("Failed to watch: %s"):format(watchDir))
+			errors.raise(("Failed to watch: %s"):format(watchDir))
 		end
 
 		ansi.printf("{cyan}Watching %s for changes...", watchDir)
@@ -93,7 +95,7 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 		entry = path.resolve(pkg:getDir(), name)
 	else
 		if not config.bin and not fs.exists(path.join(pkg:getTargetDir(), "init.lua")) then
-			lde.error.raise("Package '" .. (config.name or "?")
+			errors.raise("Package '" .. (config.name or "?")
 				.. "' has no runnable entry point (no bin defined — it may be a library)")
 		end
 
@@ -116,7 +118,7 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 		return nil
 	end
 
-	lde.watchrun.run({
+	watchrun.run({
 		mode = mode,
 		entry = entry,
 		-- Editing src/init.lua re-runs the whole package: report it as the package, not a module (it has no require() path).
@@ -148,7 +150,7 @@ end
 
 ---@param args clap.Args
 local function run(args)
-	local pkg, pkgErr = lde.Package.open()
+	local pkg, pkgErr = Package.open()
 
 	local scriptArgs ---@type string[]
 	local name = nil ---@type string?
@@ -169,23 +171,23 @@ local function run(args)
 	const target, port = args:option("target"), args:option("port")
 	if target then
 		if target ~= "web" then
-			lde.error.raise("Cannot run a program for " .. target .. " here. Only web can be run: `lde run --target web`.")
+			errors.raise("Cannot run a program for " .. target .. " here. Only web can be run: `lde run --target web`.")
 		elseif hot or profile or flamegraph or profileJson or memprof or jitDiag then
-			lde.error.raise("--target web cannot be combined with --hot, --jit or the profilers")
+			errors.raise("--target web cannot be combined with --hot, --jit or the profilers")
 		elseif not pkg then
-			lde.error.raise(pkgErr)
+			errors.raise(pkgErr)
 		end ---@cast pkg -nil
 		const number = port and tonumber(port) or nil
 		if port and (not number or number < 1 or number > 65535 or number % 1 ~= 0) then
-			lde.error.raise("Not a port: " .. port)
+			errors.raise("Not a port: " .. port)
 		end
 		require("lde.commands.run-web")(pkg, { port = number, watch = watch }) -- Until it is interrupted.
 	elseif port then
-		lde.error.raise("--port is for the web server of --target web")
+		errors.raise("--port is for the web server of --target web")
 	end
 
 	if (hot or watch) and (profile or flamegraph or profileJson or memprof) then
-		lde.error.raise("--profile/--flamegraph/--json/--memprof/--memgraph cannot be combined with --hot or --watch")
+		errors.raise("--profile/--flamegraph/--json/--memprof/--memgraph cannot be combined with --hot or --watch")
 	end
 
 	const isDash, dashPos = args:flag("")
@@ -227,7 +229,7 @@ local function run(args)
 			return
 		end
 
-		lde.error.raise(pkgErr or "No script file given")
+		errors.raise(pkgErr or "No script file given")
 	end ---@cast pkg -nil
 
 	pkg:installDependencies()
@@ -238,7 +240,7 @@ local function run(args)
 	if name and scripts and scripts[name] then
 		ok, err = pkg:runScript(name, nil, scriptArgs)
 		if not ok then
-			lde.error.raise(err or "Script exited with a non-zero exit code")
+			errors.raise(err or "Script exited with a non-zero exit code")
 		end
 	else
 		-- Map the built entry (target/<name>/X) back to its source (src/X) so the snippet points at what the user wrote.

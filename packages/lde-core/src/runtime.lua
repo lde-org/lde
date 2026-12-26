@@ -4,7 +4,8 @@ local env  = require("env")
 const fs   = require("fs")
 const path = require("path")
 const ansi = require("ansi")
-const lde  = require("lde-core")
+const verbosity = require("lde-core.verbosity")
+const flamegraphPage = require("lde-core.flamegraph")
 const teal = require("lde-core.teal")
 const Memory = require("lde-core.memprof")
 const memprofReport = require("lde-core.memprof.report")
@@ -409,7 +410,7 @@ local function executeSource(source, chunkName, opts)
 	if stopProfiler then
 		local counts, vmstates, stacks, total, memory, labels = stopProfiler()
 		-- Artifacts are always written (the caller requested them), but the report/status lines are suppressed while lde.isQuiet (the test runner sets it so library calls under `lde test` don't spam the suite).
-		const isQuiet = lde.isQuiet
+		const isQuiet = verbosity.isQuiet
 		const cwd = opts.cwd or env.cwd()
 		const title = chunkName and chunkName:match("[^/\\\\]+$")
 		if not isQuiet and opts.profile then
@@ -431,7 +432,7 @@ local function executeSource(source, chunkName, opts)
 		end
 		const flamegraph = opts.flamegraph
 		if flamegraph then
-			const fgOk, fgErr = lde.flamegraph.write(
+			const fgOk, fgErr = flamegraphPage.write(
 				stacks, total, PROFILER_MS_PER_SAMPLE, flamegraph --[[@as string]], title)
 			if not isQuiet then
 				if fgOk then
@@ -454,7 +455,7 @@ local function executeSource(source, chunkName, opts)
 		end
 	end
 
-	if jitDiagSession and jitdiagReport and not lde.isQuiet then
+	if jitDiagSession and jitdiagReport and not verbosity.isQuiet then
 		jitdiagReport(jitDiagSession, opts.cwd or env.cwd())
 	end
 

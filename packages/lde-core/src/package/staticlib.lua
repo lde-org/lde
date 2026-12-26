@@ -18,7 +18,8 @@
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
+const errors = require("lde-core.error")
 
 const dylibExports = require("lde-core.util.dylib-exports")
 
@@ -278,9 +279,9 @@ end
 
 ---@return string
 local function targetArchitecture()
-	const target = lde.global.getTarget()
+	const target = toolchain.getTarget()
 	if target then return archName(target.arch) end
-	const host = require("sea.target").getHostTarget(lde.global.getCCBin())
+	const host = require("sea.target").getHostTarget(toolchain.getCCBin())
 	return archName(host.arch)
 end
 
@@ -481,7 +482,7 @@ function staticlib.collect(package, files)
 		if not isUsable or not info then
 			const content = fs.read(file.path)
 			if not content then
-				lde.error.raise("Could not read file: " .. file.path)
+				errors.raise("Could not read file: " .. file.path)
 			end ---@cast content -nil
 			collected.shared[#collected.shared + 1] = { name = file.name, content = content }
 			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = reason or "no objects" }
@@ -522,13 +523,13 @@ function staticlib.collect(package, files)
 	-- executable has no way to reach the app, and shipping a .dylib would only
 	-- fail at load. Fail the build naming the package and the artifact instead of
 	-- falling back to extract-and-dlopen (which cannot work there).
-	local buildTarget = lde.global.getTarget()
+	local buildTarget = toolchain.getTarget()
 	if buildTarget and (buildTarget.ios or buildTarget.kind == "web") and #collected.fellBack > 0 then
 		const details = {}
 		for _, fallback in ipairs(collected.fellBack) do
 			details[#details + 1] = "'" .. fallback.name .. "' (" .. fallback.reason .. ")"
 		end
-		lde.error.raise("Cannot build '" .. package:getName() .. "' for " .. buildTarget.name
+		errors.raise("Cannot build '" .. package:getName() .. "' for " .. buildTarget.name
 			.. ": " .. (buildTarget.ios and "iOS forbids loading code" or "a web app cannot load native code")
 			.. " at run time, so every native library must be statically linked, "
 			.. "but no linkable objects were found for " .. table.concat(details, ", "))

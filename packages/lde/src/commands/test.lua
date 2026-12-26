@@ -17,7 +17,10 @@ local function defaultJobs()
 	return math.min(count, 8)
 end
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const Package = require("lde-core.package")
+const verbosity = require("lde-core.verbosity")
+const dirs = require("lde-core.global.dirs")
 const childPool = require("lde-core.util.childpool")
 
 ---@param pkgDir string
@@ -283,7 +286,7 @@ local function runWatch(filters, coverage)
 			if not filter or filter(name) then dirty = true end
 		end, { recursive = recursive })
 		if not watcher then
-			lde.error.raise("Failed to watch: " .. dir)
+			errors.raise("Failed to watch: " .. dir)
 		end
 		watchers[#watchers + 1] = watcher
 	end
@@ -292,7 +295,7 @@ local function runWatch(filters, coverage)
 		return name == "lde.json" or name == "build.lua"
 	end
 
-	local package = lde.Package.open()
+	local package = Package.open()
 	if package then
 		addWatch(package:getSrcDir(), true)
 		addWatch(path.join(package:getDir(), "tests"), true)
@@ -301,7 +304,7 @@ local function runWatch(filters, coverage)
 		local cwd = env.cwd()
 		for relativePath in fs.scan(cwd, "**" .. path.separator .. "lde.json") do
 			local pkgDir = path.dirname(path.join(cwd, relativePath))
-			local pkg = lde.Package.open(pkgDir)
+			local pkg = Package.open(pkgDir)
 			if pkg and fs.isdir(path.join(pkgDir, "tests")) then
 				addWatch(pkg:getSrcDir(), true)
 				addWatch(path.join(pkgDir, "tests"), true)
@@ -311,7 +314,7 @@ local function runWatch(filters, coverage)
 	end
 
 	if #watchers == 0 then
-		lde.error.raise("No packages with tests found", {
+		errors.raise("No packages with tests found", {
 			hint = "Add tests/*.test.lua to a package to get started.",
 		})
 	end
@@ -356,7 +359,7 @@ local function test(args)
 	const shardResults = args:option("shard-results")
 	-- Coverage collection is in-process (a line hook per guest state), so sharded
 	-- runs cannot merge it; --coverage and --verbose always run files sequentially.
-	if coverage or lde.isVerbose then jobs = 1 end
+	if coverage or verbosity.isVerbose then jobs = 1 end
 	-- --json <file> writes the coverage report as JSON (implies --coverage).
 	const resultsOut = args:option("results")
 	local jsonOut = args:option("json")
@@ -376,7 +379,7 @@ local function test(args)
 		return
 	end
 
-	local package = lde.Package.open()
+	local package = Package.open()
 
 	if shardFile and shardResults and package then
 		-- Shard mode is all-or-nothing: a shard that fell through to the normal path
@@ -389,11 +392,11 @@ local function test(args)
 		const results = package:runTests(nil, { shardFile }, { coverage = false, jobs = 1, isShard = true })
 		const written = fs.write(shardResults, json.encode({ files = results.files, error = results.error }))
 		if not written then
-			lde.error.raise("Shard could not write its results to " .. tostring(shardResults))
+			errors.raise("Shard could not write its results to " .. tostring(shardResults))
 		end
 		return
 	elseif shardFile or shardResults then
-		lde.error.raise("Shard mode needs --shard-file, --shard-results and an openable package")
+		errors.raise("Shard mode needs --shard-file, --shard-results and an openable package")
 	end
 
 	print()
@@ -431,7 +434,7 @@ local function test(args)
 			local configPath = path.join(cwd, relativePath)
 			local pkgDir = path.dirname(configPath)
 			if not fs.isdir(path.join(pkgDir, "tests")) then goto continue end
-			local pkg = lde.Package.open(pkgDir)
+			local pkg = Package.open(pkgDir)
 			if pkg then
 				packages[#packages + 1] = pkg
 			end
@@ -448,7 +451,7 @@ local function test(args)
 			if not (fs.isdir(path.join(pkgDir, "spec")) or fs.exists(path.join(pkgDir, ".busted"))) then
 				goto continue
 			end
-			local pkg = lde.Package.open(pkgDir)
+			local pkg = Package.open(pkgDir)
 			if pkg then
 				packages[#packages + 1] = pkg
 			end
@@ -456,7 +459,7 @@ local function test(args)
 		end
 
 		if #packages == 0 then
-			lde.error.raise("No packages with tests found", {
+			errors.raise("No packages with tests found", {
 				hint = "Add tests/*.test.lua to a package to get started.",
 			})
 		end
@@ -469,7 +472,7 @@ local function test(args)
 		-- one: the two heavy packages (lde, lde-core) dominate the suite, and
 		-- nothing in them shares state except the global caches, which are
 		-- materialized atomically. Coverage is in-process, so it stays sequential.
-		if jobs > 1 and #packages > 1 and not coverage and not lde.isVerbose then
+		if jobs > 1 and #packages > 1 and not coverage and not verbosity.isVerbose then
 			const packageWorkers = math.min(#packages, math.max(2, math.floor(jobs / 4)))
 			const fileJobs = math.max(1, math.floor(jobs / packageWorkers))
 
@@ -489,9 +492,9 @@ local function test(args)
 				---@param resultsFile string
 				argvFor = function(pkg, resultsFile)
 					local childArgs = { "-C", pkg:getDir(), "test", "--results", resultsFile, "--jobs", tostring(fileJobs) }
-					if lde.global.getDir() ~= lde.global.getUserDir() then
+					if dirs.getDir() ~= dirs.getUserDir() then
 						childArgs[#childArgs + 1] = "--tree"
-						childArgs[#childArgs + 1] = lde.global.getDir()
+						childArgs[#childArgs + 1] = dirs.getDir()
 					end
 					for _, f in ipairs(filters) do childArgs[#childArgs + 1] = f end
 					return childArgs
@@ -621,10 +624,10 @@ local function test(args)
 
 		-- A typo'd filter (no match anywhere) and a run with zero tests must both fail.
 		if #filters > 0 and not anyMatched then
-			lde.error.raise("No test files match: " .. table.concat(filters, ", "))
+			errors.raise("No test files match: " .. table.concat(filters, ", "))
 		end
 		if not hadFailures and totalTests == 0 then
-			lde.error.raise("No tests found in any package (expected *.test.lua files)")
+			errors.raise("No tests found in any package (expected *.test.lua files)")
 		end
 
 		if hadFailures then
@@ -657,7 +660,7 @@ local function test(args)
 		}))
 	end
 	if results.error then
-		lde.error.raise(results.error)
+		errors.raise(results.error)
 	elseif results.external then
 		-- External runners (busted) print their own results; lde reports the verdict so the exit code matches the suite's.
 		if results.exitCode ~= 0 then
@@ -671,9 +674,9 @@ local function test(args)
 	elseif #results.files == 0 then
 		-- A filter matching no file, or an empty/typo'd tests/ dir, must not pass silently.
 		if #filters > 0 then
-			lde.error.raise("No test files match: " .. table.concat(filters, ", "))
+			errors.raise("No test files match: " .. table.concat(filters, ", "))
 		end
-		lde.error.raise("No tests found in: " .. package:getTestDir() .. " (expected *.test.lua files)")
+		errors.raise("No tests found in: " .. package:getTestDir() .. " (expected *.test.lua files)")
 	elseif not resultsOut then
 		printFileErrors(results.files, package:getDir(), package:getTestDir())
 	end

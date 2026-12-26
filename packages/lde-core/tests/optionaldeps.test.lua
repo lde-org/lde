@@ -1,6 +1,7 @@
 const test = require("lde-test")
 
 const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
 
 const fs = require("fs")
 const env = require("env")
@@ -169,10 +170,10 @@ fs.write(path.join(backendsDir, "lde.json"), json.encode({
 ---@param fn fun()
 local function withAndroidTarget(fn)
 	const target = assert(sea.getTarget("android-x86-64-apk"))
-	lde.global.setTarget(target)
+	toolchain.setTarget(target)
 	features.setTarget(target)
 	local ok, err = pcall(fn)
-	lde.global.setTarget(nil)
+	toolchain.setTarget(nil)
 	features.setTarget(nil)
 	if not ok then error(err, 0) end
 end

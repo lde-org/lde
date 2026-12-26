@@ -7,7 +7,8 @@ const features = require("lde-core.package.features")
 
 const nativeext = require("lde-core.package.nativeext")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
+const toolchain = require("lde-core.global.toolchain")
 
 const timings = require("lde-core.util.timings")
 
@@ -24,7 +25,7 @@ local function compilePackage(package, targetName, opts)
 	if targetName then
 		const resolved, terr = sea.getTarget(targetName)
 		if not resolved then
-			lde.error.raise(terr)
+			errors.raise(terr)
 		end ---@cast resolved -nil
 		target = resolved
 		if sea.isHostTarget(target) then
@@ -33,7 +34,7 @@ local function compilePackage(package, targetName, opts)
 	end
 
 	-- The whole pipeline (build.lua, rockspec native modules, sea.compile) reads the current target so native dependencies are built for the target, not the host.
-	lde.global.setTarget(target)
+	toolchain.setTarget(target)
 	features.setTarget(target)
 
 	-- Cross-compiling selects the target's suffixes; a native build selects the host's.
@@ -43,7 +44,7 @@ local function compilePackage(package, targetName, opts)
 		-- iOS compiles only through Xcode's SDK on a Mac; fail before building
 		-- dependencies with a message that says what the host is missing.
 		if target and target.ios and jit.os ~= "OSX" then
-			lde.error.raise("Cannot compile for '" .. target.name
+			errors.raise("Cannot compile for '" .. target.name
 				.. "': iOS builds require macOS with Xcode (xcrun), but the host is " .. jit.os
 				.. ". Compile iOS targets on a macOS runner.")
 		end
@@ -63,7 +64,7 @@ local function compilePackage(package, targetName, opts)
 			local bundle = bundlePackage(package, { native = false })
 			if bundleHandle then timings.finish(bundleHandle) end
 			if type(bundle) ~= "string" then
-				lde.error.raise("Cannot compile APK: bundle did not produce a Lua chunk")
+				errors.raise("Cannot compile APK: bundle did not produce a Lua chunk")
 			end
 			assert(type(bundle) == "string")
 			local source = bundle
@@ -110,7 +111,7 @@ local function compilePackage(package, targetName, opts)
 				artifacts = collected.artifacts,
 			}
 
-			local apk = sea.compileAPK(package:getName(), source, lde.global.getCCBin(), target.name, {
+			local apk = sea.compileAPK(package:getName(), source, toolchain.getCCBin(), target.name, {
 				packageName = packageName,
 				label = androidConfig.label or package:getName(),
 				versionName = config.version,
@@ -176,7 +177,7 @@ local function compilePackage(package, targetName, opts)
 			local compiler
 			if #collected.objects > 0 then
 				require("lde-core.global.wasmcc").ensure()
-				compiler = lde.global.getCCBin()
+				compiler = toolchain.getCCBin()
 			end
 
 			const seaHandle = timings.active() ? timings.start("web app", "compile") : nil
@@ -201,7 +202,7 @@ local function compilePackage(package, targetName, opts)
 			local bundle = bundlePackage(package, { native = false })
 			if bundleHandle then timings.finish(bundleHandle) end
 			if type(bundle) ~= "string" then
-				lde.error.raise("Cannot compile an iOS app: bundle did not produce a Lua chunk")
+				errors.raise("Cannot compile an iOS app: bundle did not produce a Lua chunk")
 			end
 			assert(type(bundle) == "string")
 			local source = bundle
@@ -229,7 +230,7 @@ local function compilePackage(package, targetName, opts)
 				artifacts = collected.artifacts,
 			}
 
-			local app = sea.compileApp(package:getName(), source, lde.global.getCCBin(), target.name, {
+			local app = sea.compileApp(package:getName(), source, toolchain.getCCBin(), target.name, {
 				bundleId = iosConfig.bundleId,
 				displayName = iosConfig.displayName or package:getName(),
 				version = iosConfig.version or config.version,
@@ -260,16 +261,16 @@ local function compilePackage(package, targetName, opts)
 				const tealSource = tealPath ~= chunkName and fs.read(tealPath)
 				if tealSource then
 					local transplanted, terr = exportScanner.transplant(content, tealSource, tealPath)
-					if not transplanted then lde.error.raise(terr) end ---@cast transplanted -nil
+					if not transplanted then errors.raise(terr) end ---@cast transplanted -nil
 					content, chunkName = transplanted, tealPath
 				end
 
 				local rewritten, found, err = exportScanner.process(content, chunkName)
-				if not rewritten or not found then lde.error.raise(err) end ---@cast rewritten -nil
+				if not rewritten or not found then errors.raise(err) end ---@cast rewritten -nil
 				---@cast found -nil
 				for _, export in ipairs(found) do
 					if exportOrigin[export.name] then
-						lde.error.raise("export '" .. export.name .. "' is declared twice: in "
+						errors.raise("export '" .. export.name .. "' is declared twice: in "
 							.. exportOrigin[export.name] .. " and " .. chunkName)
 					end
 					exportOrigin[export.name] = chunkName
@@ -282,7 +283,7 @@ local function compilePackage(package, targetName, opts)
 		if bundleHandle then timings.finish(bundleHandle) end
 
 		if isShared and #exports == 0 then
-			lde.error.raise('Cannot compile a shared library: no `---@export "C"` annotations found in ' .. package:getName())
+			errors.raise('Cannot compile a shared library: no `---@export "C"` annotations found in ' .. package:getName())
 		end
 
 		-- sea.compile throws a raw string when the main module is missing; check first so a broken project fails cleanly. Packages named "tests" skip the entry dir via the test-fixture filter, hence the name comparison in bundlePackage.
@@ -293,7 +294,7 @@ local function compilePackage(package, targetName, opts)
 		end
 		if not hasMain then
 			const bin = package:readConfig().bin
-			lde.error.raise("Cannot compile: no entry module '" .. mainName .. "' in the bundle (is "
+			errors.raise("Cannot compile: no entry module '" .. mainName .. "' in the bundle (is "
 				.. (bin and ("src/" .. bin) or "src/init.lua") .. " present?)")
 		end
 
@@ -315,7 +316,7 @@ local function compilePackage(package, targetName, opts)
 			for _, file in ipairs(nativeFiles) do
 				---@cast file lde.nativeext.File
 				local content = fs.read(file.path)
-				if not content then lde.error.raise("Could not read file: " .. file.path) end
+				if not content then errors.raise("Could not read file: " .. file.path) end
 				table.insert(sharedLibs, { name = file.name, content = content })
 			end
 		else
@@ -339,12 +340,12 @@ local function compilePackage(package, targetName, opts)
 		-- sea.compile raises plain strings, surfaced as clean user-facing errors below, not "lde crashed".
 		const seaHandle = timings.active() ? timings.start("sea compile", "compile") : nil
 		const executable = isShared
-			? sea.compileShared(mainName, source, sharedLibs, exports, lde.global.getCCBin(), targetName)
-			: sea.compile(mainName, source, sharedLibs, lde.global.getCCBin(), targetName, { staticLink = staticLink })
+			? sea.compileShared(mainName, source, sharedLibs, exports, toolchain.getCCBin(), targetName)
+			: sea.compile(mainName, source, sharedLibs, toolchain.getCCBin(), targetName, { staticLink = staticLink })
 		if seaHandle then timings.finish(seaHandle) end
 		return executable
 	end)
-	lde.global.setTarget(nil)
+	toolchain.setTarget(nil)
 	features.setTarget(nil)
 
 	if not ok then
@@ -352,7 +353,7 @@ local function compilePackage(package, targetName, opts)
 		-- pcall prefixes the error with its chunk position; strip it like the test framework does.
 		msg = (msg:gsub('^%[string "[^"]*"%]:%d+: ', "", 1))
 		msg = (msg:gsub("^@[^:]+:%d+: ", "", 1))
-		lde.error.raise(msg)
+		errors.raise(msg)
 	end ---@cast result -nil
 	return result
 end

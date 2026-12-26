@@ -6,15 +6,7 @@ const ansi = require("ansi")
 
 const runtime = require("lde-core.runtime")
 
--- Cross-platform sleep used to debounce the file watchers.
-local sleep
-if jit.os == "Windows" then
-	pcall(ffi.cdef, "void Sleep(unsigned long dwMilliseconds);")
-	sleep = function(ms) ffi.C.Sleep(ms) end
-else
-	pcall(ffi.cdef, "int usleep(unsigned int usec);")
-	sleep = function(ms) ffi.C.usleep(ms * 1000) end
-end
+const sleep = require("util.system").sleep
 
 -- Guest-state error markers: RELOAD_MARKER = a relevant file changed mid-run;
 -- EXIT_MARKER = os.exit(), treated as "run finished" so watching continues.

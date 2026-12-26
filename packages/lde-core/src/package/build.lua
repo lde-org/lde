@@ -4,7 +4,9 @@ const ansi = require("ansi")
 const json = require("json")
 const process = require("process")
 local env = require("env")
-const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
+const errors = require("lde-core.error")
+const verbosity = require("lde-core.verbosity")
 const teal = require("lde-core.teal")
 const asyncBuild = require("lde-core.util.async-build")
 const buildLog = require("lde-core.util.build-log")
@@ -142,7 +144,7 @@ end
 ---@param package lde.Package
 ---@return string
 local function stampKey(package)
-	const target = lde.global.getTargetKey()
+	const target = toolchain.getTargetKey()
 	const source = fs.read(package:getBuildScriptPath())
 	if not source then return target end
 
@@ -257,7 +259,7 @@ local function buildPackage(package, destinationPath, opts)
 	-- valid cache entry (and fail with "No rockspec found in src rock").
 	if not fs.isdir(package:getDir()) then
 		currentlyBuilding[package] = nil
-		lde.error.raise("Package source directory disappeared while building '"
+		errors.raise("Package source directory disappeared while building '"
 			.. package:getName() .. "' (concurrent cache cleanup)")
 	end
 
@@ -319,11 +321,11 @@ local function buildPackage(package, destinationPath, opts)
 			if package.buildfn == nil and fs.isdir(dest) then clearOutputDir(dest) end
 
 			-- Key by target too: a cross compile after a native build in the same process must not skip the rebuild.
-			const buildKey = dest .. "\n" .. lde.global.getTargetKey()
+			const buildKey = dest .. "\n" .. toolchain.getTargetKey()
 			const alreadyDone = alreadyBuilt[buildKey] or fs.exists(path.join(dest, ".lde-built"))
-			const p = (lde.isVerbose and not alreadyDone) ? ansi.progress("Building " .. package:getName()) : nil
+			const p = (verbosity.isVerbose and not alreadyDone) ? ansi.progress("Building " .. package:getName()) : nil
 			-- Compact mode: build.lua output is hidden by default and only dumped to a temp file if the build fails (see util/build-log).
-			const capture = (not lde.isVerbose) ? buildLog.newCapture() : nil
+			const capture = (not verbosity.isVerbose) ? buildLog.newCapture() : nil
 
 			-- Stamped after a successful build (or a confirmed no-change run) so the next build can skip; the subprocess path does this in its finalizer after the child exits.
 			const writeStamp = function()
@@ -344,7 +346,7 @@ local function buildPackage(package, destinationPath, opts)
 
 				-- CreateProcess (Windows) fails when the cwd doesn't exist, and this is usually the first build: create the output dir up front so the spawn succeeds everywhere.
 				if not fs.isdir(dest) then fs.mkdir(dest) end
-				const buildTarget = lde.global.getTarget()
+				const buildTarget = toolchain.getTarget()
 				const targetName = buildTarget?.name ?? ""
 
 				-- The worker captures (compact) or streams (verbose, via LDE_VERBOSE) its own output; stdout stays "inherit" since it prints nothing unless verbose, so there is no pipe to deadlock on.
@@ -358,7 +360,7 @@ local function buildPackage(package, destinationPath, opts)
 						stderr = "inherit",
 						cwd = dest,
 						env = {
-							LDE_VERBOSE = lde.isVerbose ? "1" : nil,
+							LDE_VERBOSE = verbosity.isVerbose ? "1" : nil,
 							LDE_FEATURES = json.encode(package:getFeatures()),
 							-- Same map the in-process path hands over: the worker reopens the
 							-- package and builds it fresh, so it cannot see this instance.
@@ -369,7 +371,7 @@ local function buildPackage(package, destinationPath, opts)
 				end
 				if not child then
 					if p then p:fail("Building " .. package:getName()) end
-					lde.error.raise("Failed to spawn build worker for '" .. package:getName() .. "': " .. (serr or "spawn failed"))
+					errors.raise("Failed to spawn build worker for '" .. package:getName() .. "': " .. (serr or "spawn failed"))
 				end
 				hasBuilt = true
 				alreadyBuilt[buildKey] = true
@@ -404,12 +406,12 @@ local function buildPackage(package, destinationPath, opts)
 				local ok, err, asyncFinalizer = package:runBuildScript(dest, capture, buildDeps)
 				if not ok and not asyncFinalizer then
 					if p then p:fail("Building " .. package:getName()) end
-					local msg = "Build script failed for package '" .. package:getName() .. "': " .. lde.error.message(err)
+					local msg = "Build script failed for package '" .. package:getName() .. "': " .. errors.message(err)
 					local logPath = capture ? (capture:write(dest)) : nil
 					if logPath then msg ..= "\n  Full build output at " .. logPath end
 					local content = capture ? table.concat(capture.parts) : nil
 					if content and content ~= "" then msg ..= "\n\n" .. content end
-					lde.error.raise(msg)
+					errors.raise(msg)
 				end
 				if p and not asyncFinalizer then p:done("Built " .. package:getName()) end
 				deferred = asyncFinalizer
@@ -458,7 +460,7 @@ local function buildPackage(package, destinationPath, opts)
 		while deferred.poll() == nil do childPool.sleep(20) end
 		local built, buildErr = deferred.finalize()
 		if not built then
-			lde.error.raise("Build failed for '" .. package:getName() .. "': " .. tostring(buildErr))
+			errors.raise("Build failed for '" .. package:getName() .. "': " .. tostring(buildErr))
 		end
 		return hasBuilt, nil
 	end

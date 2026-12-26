@@ -7,7 +7,9 @@ const process = require("process")
 const curl = require("curl-sys")
 const Archive = require("archive")
 
-const lde = require("lde-core")
+const safeJson = require("lde-core.util.json")
+const errors = require("lde-core.error")
+const ldeVersion = require("lde-core.version")
 
 const releasesUrl = "https://api.github.com/repos/lde-org/lde/releases"
 
@@ -38,7 +40,7 @@ const innerNames = {
 ---@param args clap.Args
 local function upgrade(args)
 	if env.var("BOOTSTRAP") then
-		lde.error.raise("Cannot run upgrade during bootstrap")
+		errors.raise("Cannot run upgrade during bootstrap")
 	end
 
 	const shouldForce = args:flag("force")
@@ -56,26 +58,26 @@ local function upgrade(args)
 
 	const res, err = curl.get(releaseUrl, { url = releaseUrl, headers = { ["User-Agent"] = "lde-upgrade" } })
 	if not res then
-		lde.error.raise(("Failed to fetch latest release: %s"):format(err))
+		errors.raise(("Failed to fetch latest release: %s"):format(err))
 	end
 
 	if res.status ~= 200 then
-		lde.error.raise(("Failed to fetch release info: HTTP %d"):format(res.status))
+		errors.raise(("Failed to fetch release info: HTTP %d"):format(res.status))
 	end
 
-	const releaseInfo, derr = lde.util.decodeJson(res.body)
+	const releaseInfo, derr = safeJson.decodeJson(res.body)
 	if not releaseInfo or not releaseInfo.tag_name or not releaseInfo.assets then
-		lde.error.raise(("Invalid release information received: %s"):format(derr or "missing fields"))
+		errors.raise(("Invalid release information received: %s"):format(derr or "missing fields"))
 	end
 
 	local latestVersion = string.match(releaseInfo.tag_name, "v?(%d+%.%d+%.%d+)")
 
 	if not shouldNightly then
 		if not latestVersion then
-			lde.error.raise("Invalid version format in release tag")
+			errors.raise("Invalid version format in release tag")
 		end
 
-		const runningVersion = lde.global.currentVersion
+		const runningVersion = ldeVersion
 		if not shouldForce and not desiredVersion and semver.compare(latestVersion, runningVersion) <= 0 then
 			ansi.printf("{green}You are already running the latest version (%s)", runningVersion)
 			return
@@ -84,12 +86,12 @@ local function upgrade(args)
 
 	local binLocation = env.execPath()
 	if not binLocation then
-		lde.error.raise("Could not determine current executable path")
+		errors.raise("Could not determine current executable path")
 	end
 
 	local artifactName = artifactNames[jit.os]
 	if not artifactName then
-		lde.error.raise(("No artifact available for platform: %s"):format(jit.os))
+		errors.raise(("No artifact available for platform: %s"):format(jit.os))
 	end
 
 	const innerName = innerNames[jit.os]
@@ -103,7 +105,7 @@ local function upgrade(args)
 	end
 
 	if not downloadUrl then
-		lde.error.raise(("Could not find download URL for artifact: %s"):format(artifactName))
+		errors.raise(("Could not find download URL for artifact: %s"):format(artifactName))
 	end
 
 	local binDir = path.dirname(binLocation)
@@ -121,33 +123,33 @@ local function upgrade(args)
 	})
 	if not dlOk then
 		bar:fail("Downloading " .. artifactName)
-		lde.error.raise(("Failed to download archive: %s"):format(dlErr))
+		errors.raise(("Failed to download archive: %s"):format(dlErr))
 	end
 
 	bar:done("Downloaded " .. artifactName)
 
 	if not fs.exists(tempZipLocation) then
-		lde.error.raise("Failed to download archive: file not created")
+		errors.raise("Failed to download archive: file not created")
 	end
 
 	const extractOk, extractErr = Archive.new(tempZipLocation):extract(tempExtractDir)
 	if not extractOk then
 		fs.delete(tempZipLocation)
-		lde.error.raise(("Failed to extract archive: %s"):format(extractErr))
+		errors.raise(("Failed to extract archive: %s"):format(extractErr))
 	end
 
 	local extractedBinary = path.join(tempExtractDir, innerName)
 	if not fs.exists(extractedBinary) then
 		fs.delete(tempZipLocation)
 		fs.rmdir(tempExtractDir)
-		lde.error.raise(("Binary not found in archive: %s"):format(innerName))
+		errors.raise(("Binary not found in archive: %s"):format(innerName))
 	end
 
 	const stageOk, stageErr = fs.move(extractedBinary, tempNewLocation)
 	fs.delete(tempZipLocation)
 	if not stageOk then
 		fs.rmdir(tempExtractDir)
-		lde.error.raise(("Failed to stage new binary: %s"):format(stageErr))
+		errors.raise(("Failed to stage new binary: %s"):format(stageErr))
 	end
 	fs.rmdir(tempExtractDir)
 
@@ -160,14 +162,14 @@ local function upgrade(args)
 	const moveOldSuccess, moveOldErr = fs.move(binLocation, tempOldLocation)
 	if not moveOldSuccess then
 		fs.delete(tempNewLocation)
-		lde.error.raise(("Failed to move current binary: %s"):format(moveOldErr))
+		errors.raise(("Failed to move current binary: %s"):format(moveOldErr))
 	end
 
 	const moveNewSuccess, moveNewErr = fs.move(tempNewLocation, binLocation)
 	if not moveNewSuccess then
 		fs.move(tempOldLocation, binLocation)
 		fs.delete(tempNewLocation)
-		lde.error.raise(("Failed to install new binary: %s"):format(moveNewErr))
+		errors.raise(("Failed to install new binary: %s"):format(moveNewErr))
 	end
 
 	if jit.os ~= "Windows" then ---@cast fs fs.raw.posix

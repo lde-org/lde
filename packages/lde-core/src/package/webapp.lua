@@ -6,7 +6,7 @@ const json = require("json")
 const path = require("path")
 const ansi = require("ansi")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 const sha256 = require("lde-core.util.sha256")
 
 const webapp = {}
@@ -104,7 +104,7 @@ end
 ---@return string
 local function read(file)
 	const content = fs.read(file)
-	if not content then lde.error.raise("Could not read file: " .. file) end ---@cast content -nil
+	if not content then errors.raise("Could not read file: " .. file) end ---@cast content -nil
 	return content
 end
 
@@ -140,16 +140,16 @@ local function readIcons(icons, dir)
 		if content:sub(1, 8) == "\137PNG\r\n\26\n" then
 			const width, height = uint32(content, 17), uint32(content, 21)
 			if width ~= height then
-				lde.error.raise(("web.icon: %s has to be square, but is %dx%d"):format(icon.file, width, height))
+				errors.raise(("web.icon: %s has to be square, but is %dx%d"):format(icon.file, width, height))
 			end
 			size, extension, contentType = width, "png", "image/png"
 		elseif not content:find("<svg", 1, true) then
-			lde.error.raise("web.icon: " .. icon.file .. " is neither a PNG nor an SVG")
+			errors.raise("web.icon: " .. icon.file .. " is neither a PNG nor an SVG")
 		end
 		const name = "icon" .. (icon.purpose and "-" .. icon.purpose:gsub("%W+", "-") or "")
 			.. (size and "-" .. size or "") .. "." .. extension
 		if names[name] then
-			lde.error.raise("web.icon: " .. icon.file .. " has the size and purpose of an icon before it")
+			errors.raise("web.icon: " .. icon.file .. " has the size and purpose of an icon before it")
 		end
 		names[name] = true
 		found[#found + 1] = { name = name, content = content, size = size, type = contentType, purpose = icon.purpose }
@@ -225,7 +225,7 @@ local function makeHead(config, description, icons, isOffline)
 	end
 	if largest then put('<link rel="apple-touch-icon" href="%s">', largest.name) end
 	if config.backgroundColor then
-		if config.backgroundColor:find("[;{}<]") then lde.error.raise("web.backgroundColor is not a color") end
+		if config.backgroundColor:find("[;{}<]") then errors.raise("web.backgroundColor is not a color") end
 		put("<style>html,body{background:%s!important}</style>", config.backgroundColor)
 	end
 	if isOffline then

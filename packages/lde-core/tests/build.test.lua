@@ -1,6 +1,8 @@
 local test = require("lde-test")
 
 const lde = require("lde-core")
+const archiveCache = require("lde-core.global.archive")
+const toolchain = require("lde-core.global.toolchain")
 
 const fs = require("fs")
 const env = require("env")
@@ -800,7 +802,7 @@ test.it("installDependencies materializes a cached archive dependency", function
 	-- download+extract already happened) makes this fully offline while still
 	-- exercising the archive dep resolution, lock entry, and build pass.
 	local url = "https://example.com/archive-dep-1.0.tar.gz"
-	local archiveDir = lde.global.getArchiveDir(url)
+	local archiveDir = archiveCache.getArchiveDir(url)
 	fs.rmdir(archiveDir)
 	fs.mkdirAll(archiveDir)
 	fs.write(path.join(archiveDir, "lde.json"), json.encode({
@@ -841,7 +843,7 @@ test.it("installDependencies treats a wiped archive cache as a fresh install", f
 	-- Same setup as above, but the archive cache dir and the materialized dep
 	-- are both deleted afterwards: the next install must not report cached.
 	local url = "https://example.com/archive-dep-2.tar.gz"
-	local archiveDir = lde.global.getArchiveDir(url)
+	local archiveDir = archiveCache.getArchiveDir(url)
 	fs.rmdir(archiveDir)
 	fs.mkdirAll(archiveDir)
 	fs.write(path.join(archiveDir, "lde.json"), json.encode({
@@ -2127,7 +2129,7 @@ local ext = jit.os == "OSX" and "dylib" or "so"
 build:cc({ "-shared", "-framework", "Foo", "-weak_framework", "Bar", "-o", "bridge." .. ext, "thing.c" })
 ]])
 
-	const realCC = lde.global.getCCBin()
+	const realCC = toolchain.getCCBin()
 	const wrapper = path.join(dir, "wrap-cc.sh")
 	-- A shebang is resolved by the kernel without PATH; /bin/sh is not universal (Termux/Android).
 	const shellPath = require("lde-core.global.toolchain").getShellPath()
@@ -2200,7 +2202,7 @@ EXPORT int probe_value(void) { return 42; }
 	const ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
 	const artifact = "bridge." .. ext
 	fs.mkdirAll(path.join(outputDir, "build"))
-	const cc = lde.global.getCCBin()
+	const cc = toolchain.getCCBin()
 	const ccArgs = { "-shared", "-o", path.join(outputDir, artifact), path.join(dir, "src", "bridge.c") }
 	if jit.os ~= "Windows" then table.insert(ccArgs, 1, "-fPIC") end
 	const code, _, stderr = process.exec(cc, ccArgs)
@@ -2234,10 +2236,10 @@ EXPORT int probe_value(void) { return 42; }
 	-- have, and it is put back however the collect ends: a target left set turns every later test
 	-- in the file into a cross build.
 	fs.write(path.join(buildDir, "src.o"), elfHeader(62))
-	const previousTarget = lde.global.getTarget()
-	lde.global.setTarget(assert(sea.getTarget("linux-aarch64")))
+	const previousTarget = toolchain.getTarget()
+	toolchain.setTarget(assert(sea.getTarget("linux-aarch64")))
 	const collectedOk, mismatched = pcall(staticlib.collect, pkg, files)
-	lde.global.setTarget(previousTarget)
+	toolchain.setTarget(previousTarget)
 	if not collectedOk then error(mismatched, 0) end
 	test.equal(#mismatched.objects, 0, "a mismatched recovered object must not be linked")
 	test.equal(mismatched.fellBack[1] and mismatched.fellBack[1].reason,
@@ -2255,7 +2257,7 @@ test.it("collect recovers a CMake library a Mac names with its version", functio
 	fs.write(path.join(dir, "src", "probe.c"), "int probe_value(void) { return 42; }\n")
 	const ccArgs = { "-shared", "-o", path.join(outputDir, "libprobe.dylib"), path.join(dir, "src", "probe.c") }
 	if jit.os ~= "Windows" then table.insert(ccArgs, 1, "-fPIC") end
-	const code, _, stderr = process.exec(lde.global.getCCBin(), ccArgs)
+	const code, _, stderr = process.exec(toolchain.getCCBin(), ccArgs)
 	test.equal(code, 0, "shared library compile failed: " .. tostring(stderr))
 	const object = elfHeader(jit.arch == "x64" and 62 or 183)
 	fs.write(path.join(buildDir, "CMakeCache.txt"), "CMAKE_BUILD_TYPE:STRING=Release\n")
@@ -2305,7 +2307,7 @@ EXPORT int probe_value(void) { return 42; }
 	fs.mkdirAll(outputDir)
 	const ext = jit.os == "Windows" and "dll" or (jit.os == "OSX" and "dylib" or "so")
 	const artifact = "bridge." .. ext
-	const cc = lde.global.getCCBin()
+	const cc = toolchain.getCCBin()
 	const ccArgs = { "-shared", "-o", path.join(outputDir, artifact), path.join(dir, "src", "bridge.c") }
 	if jit.os ~= "Windows" then table.insert(ccArgs, 1, "-fPIC") end
 	const code, _, stderr = process.exec(cc, ccArgs)
@@ -2321,8 +2323,8 @@ EXPORT int probe_value(void) { return 42; }
 
 	-- A plain cross triple, not Android (whose compiler lookup needs an NDK), and put back however
 	-- the checks end: a target left set turns every later test in the file into a cross build.
-	const previousTarget = lde.global.getTarget()
-	lde.global.setTarget(assert(sea.getTarget("linux-aarch64")))
+	const previousTarget = toolchain.getTarget()
+	toolchain.setTarget(assert(sea.getTarget("linux-aarch64")))
 
 	local reasons = {}
 	const checkedOk, checkErr = pcall(function()
@@ -2357,7 +2359,7 @@ EXPORT int probe_value(void) { return 42; }
 		end
 	end)
 
-	lde.global.setTarget(previousTarget)
+	toolchain.setTarget(previousTarget)
 	if not checkedOk then error(checkErr, 0) end
 
 	for reasonIndex, reason in ipairs(reasons) do

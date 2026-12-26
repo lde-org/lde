@@ -6,6 +6,7 @@ local path = require("path")
 const json = require("json")
 
 const lde = require("lde-core")
+const gitCache = require("lde-core.global.git")
 
 local tmpBase = path.join(env.tmpdir(), "lde-main-tests")
 
@@ -415,9 +416,9 @@ test.it("git dep: installs root package, not a sub-package, when repo has lde.js
 	-- Pinning a fake commit in the dep skips the getCommitHash call entirely,
 	-- keeping the test self-contained (no real git repo needed).
 	const fakeCommit = "abc1234567890abcdef1234567890abcdef123456"
-	local repoDir = lde.global.getGitRepoDir("my-root-pkg", fakeCommit)
+	local repoDir = gitCache.getGitRepoDir("my-root-pkg", fakeCommit)
 	fs.rmdir(repoDir)
-	fs.mkdir(repoDir)
+	gitCache.markGitRepoCached(repoDir)
 
 	-- Root lde.json
 	fs.write(path.join(repoDir, "lde.json"), json.encode({

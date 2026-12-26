@@ -3,6 +3,7 @@
 
 const Target = {}
 
+const uniqueSuffix = require("util.system").uniqueSuffix
 const process = require("process")
 local path = require("path")
 local env = require("env")
@@ -218,7 +219,7 @@ local function downloadLuajit(distName, targetDir, ljLabel, target, handle)
 	-- that is only slow, and then racing downloads must not truncate each other or
 	-- delete a tarball that is still being extracted. The finished tree is moved in
 	-- atomically instead.
-	const token = tostring({}):match("0x(%x+)$") or tostring(os.time())
+	const token = uniqueSuffix()
 	local tarballPath = path.join(cacheDir, tarballName .. ".part-" .. token)
 	local tmpDir = path.join(cacheDir, distName .. ".tmp-" .. token)
 

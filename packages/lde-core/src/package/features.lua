@@ -299,7 +299,7 @@ function features.excludesFor(modulesDir, alias, lockEntry)
 	if content then
 		const ok, decoded = pcall(json.decode, content)
 		if ok and type(decoded) == "table" then
-			local declared = require("lde-core.util").asObject(decoded.features)
+			local declared = require("lde-core.util.json").asObject(decoded.features)
 			local name = type(decoded.name) == "string" and decoded.name or alias
 			local defs = declared and features.parse(declared, name) or nil
 			if defs then

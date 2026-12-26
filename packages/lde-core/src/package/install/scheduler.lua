@@ -4,9 +4,8 @@
 
 const fs = require("fs")
 const path = require("path")
-const ffi = require("ffi")
 
-local lde = require("lde-core")
+const errors = require("lde-core.error")
 local resolve = require("lde-core.package.install.resolve")
 const timings = require("lde-core.util.timings")
 const lock = require("util.lock")
@@ -33,16 +32,7 @@ end
 ---@return { addNode: fun(node: lde.install.Node), finish: fun() }
 local function new(ctx)
 
-	-- Cross-platform sleep used while polling spawned build workers so the
-	-- loop doesn't busy-wait between checks.
-	local sleep
-	if jit.os == "Windows" then
-		pcall(ffi.cdef, "void Sleep(unsigned long dwMilliseconds);")
-		sleep = function(ms) ffi.C.Sleep(ms) end
-	else
-		pcall(ffi.cdef, "int usleep(unsigned int usec);")
-		sleep = function(ms) ffi.C.usleep(ms * 1000) end
-	end
+	const sleep = require("util.system").sleep
 
 	---@type { alias: string, build: lde.install.DeferredBuild, handle: timings.Handle? }[]
 	local pending = {}
@@ -151,7 +141,7 @@ local function new(ctx)
 	local function finalizeJob(job)
 		local ok, err = job.build.finalize()
 		if not ok then
-			lde.error.raise("Build failed for '" .. job.alias .. "': " .. tostring(err))
+			errors.raise("Build failed for '" .. job.alias .. "': " .. tostring(err))
 		end
 		if job.handle then timings.finish(job.handle) end
 		ctx.builds += 1

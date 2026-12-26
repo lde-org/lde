@@ -4,7 +4,7 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const errors = require("lde-core.error")
 
 const DEFAULT_PORT = 8080
 
@@ -18,7 +18,7 @@ local function runWeb(pkg, opts)
 		const app = pkg:compile("web", { isServed = true })
 		fs.rmdir(served)
 		const ok, err = fs.move(app, served)
-		if not ok then lde.error.raise("Failed to move the web app: " .. (err or "unknown error")) end
+		if not ok then errors.raise("Failed to move the web app: " .. (err or "unknown error")) end
 	end
 	build()
 
@@ -82,7 +82,7 @@ local function runWeb(pkg, opts)
 				ansi.printf("{cyan}Rebuilt")
 				server:reload()
 			else
-				const message = "Build failed: " .. lde.error.message(err)
+				const message = "Build failed: " .. errors.message(err)
 				ansi.printf("{red}%s", message)
 				server:fail(message)
 			end

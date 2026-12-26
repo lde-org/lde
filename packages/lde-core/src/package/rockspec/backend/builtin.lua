@@ -5,7 +5,8 @@ const fs = require("fs")
 local path = require("path")
 const process = require("process")
 
-const lde = require("lde-core")
+const toolchain = require("lde-core.global.toolchain")
+const mingw = require("lde-core.global.mingw")
 const asyncBuild = require("lde-core.util.async-build")
 const native = require("lde-core.package.rockspec.native")
 const declared = require("lde-core.package.rockspec.declared")
@@ -21,7 +22,7 @@ const builtin = {}
 ---@param records { modname: string, destAbs: string, src: lde.rockspec.NativeModuleSpec }[]
 local function writeStaticObjects(ctx, records)
 	const staticlib = require("lde-core.package.staticlib")
-	const ccBin = lde.global.getCCBin()
+	const ccBin = toolchain.getCCBin()
 	for _, rec in ipairs(records) do
 		local dir = path.dirname(rec.destAbs)
 		const objDir = path.join(dir, staticlib.META_DIR, "obj", (rec.modname:gsub("[^%w]", "_")))
@@ -34,7 +35,7 @@ local function writeStaticObjects(ctx, records)
 			destAbs = rec.destAbs,
 			jitOS = jit.os,
 			makePath = ctx.makePath,
-			targetFlag = lde.global.getTargetFlag(),
+			targetFlag = toolchain.getTargetFlag(),
 			extVars = ctx.extVars,
 		}
 
@@ -83,7 +84,7 @@ function builtin.run(ctx)
 		if not fs.isdir(destDir) then fs.mkdirAll(destDir) end
 		staticRecords[#staticRecords + 1] = { modname = modname, destAbs = destAbs, src = src }
 
-		lde.global.ensureMingw()
+		mingw.ensureMingw()
 		const gccArgs = native.gccArgs(src, {
 			packageDir = ctx.dir,
 			modulesDir = ctx.modulesDir,
@@ -91,14 +92,14 @@ function builtin.run(ctx)
 			destAbs = destAbs,
 			jitOS = jit.os,
 			makePath = ctx.makePath,
-			targetFlag = lde.global.getTargetFlag(),
+			targetFlag = toolchain.getTargetFlag(),
 			extVars = ctx.extVars,
 		})
 
 		-- Async mode (the install build pass): spawn gcc without blocking so
 		-- independent rocks compile concurrently; the caller polls and then runs
 		-- the finalizer below.
-		local ccBin = lde.global.getCCBin()
+		local ccBin = toolchain.getCCBin()
 		const spawnOpts = { env = ctx.toolchainEnv(), stdout = "pipe", stderr = "pipe" }
 		if asyncBuild.isActive() then
 			local child, serr = process.spawn(ccBin, gccArgs, spawnOpts)
