@@ -42,6 +42,8 @@ test.it("every command has help, which `lde help` lists", function()
 	test.includes(help, "--branch")
 	test.equal(succeed({ "help", "add" }), help)
 	test.includes(succeed({ "help", "i" }), "lde install")
+	test.includes(succeed({ "help", "options" }), "-C, --cwd <dir>")
+	test.includes(succeed({ "compile", "--target", "list" }), "windows-x86-64\n")
 end)
 
 test.it("shows the version", function()

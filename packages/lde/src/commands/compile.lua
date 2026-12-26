@@ -93,6 +93,7 @@ local function run(args)
 	const isJson = args:flag("json")
 	const hasTimings = args:flag("timings") or isJson
 	const chosenFile, targetName, isShared = args:option("outfile"), args:option("target"), args:flag("shared")
+	if targetName == "list" then return print(table.concat(targetNames(), "\n")) end
 	-- What is wrong with the options is said before anything is built.
 	const target = targetName and findTarget(targetName, isShared) or nil
 	const pkg = project.open()
@@ -117,16 +118,17 @@ end
 return {
 	name = "compile",
 	usage = "lde compile [--outfile <path>] [--target <target>] [--shared] [--timings [--json]]",
-	description = "Compile the current project into a single executable, or a shared library with --shared.",
+	description = "Compile the project into one executable, an app, a web page or a library.",
 	options = {
-		{ name = "--outfile", value = "path", kind = "file", text = "Output path (defaults to ./<project-name>)" },
-		{ name = "--shared", text = "Build a shared library (.so/.dll/.dylib) exporting the project's ---@export functions" },
+		{ name = "--outfile", value = "path", kind = "file", text = "Where to put it. By default ./ and the name of the project" },
+		{ name = "--shared", text = "Make a library for C out of the functions with ---@export" },
 		{
 			name = "--target", value = "target", choices = targetNames(),
-			text = "Cross-compile for a release target (" .. table.concat(targetNames(), ", ") .. "); defaults to the host",
+			text = "Compile for another system, like web, windows-x86-64, macos-aarch64 or android-aarch64-apk. "
+				.. "`--target list` shows all",
 		},
-		{ name = "--timings", text = "Write a build timings HTML report to target/timings.html" },
-		{ name = "--json", text = "With --timings: write the report as JSON (target/timings.json) instead of HTML" },
+		{ name = "--timings", text = "Write target/timings.html, which shows what took how long" },
+		{ name = "--json", text = "With --timings: write target/timings.json instead" },
 	},
 	run = run,
 }

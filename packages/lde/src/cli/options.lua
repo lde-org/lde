@@ -5,20 +5,18 @@ const options = {}
 ---@type lde.CommandOption[]
 options.everywhere = {
 	{ name = "--help", text = "Show help" },
-	{ name = "--version", text = "Show the lde version" },
-	{ name = "-v", text = "Show the lde version (alias for --version)" },
-	{ name = "--cwd", value = "dir", kind = "directory", text = "Change working directory before running" },
-	{ name = "-C", value = "dir", kind = "directory", text = "Change working directory (alias for --cwd)" },
-	{ name = "--tree", value = "dir", kind = "directory", text = "Use <dir> as the global lde directory" },
+	{ name = "--version", short = "-v", text = "Show the version of lde" },
+	{ name = "--cwd", short = "-C", value = "dir", kind = "directory", text = "Run in another directory" },
+	{ name = "--tree", value = "dir", kind = "directory", text = "Use another directory than ~/.lde" },
 	{ name = "--trust", text = "Let all build scripts run compilers and commands, without asking" },
-	{ name = "--verbose", text = "Stream full build/install output (default: compact progress + summary)" },
+	{ name = "--verbose", text = "Show all that builds and installs print" },
 }
 
 ---@type lde.CommandOption[]
 options.withoutCommand = {
-	{ name = "--lua", text = "Run the lde binary as a plain Lua interpreter" },
-	{ name = "-e", value = "code", text = "Run a Lua expression in the project context" },
-	{ name = "--setup", text = "Set up PATH and install helper binaries" },
+	{ name = "--lua", text = "Behave like the plain Lua interpreter" },
+	{ name = "-e", value = "code", text = "Run Lua code, with the packages of the project" },
+	{ name = "--setup", text = "Set up PATH and install ldx" },
 	{ name = "--update-path", text = "Add lde's directories to PATH" },
 	{ name = "--ensure-mingw", text = "Install the MinGW toolchain (Windows)" },
 }
