@@ -1,0 +1,11 @@
+const test = require("lde-test")
+const console = require("lde-core.console")
+const env = require("env")
+
+test.it("a path is shown the way one would type it", function()
+	const here = assert(env.cwd())
+	test.equal(console.path(here), ".")
+	test.equal(console.path(here .. "/src/init.lua"), "src/init.lua")
+	test.equal(console.path(here .. "-other/file"):sub(-11), "-other/file")
+	test.equal(console.path("/somewhere/else"), "/somewhere/else")
+end)
