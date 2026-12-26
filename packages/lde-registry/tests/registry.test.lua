@@ -65,6 +65,38 @@ test.it("reads a package of the local copy", function()
 	fs.rmdir(dir)
 end)
 
+test.it("replaces the copy of another registry, and always asks one on this machine", function()
+	local cloned, pulls = {}, 0 ---@type string[], integer
+	const here = path.join(env.tmpdir(), "own registry")
+	fs.mkdirAll(here)
+	const registry, dir = create({
+		---@param url string
+		---@param place string
+		clone = function(url, place)
+			cloned[#cloned + 1] = url
+			fs.mkdirAll(path.join(place, ".git"))
+			-- As git writes it: with quotes and two backslashes where they are needed.
+			const text = url:find("\\", 1, true) and '"' .. url:gsub("\\", "\\\\") .. '"' or url
+			fs.write(path.join(place, ".git", "config"), '[core]\n\tbare = false\n[remote "origin"]\n\turl = ' .. text .. "\n")
+			fs.write(path.join(place, ".git", "FETCH_HEAD"), "")
+			return { updateSubmodules = || -> nil, pull = || -> nil, free = || -> nil }
+		end,
+		open = || -> { updateSubmodules = || -> nil, free = || -> nil, pull = function() pulls += 1 end },
+	})
+	--- Each command of lde is a process of its own.
+	---@param url string
+	local function sync(url)
+		Registry.new({
+			dirFn = || -> dir, url = url, git = registry.git, decodeJson = registry.decodeJson, raise = registry.raise,
+		}):sync()
+	end
+	const official = "https://example.com/registry"
+	for _, url in ipairs({ official, official, here, here, official }) do sync(url) end
+	test.deepEqual(cloned, { official, here, official })
+	test.equal(pulls, 1)
+	fs.rmdir(dir)
+end)
+
 test.it("makes a copy once, and leaves nothing behind if that fails", function()
 	local clones = 0
 	const git = {

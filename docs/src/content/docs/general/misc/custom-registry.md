@@ -15,6 +15,8 @@ Create or edit `~/.lde/config.json`:
 }
 ```
 
+It can also be a directory on your machine, as long as it is a git repository. lde then looks for changes each time.
+
 The registry must follow the same structure as the [official registry](https://github.com/lde-org/registry): a `packages/` directory containing JSON portfiles.
 
 ## Hosting a private registry

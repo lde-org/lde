@@ -21,7 +21,7 @@
 		"util": {
 			"path": "../util"
 		},
-		"curl-sys": { "version": "^0.1.10" },
+		"curl-sys": { "version": "^0.1.11" },
 		"semver": { "version": "^0.1.0" },
 		"lde-test": {
 			"path": "../lde-test"

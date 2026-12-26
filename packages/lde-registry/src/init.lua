@@ -45,9 +45,19 @@ function Registry:getDir()
 	return self.dirFn()
 end
 
+--- Where a local copy is from.
+---@param dir string
+---@return string?
+local function readOrigin(dir)
+	const config = fs.read(path.join(dir, ".git", "config"))
+	const url = config and config:match('%[remote "origin"%][^%[]-url%s*=%s*([^\r\n]+)')
+	return url and (url:gsub('^"(.*)"%s*$', "%1"):gsub("\\\\", "\\"))
+end
+
 ---@private
 ---@param dir string
-function Registry:clone(dir)
+---@param isReplacing boolean # The copy of another registry.
+function Registry:clone(dir, isReplacing)
 	-- Several processes may start together without a local copy. Each clones beside its place, and the first one
 	-- moves its clone there: nobody ever sees half of one.
 	const staging = dir .. ".tmp" .. uniqueSuffix()
@@ -59,6 +69,7 @@ function Registry:clone(dir)
 	repo:updateSubmodules()
 	-- Windows does not move a directory with open files.
 	repo:free()
+	if isReplacing then fs.rmdir(dir) end
 	if fs.move(staging, dir) then return end
 	fs.rmdir(staging)
 	if not fs.exists(dir) then self.raise("Failed to move the cloned lde registry into " .. dir) end
@@ -70,10 +81,13 @@ function Registry:sync()
 	self.isSynced = true
 
 	const dir = self:getDir()
-	if not fs.exists(dir) then return self:clone(dir) end
+	if not fs.exists(dir) then return self:clone(dir, false) end
+	const origin = readOrigin(dir)
+	if origin and origin ~= self.url then return self:clone(dir, true) end
 	-- Each fetch of git writes this file.
 	const lastFetch = fs.stat(path.join(dir, ".git", "FETCH_HEAD"))
-	if lastFetch and os.time() - lastFetch.modifyTime < MAX_AGE then return end
+	-- A registry on this machine costs nothing to ask, and whoever has one is working on it.
+	if lastFetch and not fs.isdir(self.url) and os.time() - lastFetch.modifyTime < MAX_AGE then return end
 	const repo = self.git().open(dir)
 	if repo then repo:pull() end
 end
