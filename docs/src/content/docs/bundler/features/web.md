@@ -163,12 +163,12 @@ web.window.document.title = "Example"
 local canvas = web.window.document:createElement("canvas")
 canvas:addEventListener("click", function(event) print(event.clientX) end)
 local url = web.new(web.window.URL, "https://example.com/some/page")
-local response = web.await(web.window.fetch("data.json"))
+local response = web.window.fetch("data.json"):await()
 ```
 
 Numbers, strings, booleans, functions, `nil` and tables become what they are in JavaScript, and an
-exception is an error. Everything else is an object, whose lists start at 0. `web.await` lets go of the
-page like `web.poll` does. In a worker, `web.window` has what there is in one, so no `document`.
+exception is an error. Everything else is an object, whose lists start at 0. `:await()` waits for a promise, and
+lets go of the page meanwhile like `web.poll` does. In a worker, `web.window` has what there is in one, so no `document`.
 
 This looks up every name when it is used, which takes about a microsecond. Declare what is called often
 once, like a function of C. That is as fast as one:
