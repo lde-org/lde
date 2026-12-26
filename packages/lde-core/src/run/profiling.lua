@@ -3,7 +3,7 @@
 const ansi = require("ansi")
 const env = require("env")
 const fs = require("fs")
-const luaprof = require("luaprof")
+const prof = require("prof")
 const console = require("lde-core.base.console")
 const highlight = require("lde-core.base.highlight")
 const verbosity = require("lde-core.base.verbosity")
@@ -25,7 +25,7 @@ local function shorten(location)
 	return (location:gsub("^target([/\\])[^/\\]+[/\\]", "src%1"))
 end
 
----@param site luaprof.AbortSite
+---@param site prof.AbortSite
 local function printAbort(site)
 	print(("%s: %s at %s:%d - %s"):format(ansi.colorize("yellow", "jit"), ansi.colorize("red", "aborted"),
 		shorten(console.path(site.file)), site.line, ansi.colorize("yellow", site.reason)))
@@ -34,7 +34,7 @@ end
 --- Tells about code that could not be compiled while the program runs, without a summary at the end.
 ---@param state lua.State
 function profiling.watchAborts(state)
-	luaprof.start(state, { jit = true, onAbort = printAbort })
+	prof.start(state, { jit = true, onAbort = printAbort })
 end
 
 ---@param what string
@@ -50,12 +50,12 @@ local function save(what, file, content, err)
 	end
 end
 
----@param profile luaprof.Profile
+---@param profile prof.Profile
 ---@param title string?
 ---@param options lde.ProfilingOptions
 local function show(profile, title, options)
 	if not verbosity.isQuiet then
-		io.write(luaprof.report(profile, {
+		io.write(prof.report(profile, {
 			cpu = options.cpu == true,
 			memory = options.memory == true,
 			style = ansi.colorize,
@@ -64,10 +64,10 @@ local function show(profile, title, options)
 		}))
 	end
 	if options.memoryGraph then
-		save("Memory graph", options.memoryGraph, luaprof.memoryGraph(profile, title, { shorten = shorten }))
+		save("Memory graph", options.memoryGraph, prof.memoryGraph(profile, title, { shorten = shorten }))
 	end
-	if options.flamegraph then save("Flamegraph", options.flamegraph, luaprof.flamegraph(profile, title, { shorten = shorten })) end
-	if options.json then save("Profile", options.json, luaprof.toJson(profile)) end
+	if options.flamegraph then save("Flamegraph", options.flamegraph, prof.flamegraph(profile, title, { shorten = shorten })) end
+	if options.json then save("Profile", options.json, prof.toJson(profile)) end
 end
 
 --- Files are asked for by name, so they are written even while lde is quiet.
@@ -81,8 +81,8 @@ end
 ---@return unknown result # What the program returned, or the error.
 function profiling.run(state, source, chunkName, args, cwd, options)
 	-- Before the session starts, so that the program's own bytecode is not counted.
-	const chunk, compileError = luaprof.compile(state, source, chunkName)
-	const session, startError = luaprof.start(state, {
+	const chunk, compileError = prof.compile(state, source, chunkName)
+	const session, startError = prof.start(state, {
 		cpu = options.cpu or options.flamegraph ~= nil or options.json ~= nil,
 		memory = options.memory or options.memoryGraph ~= nil,
 		jit = options.jit,

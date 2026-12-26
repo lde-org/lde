@@ -30,7 +30,7 @@
 		},
 		"git2-sys": { "version": "^0.2.4" },
 		"rocked": { "version": "^0.1.0" },
-		"luaprof": { "version": "^0.1.0" },
+		"prof": { "version": "^0.1.0" },
 		"lde-registry": {
 			"path": "../lde-registry"
 		},
