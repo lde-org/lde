@@ -70,6 +70,9 @@ local function readSections(view)
 	return view:array(Section, offset, count, "ELF section header"), count
 end
 
+--- What each library has to start and end it. The linkers of FreeBSD and Alpine export them as well.
+const OF_THE_LINKER = { _init = true, _fini = true } ---@type table<string, true>
+
 ---@param symbol lde_elf64_symbol
 ---@return boolean
 local function isExported(symbol)
@@ -100,7 +103,7 @@ local function readSymbols(view, table, names, isWanted)
 		const symbol = symbols[index]
 		const kind = KINDS[symbol.info & 15]
 		const name = kind and isWanted(symbol) and view:name(namesOffset + symbol.name, namesEnd)
-		if name then exports[name] = kind end
+		if name and not OF_THE_LINKER[name] then exports[name] = kind end
 	end
 	return exports
 end

@@ -5,6 +5,7 @@ const process = require("process")
 
 const console = require("lde-core.base.console")
 const dirs = require("lde-core.home.dirs")
+const shell = require("lde-core.native.shell")
 
 ---@param command string
 ---@return string? output # Nothing if it failed.
@@ -73,7 +74,7 @@ local function installLdx()
 	const isWindows = jit.os == "Windows"
 	const file = path.join(dirs.getDir(), isWindows and "ldx.cmd" or "ldx")
 	fs.mkdirAll(dirs.getDir())
-	fs.write(file, isWindows and "@echo off\r\nlde x %*\r\n" or '#!/bin/sh\nexec lde x "$@"\n')
+	fs.write(file, isWindows and "@echo off\r\nlde x %*\r\n" or "#!" .. shell.getShellPath() .. '\nexec lde x "$@"\n')
 	if jit.os ~= "Windows" then
 		if not fs.chmod(file, 0x1ed) then console.warning("Failed to make ldx executable") end
 	end

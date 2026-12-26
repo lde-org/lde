@@ -65,7 +65,7 @@ end)
 test.it("a program without an extension may be Lua or something else", function()
 	if jit.os == "Windows" then return end
 	const package, dir = project.create("tools", {}, {
-		["tool"] = "#!/usr/bin/env lua\nreturn 'lua'", ["shell"] = "#!/bin/sh\nexit 3\n",
+		["tool"] = "#!/usr/bin/env lua\nreturn 'lua'", ["shell"] = "#!" .. require("lde-core.native.shell").getShellPath() .. "\nexit 3\n",
 	})
 	fs.chmod(path.join(dir, "shell"), 0x1ed)
 	test.deepEqual({ runPackage.file(package, path.join(dir, "tool")) }, { true, "lua" })

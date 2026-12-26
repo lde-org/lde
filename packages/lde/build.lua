@@ -30,7 +30,7 @@ end
 
 ---@return string?
 local function getRelease()
-	if known.env then return build:env("LDE_RELEASE") end
+	if known.env then return known.env(known, "LDE_RELEASE") end
 	return os.getenv("LDE_RELEASE")
 end
 

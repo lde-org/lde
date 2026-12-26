@@ -10,11 +10,12 @@ const uniqueSuffix = require("util.system").uniqueSuffix
 const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
 const cache = require("lde-core.fetch.cache")
+const shell = require("lde-core.native.shell")
 const toolchain = require("lde-core.native.toolchain")
 
 const NAMES = { "cc", "gcc", "clang", "c++", "g++", "clang++" }
 
-const COMPILER = [[#!/bin/sh
+const COMPILER = [[#!%s
 for argument in "$@"; do
 	case "$argument" in
 		-shared|-bundle|-dynamiclib) exec "%s" "$@" "%s"%s ;;
@@ -23,7 +24,7 @@ done
 exec "%s" "$@"
 ]]
 
-const INTERPRETER = [[#!/bin/sh
+const INTERPRETER = [[#!%s
 exec "%s" --lua "$@"
 ]]
 
@@ -53,12 +54,12 @@ function shims.get(luajitDir)
 	const stub = path.join(luajitDir, "lib", "liblde_stub.a")
 	-- A rock may bring a function of a newer Lua itself. The first one is taken.
 	const flags = jit.os == "OSX" and "" or " -Wl,--allow-multiple-definition"
-	const chosen = toolchain.getCCBin()
-	const files = { lua = INTERPRETER:format(env.execPath() or "lde") } ---@type table<string, string>
+	const chosen, sh = toolchain.getCCBin(), shell.getShellPath()
+	const files = { lua = INTERPRETER:format(sh, env.execPath() or "lde") } ---@type table<string, string>
 	files.luajit = files.lua
 	for _, name in ipairs({ chosen, unpack(NAMES) }) do
 		const program = find(name)
-		if program then files[path.basename(name)] = COMPILER:format(program, stub, flags, program) end
+		if program then files[path.basename(name)] = COMPILER:format(sh, program, stub, flags, program) end
 	end
 
 	const all = {} ---@type string[]

@@ -33,8 +33,11 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Layers
         run: lde -C tools/layers run
-      # lye reads the types of dependencies from target/.
+      # lye reads the types of dependencies from target/. The lde of this commit installs them, as the nightly may know
+      # less about its manifests.
       - name: Install dependencies
-        run: for package in packages/*/ tools/{benchmarks,crater,fuzz,harness,layers}/; do lde -C "$package" sync; done
+        run: |
+          lde -C packages/lde run -- compile --outfile "$RUNNER_TEMP/bin/lde-new"
+          for package in packages/*/ tools/{benchmarks,crater,fuzz,harness,layers}/; do "$RUNNER_TEMP/bin/lde-new" -C "$package" sync; done
       - name: Types
         run: lye check packages tools
