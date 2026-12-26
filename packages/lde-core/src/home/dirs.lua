@@ -1,80 +1,65 @@
---- Global lde directory layout and user-level paths.
-
+--- Where lde keeps things.
+const env = require("env")
 const fs = require("fs")
-local path = require("path")
-const util = require("util")
+const path = require("path")
 
-local M = {}
+const dirs = {}
 
-function M.sanitize(s)
-	if not s then return "" end
-	return (string.gsub(s, "[^%w_%-]", "_"))
+--- As a part of a file name.
+---@param text string?
+---@return string
+function dirs.sanitize(text)
+	return text and (text:gsub("[^%w_%-]", "_")) or ""
 end
 
----@type string?
-local dirOverride = nil
+local override ---@type string?
 
+--- What --tree says: tools, caches and settings are there instead.
 ---@param dir string?
-function M.setDir(dir)
-	dirOverride = dir
+function dirs.setDir(dir)
+	override = dir
 end
 
---- The lde dir in use: the --tree override when one was passed, otherwise the
---- user dir (see getUserDir). Defaulting to getUserDir keeps every cache and
---- tool under one home while --tree still redirects the whole tree elsewhere.
-function M.getDir()
-	if dirOverride then return dirOverride end
-	return M.getUserDir()
+---@return string
+function dirs.getDir()
+	return override or dirs.getUserDir()
 end
 
---- The user-level lde directory, independent of any --tree override. Set via
---- the LDE_HOME env var when present (its value is the lde dir itself),
---- otherwise ~/.lde (see util.ldeHome). Global registry metadata (the luarocks
---- manifest, the resolved-URL cache) lives here so per-tree installs share it
---- instead of re-downloading per tree.
-function M.getUserDir()
-	return util.ldeHome()
+--- What does not depend on --tree: the lists of LuaRocks, say, which are the same for all trees.
+---@return string
+function dirs.getUserDir()
+	const own = env.var("LDE_HOME")
+	if own and own ~= "" then return own end
+	for _, variable in ipairs({ "HOME", "USERPROFILE" }) do
+		const home = env.var(variable)
+		if home and home ~= "" then return path.join(home, ".lde") end
+	end
+	return ".lde"
 end
 
-function M.getConfigPath()
-	return path.join(M.getDir(), "config.json")
-end
+function dirs.getConfigPath() return path.join(dirs.getDir(), "config.json") end
 
-function M.getCacheDir()
-	return path.join(M.getDir(), "cache")
-end
+function dirs.getCacheDir() return path.join(dirs.getDir(), "cache") end
 
-function M.getGitCacheDir()
-	return path.join(M.getDir(), "git")
-end
+function dirs.getGitCacheDir() return path.join(dirs.getDir(), "git") end
 
-function M.getTarCacheDir()
-	return path.join(M.getDir(), "tar")
-end
+function dirs.getTarCacheDir() return path.join(dirs.getDir(), "tar") end
 
-function M.getRockspecCacheDir()
-	return path.join(M.getDir(), "rockspecs")
-end
+function dirs.getRockspecCacheDir() return path.join(dirs.getDir(), "rockspecs") end
 
-function M.getToolsDir()
-	return path.join(M.getDir(), "tools")
-end
+function dirs.getToolsDir() return path.join(dirs.getDir(), "tools") end
 
-function M.getMingwDir()
-	return path.join(M.getDir(), "mingw")
-end
+--- The compiler for Windows.
+function dirs.getMingwDir() return path.join(dirs.getDir(), "mingw") end
 
---- The clang which compiles C code for the web.
-function M.getWasmDir()
-	return path.join(M.getDir(), "wasm")
-end
+--- The compiler for the web.
+function dirs.getWasmDir() return path.join(dirs.getDir(), "wasm") end
 
---- Makes the directories which others expect to be there. LDE_HOME or --tree may name a path whose
---- parents are missing, too.
-function M.createAll()
-	for _, dir in ipairs({ M.getGitCacheDir(), M.getTarCacheDir(), M.getRockspecCacheDir(), M.getToolsDir() }) do
+--- Makes the directories which others expect to be there.
+function dirs.createAll()
+	for _, dir in ipairs({ dirs.getGitCacheDir(), dirs.getTarCacheDir(), dirs.getRockspecCacheDir(), dirs.getToolsDir() }) do
 		if not fs.exists(dir) then fs.mkdirAll(dir) end
 	end
 end
 
-return M
+return dirs

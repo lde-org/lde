@@ -57,10 +57,7 @@ end
 ---@field order lde.install.Node[]?
 ---@field failures lde.install.Node[]? # nodes whose download/extract failed
 
----@class lde.install.DeferredBuild
----@field poll fun(): boolean? # true once the spawned build finished, nil while still running
----@field finalize fun(): boolean?, string? # waits for the build, verifies it, and stamps; true on success
----@field lock dirlock.Lock? # build lock held until finalize (heartbeat target)
+---@alias lde.install.DeferredBuild lde.build.Deferred
 
 ---@class lde.install.ContentPlan
 ---@field kind "src"|"git"|"archive"|"clone"

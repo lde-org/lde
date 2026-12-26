@@ -1,13 +1,13 @@
+--- lde.lock: which commit, archive or version each dependency was installed from.
 const fs = require("fs")
-const json = require("json")
 const util = require("util")
 
-const safeJson = require("lde-core.base.json")
 const errors = require("lde-core.base.error")
+const json = require("lde-core.base.json")
 
 ---@class lde.Lockfile.Raw
 ---@field version "1"
----@field manifestHash string? # hash of lde.json's dependency declarations; a mismatch means the pins are stale
+---@field manifestHash string? # Of the dependencies which lde.json had then.
 ---@field dependencies table<string, lde.Dependency>
 
 ---@class lde.Lockfile
@@ -16,55 +16,49 @@ const errors = require("lde-core.base.error")
 const Lockfile = {}
 Lockfile.__index = Lockfile
 
----@param p string
-function Lockfile.open(p)
-	local content = fs.read(p)
-	if not content then
+--- A broken one is like none: the next install writes it again.
+---@param file string
+---@return lde.Lockfile?
+function Lockfile.open(file)
+	const raw = json.read(file)
+	if not raw then return nil end
+	if raw.version ~= "1" or type(raw.dependencies) ~= "table" then
+		if raw.version ~= nil and raw.version ~= "1" then
+			errors.raise("Unsupported lockfile version: " .. tostring(raw.version))
+		end
 		return nil
 	end
-
-	-- A corrupt lockfile is treated as absent so the next install regenerates it instead of crashing every command on the package.
-	const decoded = safeJson.decode(content)
-	if not decoded then
-		return nil
-	end
-
-	return setmetatable({ path = p, raw = decoded }, Lockfile)
+	return setmetatable({ path = file, raw = raw --[[@as lde.Lockfile.Raw]] }, Lockfile)
 end
 
----@param p string
+---@param file string
 ---@param dependencies table<string, lde.Dependency>
-function Lockfile.new(p, dependencies)
-	return setmetatable({
-		path = p,
-		raw = {
-			version = "1",
-			dependencies = dependencies
-		}
-	}, Lockfile)
+---@return lde.Lockfile
+function Lockfile.new(file, dependencies)
+	return setmetatable({ path = file, raw = { version = "1", dependencies = dependencies } }, Lockfile)
 end
 
+---@return boolean isWritten
 function Lockfile:save()
-	local content = json.encode(self.raw)
-	return fs.write(self.path, content)
+	return fs.write(self.path, json.encode(self.raw))
 end
 
-function Lockfile:getVersion()
-	return self.raw.version
-end
-
+---@return table<string, lde.Dependency>
 function Lockfile:getDependencies()
-	if self:getVersion() ~= "1" then
-		errors.raise("Unsupported lockfile version: " .. tostring(self.raw.version))
-	end
 	return self.raw.dependencies
 end
 
---- The manifest fields the lockfile hash covers. A full Config satisfies it; tests can pass only the declarations they compare.
----@alias lde.Lockfile.ManifestHashInput { dependencies: lde.Package.Config.Dependencies?, devDependencies: lde.Package.Config.Dependencies?, features: lde.Package.Config.FeatureDeclarations? }
+---@param name string
+---@return lde.Dependency?
+function Lockfile:getDependency(name)
+	return self.raw.dependencies[name]
+end
 
---- Any change to `dependencies`, `devDependencies`, or `features` invalidates the lockfile's pins; `json.encode` sorts keys it hasn't decoded, so the hash is stable regardless of manifest key order.
+---@alias lde.Lockfile.ManifestHashInput { dependencies: table<string, lde.Dependency>?, devDependencies: table<string, lde.Dependency>?, features: lde.FeatureDeclarations? }
+
+--- Of all that changes what gets installed.
 ---@param config lde.Lockfile.ManifestHashInput
+---@return string
 function Lockfile.manifestHash(config)
 	return util.hash(json.encode({
 		dependencies = config.dependencies or {},
@@ -78,19 +72,11 @@ function Lockfile:setManifestHash(hash)
 	self.raw.manifestHash = hash
 end
 
---- A stale lockfile must not pin resolution: a dep switched from git to registry
---- would keep installing the old source. Lockfiles written before the hash existed
---- count as stale, so they re-resolve once and get rewritten with a hash.
+--- Whether lde.json asks for something else by now. What such a lockfile says must not be used.
 ---@param config lde.Lockfile.ManifestHashInput
 ---@return boolean
 function Lockfile:isStale(config)
 	return self.raw.manifestHash ~= Lockfile.manifestHash(config)
-end
-
----@param name string
----@return lde.Dependency?
-function Lockfile:getDependency(name)
-	return self:getDependencies()[name]
 end
 
 return Lockfile

@@ -2,6 +2,7 @@ const sea = require("sea")
 const fs = require("fs")
 const path = require("path")
 
+const buildTarget = require("lde-core.base.target")
 const install = require("lde-core.install")
 const build = require("lde-core.build")
 const builder = require("lde-core.native.builder")
@@ -357,8 +358,7 @@ local function bundlePackage(package, opts)
 
 	-- The build scripts and rockspec native modules read the current target, so the dependencies are built for it rather than for the host; the target is cleared again whatever happens.
 	if cross then
-		toolchain.setTarget(target)
-		features.setTarget(target)
+		buildTarget.set(target)
 	end
 	const ok, result = pcall(function()
 		install.dependencies(package)
@@ -373,8 +373,7 @@ local function bundlePackage(package, opts)
 		})
 	end)
 	if cross then
-		toolchain.setTarget(nil)
-		features.setTarget(nil)
+		buildTarget.set(nil)
 	end
 	if not ok then error(result, 0) end
 	return result

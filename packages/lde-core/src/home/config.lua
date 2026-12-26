@@ -1,57 +1,37 @@
-const fs = require("fs")
-const json = require("json")
+--- The settings of the user, in the config.json of lde's directory.
+const dirs = require("lde-core.home.dirs")
+const json = require("lde-core.base.json")
 
 ---@class lde.global.Config.GitHub
----@field clientId string? # GitHub OAuth App client ID for device-flow login
----@field apiUrl string? # GitHub API base URL (enterprise or tests)
+---@field clientId string? # Of the GitHub app which `lde login` uses.
+---@field apiUrl string?
 
 ---@class lde.global.Config
----@field registry string # Registry URL
+---@field registry string # URL
 ---@field github lde.global.Config.GitHub?
-const Config = {}
-Config.__index = Config
 
----@param conf lde.global.Config
-function Config.new(conf)
-	return setmetatable(conf, Config) --[[@as lde.global.Config]]
+const DEFAULT_REGISTRY = "https://github.com/lde-org/registry"
+
+---@param value unknown
+---@return string?
+local function asString(value)
+	return type(value) == "string" and value or nil
 end
 
----@type lde.global.Config?
-local cache = nil
+local config ---@type lde.global.Config?
 
-const defaults = Config.new({
-	registry = "https://github.com/lde-org/registry"
-})
-
-const dirs = require("lde-core.home.dirs")
-
+--- What is missing or wrong in the file is the default.
 ---@return lde.global.Config
 local function getConfig()
-	if cache then return cache end
-
-	const configPath = dirs.getConfigPath()
-
-	if not fs.exists(configPath) then
-		cache = defaults
-		return cache
-	end
-
-	const content = fs.read(configPath)
-	const ok, data = pcall(json.decode, content or "")
-	if not ok or type(data) ~= "table" then
-		cache = defaults
-		return cache
-	end
-
-	cache = Config.new({
-		registry = type(data.registry) == "string" ? data.registry : defaults.registry,
-		github = type(data.github) == "table" ? {
-			clientId = type(data.github.clientId) == "string" ? data.github.clientId : nil,
-			apiUrl = type(data.github.apiUrl) == "string" ? data.github.apiUrl : nil,
-		} : nil,
-	})
-
-	return cache
+	if config then return config end
+	const settings = json.read(dirs.getConfigPath()) or {}
+	const github = json.asObject(settings.github)
+	const loaded = {
+		registry = asString(settings.registry) or DEFAULT_REGISTRY,
+		github = github and { clientId = asString(github.clientId), apiUrl = asString(github.apiUrl) } or nil,
+	}
+	config = loaded
+	return loaded
 end
 
 return getConfig

@@ -1,74 +1,51 @@
---- LuaRocks' `cmake` backend.
-
+--- The backend `cmake`.
 const fs = require("fs")
-local path = require("path")
-const process = require("process")
+const path = require("path")
 
-const declared = require("lde-core.build.rock.declared")
+const context = require("lde-core.build.rock.context")
+const execute = require("lde-core.build.rock.execute")
+const files = require("lde-core.build.rock.files")
 
-local cmake = {}
+const LIBRARIES = jit.os == "Windows" and "**.dll" or jit.os == "OSX" and "**.dylib" or "**.so"
 
----@param ctx lde.rockspec.BuildContext
----@return boolean?
----@return string?
-function cmake.run(ctx)
-	-- The build dir name is part of the rockspec contract: yuescript declares
-	-- install.lib = { "build.luarocks/yue.so" } and build.luarocks/yue.
-	local buildDir = path.join(ctx.dir, "build.luarocks")
-	local installDir = path.join(ctx.dir, "install.lde")
-	if not fs.isdir(buildDir) then fs.mkdirAll(buildDir) end
-	if not fs.isdir(installDir) then fs.mkdirAll(installDir) end
+---@type lde.build.RockBackend
+return {
+	---@param rockContext lde.build.RockContext
+	run = function(rockContext)
+		-- Rockspecs name files in a directory of this name (yuescript).
+		const buildDir = path.join(rockContext.dir, "build.luarocks")
+		const installDir = path.join(rockContext.dir, "install.lde")
+		fs.mkdirAll(buildDir)
+		fs.mkdirAll(installDir)
+		rockContext.variables.PREFIX = context.toPosix(installDir)
 
-	-- $(PREFIX) is the rock's own install dir, so the promote step below finds the
-	-- built shared libs.
-	const stdVars = ctx.stdVars
-	stdVars.PREFIX = ctx.makePath(installDir)
-
-	const configureArgs = {
-		"-H.", "-B" .. buildDir,
-		"-DLUA_BUILD_TYPE=System",
-		"-DWITH_LUA_ENGINE=LuaJIT",
-		"-DLUAJIT_INCLUDE_DIR=" .. path.join(ctx.luajitPath, "include"),
-		"-DLUAJIT_LIBRARIES=" .. path.join(ctx.luajitPath, "lib", "liblde_stub.a"),
-		"-DCMAKE_INSTALL_PREFIX=" .. installDir
-	}
-	for k, v in pairs(ctx.spec.build.variables or ctx.spec.build.build_variables or {}) do
-		configureArgs[#configureArgs + 1] = "-D" .. k .. "=" .. ctx.subst(v)
-	end
-
-	local code, _, stderr = process.exec("cmake", configureArgs, { cwd = ctx.dir })
-	if code ~= 0 then return nil, "cmake configure failed: " .. (stderr or "") end
-
-	code, _, stderr = process.exec("cmake", { "--build", buildDir, "--config", "Release" }, { cwd = ctx.dir })
-	if code ~= 0 then return nil, "cmake build failed: " .. (stderr or "") end
-
-	code, _, stderr = process.exec("cmake",
-		{ "--build", buildDir, "--target", "install", "--config", "Release" }, { cwd = ctx.dir })
-	if code ~= 0 then return nil, "cmake install failed: " .. (stderr or "") end
-
-	const soExt = jit.os == "Windows" ? "**.dll" : jit.os == "OSX" ? "**.dylib" : "**.so"
-	for rel in fs.scan(installDir, soExt) do
-		fs.copy(path.join(installDir, rel), path.join(ctx.modulesDir, path.basename(rel)))
-	end
-
-	-- A CMakeLists that installs programs drops them into install.lde/bin.
-	const installBinDir = path.join(installDir, "bin")
-	if fs.isdir(installBinDir) then
-		local iter = fs.readdir(installBinDir)
-		if iter then
-			for entry in iter do
-				if entry.type == "file" then
-					fs.copy(path.join(installBinDir, entry.name), path.join(ctx.outputDir, entry.name))
-				end
-			end
+		const configure = {
+			"-H.", "-B" .. buildDir,
+			"-DLUA_BUILD_TYPE=System",
+			"-DWITH_LUA_ENGINE=LuaJIT",
+			"-DLUAJIT_INCLUDE_DIR=" .. path.join(rockContext.luajitDir, "include"),
+			"-DLUAJIT_LIBRARIES=" .. path.join(rockContext.luajitDir, "lib", "liblde_stub.a"),
+			"-DCMAKE_INSTALL_PREFIX=" .. installDir,
+		}
+		const variables = rockContext.build.variables or rockContext.build.build_variables or {}
+		for name, value in pairs(variables) do
+			configure[#configure + 1] = "-D" .. name .. "=" .. context.expand(value, rockContext.variables)
 		end
-	end
 
-	local ok, err = declared.installAll(ctx)
-	if not ok then return nil, err end
+		const steps = { ---@type { name: string, args: string[] }[]
+			{ name = "configure", args = configure },
+			{ name = "build", args = { "--build", buildDir, "--config", "Release" } },
+			{ name = "install", args = { "--build", buildDir, "--target", "install", "--config", "Release" } },
+		}
+		for _, step in ipairs(steps) do
+			const err = execute(rockContext.dir, "cmake", step.args)
+			if err then return nil, "cmake " .. step.name .. " failed: " .. err end
+		end
 
-	fs.write(ctx.stampFile, ctx.buildStamp)
-	return true
-end
-
-return cmake
+		for library in fs.scan(installDir, LIBRARIES) do
+			fs.copy(path.join(installDir, library), path.join(rockContext.modulesDir, path.basename(library)))
+		end
+		files.copyPrograms(path.join(installDir, "bin"), rockContext.outputDir)
+		return true
+	end,
+}

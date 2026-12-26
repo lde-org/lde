@@ -13,7 +13,7 @@ P.bundle = require("lde-core.bundle")
 P.compile = require("lde-core.compile")
 P.bloat = require("lde-core.bundle.bloat")
 P.runTests = require("lde-core.testing")
-P.runBuildScript = require("lde-core.build.script")
+P.runBuildScript = function(self, dir) return pcall(build.run, self, dir) end
 P.runScript = require("lde-core.run.script").run
 P.runFile = function(self, ...) build.run(self) return run.file(self, ...) end
 P.runFilePrepared = run.file
@@ -22,9 +22,6 @@ P.createState = function(self, ...) build.run(self) install.dependencies(self) r
 P.getDependencyPath = function(self, ...) return require("lde-core.install.location")(self, ...) end
 P.open, P.openLDE, P.openRockspec = packages.open, packages.open, packages.openRock
 P.init = require("lde-core.scaffold")
-P.Config = require("lde-core.package.config")
-const native = require("lde-core.build.rock.native")
-P.nativeGccArgs, P.resolveExternalDeps = native.gccArgs, require("lde-core.build.rock.external").resolve
 return setmetatable({
 	Package = Package, Lockfile = require("lde-core.package.lockfile"), runtime = require("lde-core.run.runtime"),
 	error = require("lde-core.base.error"),

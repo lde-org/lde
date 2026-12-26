@@ -1,56 +1,58 @@
--- Build output is captured in memory and written to a deterministic temp log on failure; the path derives only from the output dir, so an async worker and its parent agree on it.
-
+--- What a build prints is kept in memory. It is only shown if the build fails, and written to a file then. The name
+--- of the file depends on nothing but the output directory, so that a worker and whoever started it agree on it.
+const env = require("env")
 const fs = require("fs")
 const path = require("path")
 const util = require("util")
 
----@class lde.buildLog.Capture
----@field parts string[]
----@field append fun(self: lde.buildLog.Capture, ...: string?) # buffer strings (e.g. child stdout/stderr)
----@field write fun(self: lde.buildLog.Capture, destPath: string): string # persist to the temp log file, returns its path
+const log = {}
 
----@type table<string, boolean> # sanitized package names already given a log dir
-const ensuredDirs = {}
+---@class lde.buildLog.Capture: lde.build.Capture
+---@field private parts string[]
+const Capture = {}
+Capture.__index = Capture
 
-const M = {}
-
-local function tmpDir()
-	if jit.os == "Windows" then
-		return os.getenv("TEMP") or os.getenv("TMP") or "."
+---@param ... string?
+function Capture:append(...)
+	for index = 1, select("#", ...) do
+		const text = (select(index, ...)) ---@type string?
+		if text and text ~= "" then self.parts[#self.parts + 1] = text end
 	end
-	return os.getenv("TMPDIR") or "/tmp"
 end
 
---- Both the build worker and the install scheduler can compute this, so the scheduler can reference the worker's log on failure.
----@param destPath string # the build output dir (target/<name>)
-function M.pathFor(destPath)
-	const name = path.basename(destPath) or "pkg"
-	const h = util.hash(destPath):sub(1, 8)
-	return path.join(tmpDir(), "lde-build-" .. name .. "-" .. h .. ".log")
+---@return string
+function Capture:getText()
+	return table.concat(self.parts)
+end
+
+---@param outputDir string
+---@return string file
+function Capture:write(outputDir)
+	const file = log.pathFor(outputDir)
+	fs.mkdirAll(path.dirname(file))
+	fs.write(file, self:getText())
+	return file
 end
 
 ---@return lde.buildLog.Capture
-function M.newCapture()
-	const c = { parts = {} }
-	function c:append(...)
-		for i = 1, select("#", ...) do
-			const s = select(i, ...)
-			if type(s) == "string" and s ~= "" then
-				self.parts[#self.parts + 1] = s
-			end
-		end
-	end
-	function c:write(destPath)
-		local p = M.pathFor(destPath)
-		local dir = path.dirname(p)
-		if not ensuredDirs[dir] then
-			fs.mkdirAll(dir)
-			ensuredDirs[dir] = true
-		end
-		fs.write(p, table.concat(self.parts))
-		return p
-	end
-	return c
+function log.newCapture()
+	return setmetatable({ parts = {} }, Capture)
 end
 
-return M
+---@param outputDir string
+---@return string
+function log.pathFor(outputDir)
+	const name = "lde-build-" .. path.basename(outputDir) .. "-" .. util.hash(outputDir):sub(1, 8) .. ".log"
+	return path.join(env.tmpdir(), name)
+end
+
+--- What to tell about a build that failed.
+---@param reason string
+---@param file string # The log.
+---@param text string # What is in it.
+---@return string
+function log.describe(reason, file, text)
+	return reason .. "\n  Full build output at " .. file .. (text ~= "" and "\n\n" .. text or "")
+end
+
+return log

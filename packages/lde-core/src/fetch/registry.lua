@@ -1,8 +1,6 @@
 --- The lde registry client, built on first use.
 
-local fs = require("fs")
 local path = require("path")
-local semver = require("semver")
 const util = require("util")
 
 const errors = require("lde-core.base.error")
@@ -25,9 +23,6 @@ local function getRegistry()
 		registered = require("lde-registry").new({
 			dirFn = function() return path.join(dirs.getDir(), "registry") end,
 			url = config().registry,
-			fs = fs --[[@as lde.RegistryFs]],
-			path = path --[[@as lde.RegistryPath]],
-			semver = semver --[[@as lde.RegistrySemver]],
 			git = git2,
 			decodeJson = require("lde-core.base.json").decode,
 			raise = errors.raise,

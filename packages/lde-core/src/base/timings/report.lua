@@ -1,148 +1,17 @@
---- Reporting side of the timings collector: the HTML/JSON writers, kept out of
---- the collection module so `require("lde-core.base.timings")` (loaded on every
---- install/run) does not pull a Gantt renderer and its templates.
+--- The page which `--timings` writes: when each part of a command ran, and how long.
 
----@type table<string, string>
-const KIND_COLORS = {
-	build = "#4c9be8",
-	download = "#e8764c",
-	bundle = "#b44ce8",
-	compile = "#e84c6b",
-}
+const KIND_COLORS = { build = "#4c9be8", download = "#e8764c", bundle = "#b44ce8", compile = "#e84c6b" } ---@type table<string, string>
+const OTHER_COLOR = "#8b94a3"
 
-local report = {}
+--- Seconds between two marks of the axis.
+const STEPS = { 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600 }
 
----@param seconds number
-local function formatDuration(seconds)
-	if seconds < 0.001 then return "<1ms" end
-	if seconds < 1 then return string.format("%.0fms", seconds * 1000) end
-	if seconds < 60 then return string.format("%.2fs", seconds) end
-	local m = math.floor(seconds / 60)
-	const s = seconds - m * 60
-	return string.format("%dm%02.1fs", m, s)
-end
-
----@param s string
-local function htmlEscape(s)
-	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
-end
-
----@param total number
-local function tickStep(total)
-	const target = total / 10
-	const steps = { 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600 }
-	for _, s in ipairs(steps) do
-		if s >= target then return s end
-	end
-	return math.ceil(target / 3600) * 3600
-end
-
----@param unitsList { start: number, end: number, lane: integer? }[]
-local function assignLanes(unitsList)
-	const laneEnds = {}
-	for _, u in ipairs(unitsList) do
-		local lane
-		for i = 1, #laneEnds do
-			if laneEnds[i] <= u.start then lane = i break end
-		end
-		if not lane then
-			lane = #laneEnds + 1
-		end
-		laneEnds[lane] = u["end"]
-		u.lane = lane - 1
-	end
-	return #laneEnds
-end
-
----@param data { startedAt: string, ldeVersion: string?, command: string?, package: string?, totalTime: number, maxParallelism: integer, summary: { units: integer }, units: { name: string, kind: string, start: number, end: number, duration: number }[] } # result of M.data()
-local function renderHTML(data)
-	local total = data.totalTime
-	if total <= 0 then total = 1 end
-	local unitsList = data.units
-	table.sort(unitsList, |a, b| -> a.start < b.start)
-	const lanes = assignLanes(unitsList)
-
-	const cards = {
-		{ v = formatDuration(data.totalTime), k = "Total time" },
-		{ v = tostring(data.maxParallelism), k = "Max parallelism" },
-		{ v = tostring(data.summary.units), k = "Units" },
-	}
-	local longest = nil
-	for _, u in ipairs(unitsList) do
-		if not longest or u.duration > longest.duration then longest = u end
-	end
-	if longest then
-		cards[#cards + 1] = { v = formatDuration(longest.duration), k = "Longest task" }
-	end
-	const cardHTML = {}
-	for _, c in ipairs(cards) do
-		cardHTML[#cardHTML + 1] = '<div class="card"><div class="v">'
-			.. htmlEscape(c.v) .. '</div><div class="k">' .. c.k .. "</div></div>"
-	end
-
-	local rows = {}
-	for i, u in ipairs(unitsList) do
-		rows[#rows + 1] = u
-	end
-	table.sort(rows, |a, b| -> a.duration > b.duration)
-	const tableHTML = {}
-	for i, u in ipairs(rows) do
-		local color = KIND_COLORS[u.kind] or "#8b94a3"
-		tableHTML[#tableHTML + 1] = "<tr><td>" .. i .. '</td><td>'
-			.. htmlEscape(u.name) .. '</td><td><span class="badge" style="background:'
-			.. color .. '">' .. htmlEscape(u.kind) .. "</span></td><td class=\"num\">"
-			.. formatDuration(u.start) .. '</td><td class="num">'
-			.. formatDuration(u.duration) .. "</td></tr>"
-	end
-
-	const step = tickStep(total)
-	const axis = {}
-	for t = 0, total, step do
-		local left = t / total * 100
-		axis[#axis + 1] = '<span style="left:' .. left .. '%">'
-			.. formatDuration(t) .. "</span>"
-	end
-	axis[#axis + 1] = '<span style="left:100%">' .. formatDuration(total) .. "</span>"
-
-	const gantt = {}
-	for _, u in ipairs(unitsList) do
-		local left = u.start / total * 100
-		local width = u.duration / total * 100
-		local color = KIND_COLORS[u.kind] or "#8b94a3"
-		local title = htmlEscape(u.name .. " · " .. formatDuration(u.duration))
-		gantt[#gantt + 1] = '<div class="row"><div class="rname" title="' .. title
-			.. '">' .. htmlEscape(u.name) .. '</div><div class="track"><div class="bar" '
-			.. 'style="left:' .. left .. '%;width:' .. width .. '%;background:' .. color .. '" '
-			.. 'title="' .. title .. '"><span>' .. htmlEscape(u.name) .. "</span></div></div></div>"
-	end
-
-	const legend = {}
-	for _, u in ipairs(unitsList) do
-		const key = u.kind
-		if not legend[key] then legend[key] = { color = KIND_COLORS[key] or "#8b94a3", count = 0, time = 0 } end
-		const l = legend[key]
-		l.count += 1
-		l.time += u.duration
-	end
-	const legendHTML = {}
-	for kind, l in pairs(legend) do
-		legendHTML[#legendHTML + 1] = '<span><i style="background:' .. l.color
-			.. '"></i>' .. htmlEscape(kind) .. " × " .. l.count .. " ("
-			.. formatDuration(l.time) .. ")</span>"
-	end
-
-	local title = "lde timings · " .. tostring(data.package or "")
-	const subtitleParts = { "Generated " .. htmlEscape(data.startedAt or "") }
-	if data.command then subtitleParts[#subtitleParts + 1] = "command: lde " .. htmlEscape(data.command) end
-	if data.ldeVersion then subtitleParts[#subtitleParts + 1] = "lde " .. htmlEscape(data.ldeVersion) end
-	const subtitle = table.concat(subtitleParts, " · ")
-
-	return [==[<!DOCTYPE html>
+const PAGE = [==[<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>]==] .. htmlEscape(title) .. [==[</title>
+<title>{{title}}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#0f1115;color:#d5dae3;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:28px 36px 64px}
@@ -174,20 +43,146 @@ td.num,th.num{text-align:right}
 </style>
 </head>
 <body>
-<h1>]==] .. htmlEscape(title) .. [==[</h1>
-<div class="sub">]==] .. subtitle .. [==[</div>
-<div class="cards">]==] .. table.concat(cardHTML) .. [==[</div>
+<h1>{{title}}</h1>
+<div class="sub">{{subtitle}}</div>
+<div class="cards">{{cards}}</div>
 <h2>Longest tasks</h2>
-<table><tr><th>#</th><th>Name</th><th>Kind</th><th class="num">Start</th><th class="num">Duration</th></tr>]==]
-		.. table.concat(tableHTML) .. [==[</table>
-<h2>Timeline (]==] .. lanes .. [==[ parallel lane(s))</h2>
-<div class="chart"><div class="axis"><div class="gutter"></div><div class="track">]==]
-		.. table.concat(axis) .. [==[</div></div>]==] .. table.concat(gantt) .. [==[</div>
-<div class="legend">]==] .. table.concat(legendHTML) .. [==[</div>
+<table><tr><th>#</th><th>Name</th><th>Kind</th><th class="num">Start</th><th class="num">Duration</th></tr>{{table}}</table>
+<h2>Timeline ({{lanes}} parallel lane(s))</h2>
+<div class="chart"><div class="axis"><div class="gutter"></div><div class="track">{{axis}}</div></div>{{chart}}</div>
+<div class="legend">{{legend}}</div>
 </body>
 </html>]==]
+
+const CARD = '<div class="card"><div class="v">{{value}}</div><div class="k">{{label}}</div></div>'
+const TABLE_ROW = '<tr><td>{{rank}}</td><td>{{name}}</td><td><span class="badge" style="background:{{color}}">{{kind}}</span></td>'
+	.. '<td class="num">{{start}}</td><td class="num">{{duration}}</td></tr>'
+const TICK = '<span style="left:{{left}}%">{{label}}</span>'
+const BAR = '<div class="row"><div class="rname" title="{{name}} · {{duration}}">{{name}}</div><div class="track">'
+	.. '<div class="bar" style="left:{{left}}%;width:{{width}}%;background:{{color}}" title="{{name}} · {{duration}}">'
+	.. "<span>{{name}}</span></div></div></div>"
+const LEGEND = '<span><i style="background:{{color}}"></i>{{kind}} × {{count}} ({{time}})</span>'
+
+---@param text string
+---@return string
+local function escape(text)
+	return (text:gsub("[&<>\"]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;" }))
 end
 
-report.renderHTML = renderHTML
+---@param template string
+---@param values table<string, string | number>
+---@return string
+local function fill(template, values)
+	return (template:gsub("{{(%w+)}}", |name| -> tostring(values[name])))
+end
 
-return report
+---@param seconds number
+---@return string
+local function formatDuration(seconds)
+	if seconds < 0.001 then return "<1ms" end
+	if seconds < 1 then return ("%.0fms"):format(seconds * 1000) end
+	if seconds < 60 then return ("%.2fs"):format(seconds) end
+	return ("%dm%04.1fs"):format(math.floor(seconds / 60), seconds % 60)
+end
+
+---@param kind string
+---@return string
+local function getColor(kind)
+	return KIND_COLORS[kind] or OTHER_COLOR
+end
+
+---@param report timings.Report
+---@param longest timings.FinishedUnit?
+---@return string
+local function renderCards(report, longest)
+	const cards = {
+		fill(CARD, { value = escape(formatDuration(report.totalTime)), label = "Total time" }),
+		fill(CARD, { value = report.maxParallelism, label = "Max parallelism" }),
+		fill(CARD, { value = report.summary.units, label = "Units" }),
+	}
+	if longest then
+		cards[#cards + 1] = fill(CARD, { value = escape(formatDuration(longest.duration)), label = "Longest task" })
+	end
+	return table.concat(cards)
+end
+
+---@param byDuration timings.FinishedUnit[]
+---@return string
+local function renderTable(byDuration)
+	const rows = {} ---@type string[]
+	for rank, unit in ipairs(byDuration) do
+		rows[rank] = fill(TABLE_ROW, {
+			rank = rank, name = escape(unit.name), color = getColor(unit.kind), kind = escape(unit.kind),
+			start = escape(formatDuration(unit.start)), duration = escape(formatDuration(unit.duration)),
+		})
+	end
+	return table.concat(rows)
+end
+
+---@param total number
+---@return string
+local function renderAxis(total)
+	local step = math.ceil(total / 36000) * 3600
+	for index = #STEPS, 1, -1 do
+		if STEPS[index] >= total / 10 then step = STEPS[index] end
+	end
+	const ticks = {} ---@type string[]
+	for time = 0, total, step do
+		ticks[#ticks + 1] = fill(TICK, { left = time / total * 100, label = escape(formatDuration(time)) })
+	end
+	ticks[#ticks + 1] = fill(TICK, { left = 100, label = escape(formatDuration(total)) })
+	return table.concat(ticks)
+end
+
+---@param units timings.FinishedUnit[]
+---@param total number
+---@return string
+local function renderChart(units, total)
+	const bars = {} ---@type string[]
+	for index, unit in ipairs(units) do
+		bars[index] = fill(BAR, {
+			name = escape(unit.name), duration = escape(formatDuration(unit.duration)), color = getColor(unit.kind),
+			left = unit.start / total * 100, width = unit.duration / total * 100,
+		})
+	end
+	return table.concat(bars)
+end
+
+---@param report timings.Report
+---@return string
+local function renderLegend(report)
+	const entries = {} ---@type string[]
+	for kind, sum in pairs(report.summary.byKind) do
+		entries[#entries + 1] = fill(LEGEND, {
+			color = getColor(kind), kind = escape(kind), count = sum.count, time = escape(formatDuration(sum.time)),
+		})
+	end
+	table.sort(entries)
+	return table.concat(entries)
+end
+
+---@param report timings.Report
+---@return string html
+local function renderReport(report)
+	const byDuration = {} ---@type timings.FinishedUnit[]
+	for index, unit in ipairs(report.units) do byDuration[index] = unit end
+	table.sort(byDuration, |a, b| -> a.duration > b.duration)
+	const total = math.max(report.totalTime, 0.001)
+
+	const about = { "Generated " .. report.startedAt }
+	if report.command then about[#about + 1] = "command: lde " .. report.command end
+	if report.ldeVersion then about[#about + 1] = "lde " .. report.ldeVersion end
+
+	return fill(PAGE, {
+		title = escape("lde timings · " .. (report.package or "")),
+		subtitle = escape(table.concat(about, " · ")),
+		cards = renderCards(report, byDuration[1]),
+		table = renderTable(byDuration),
+		lanes = report.maxParallelism,
+		axis = renderAxis(total),
+		chart = renderChart(report.units, total),
+		legend = renderLegend(report),
+	})
+end
+
+return renderReport

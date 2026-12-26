@@ -15,7 +15,6 @@ const Package = require("lde-core.package")
 const registry = require("lde-core.fetch.registry")
 const archiveCache = require("lde-core.fetch.archive")
 const Lockfile = require("lde-core.package.lockfile")
-const featureFlags = require("lde-core.package.features")
 const gitShorthand = require("lde.util.gitShorthand")
 
 --- A manifest's `features.default`, read without failing the add: a dependency
@@ -28,7 +27,7 @@ local function readFeatures(dir)
 	local ok, config = pcall(json.decode, raw)
 	if not ok or type(config) ~= "table" then return nil end
 	---@cast config table<string, any>
-	local okParse, _, defaults = pcall(featureFlags.parse, config.features, config.name)
+	local okParse, _, defaults = pcall(require("lde-core.package.features.parse"), config.features, config.name)
 	if not okParse then return { name = config.name } end
 	return { name = config.name, defaults = defaults }
 end

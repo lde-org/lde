@@ -12,7 +12,6 @@ const errors = require("lde-core.base.error")
 local resolve = require("lde-core.install.resolve")
 const timings = require("lde-core.base.timings")
 const lock = require("dirlock")
-const asyncBuild = require("lde-core.build.async")
 
 --- Build scheduler for the install build pass.
 ---
@@ -95,7 +94,7 @@ local function new(ctx)
 		pumpQueue()
 	end
 
-	--- Attempt to build one node (spawning gcc async when asyncBuild is active).
+	--- Attempt to build one node (without waiting for its compilers).
 	---@param node lde.install.Node
 	---@param isForced boolean? # Without waiting for its dependencies
 	attemptBuild = function(node, isForced)
@@ -243,17 +242,14 @@ local function new(ctx)
 				goto again
 			end
 		end
-		asyncBuild.finish()
 	end
 
 	--- End the build pass after a failure: settles the builds still in flight so none outlives the
 	--- install holding its lock. Safe to call when nothing is pending.
 	function scheduler.abort()
 		settlePending()
-		asyncBuild.finish()
 	end
 
-	asyncBuild.begin()
 	return scheduler
 end
 

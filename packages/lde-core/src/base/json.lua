@@ -49,8 +49,8 @@ end
 ---@param name string
 ---@param value unknown # nil removes it.
 function M.setField(object, name, value)
-	json.removeField(object --[[@as json.Value]], name)
-	if value ~= nil then json.addField(object --[[@as json.Value]], name, value --[[@as json.Value]]) end
+	json.removeField(object, name)
+	if value ~= nil then json.addField(object, name, value --[[@as json.Value]]) end
 end
 
 return M

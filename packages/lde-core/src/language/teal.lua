@@ -76,7 +76,8 @@ function teal.compileFile(file)
 	const chunk = teal.ensure()
 	const isDone, result = pcall(chunk.eval, chunk, source, file)
 	if not isDone then return nil, tostring(result) end
-	return result.code, result.err
+	const answer = result --[[@as { code: string?, err: string? }]]
+	return answer.code, answer.err
 end
 
 --- Copies a directory. Each .tl file gets the .lua made of it beside it: the types of the .tl are needed by

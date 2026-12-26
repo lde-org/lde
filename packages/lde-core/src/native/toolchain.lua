@@ -1,285 +1,56 @@
---- Compile target, C compiler, make and shell resolution.
+--- The programs that builds need, for the target that is being built.
+const fs = require("fs")
+const path = require("path")
 
-local fs = require("fs")
-local path = require("path")
-const process = require("process")
-const env = require("env")
-const util = require("util")
-
-const errors = require("lde-core.base.error")
-const getBuilder = util.lazy(|| -> require("lde-core.native.builder"))
+const target = require("lde-core.base.target")
 const dirs = require("lde-core.home.dirs")
+const compiler = require("lde-core.native.compiler")
+const shell = require("lde-core.native.shell")
 
-local M = {}
+const toolchain = {
+	setTarget = target.set,
+	getTarget = target.get,
+	getTargetKey = target.getKey,
+	getScriptShell = shell.getScriptShell,
+	getShellExec = shell.getShellExec,
+	getShellPath = shell.getShellPath,
+}
 
---- Whether `clang` resolves on PATH. Probed once per process (env vars and
---- PATH don't change mid-run for the compile pipeline).
-local clangProbe = nil
-local function clangOnPath()
-	if clangProbe == nil then
-		local code = process.exec("clang", { "--version" })
-		clangProbe = code == 0
-	end
-	return clangProbe
-end
-
---- The compile target for the current build, set around `lde compile
---- --target=X` (nil = native). The whole build/install pipeline (build.lua,
---- rockspec native modules, sea) reads this so native dependencies are built
---- for the target, not the host.
----@type sea.Target?
-local currentTarget = nil
-
----@param target sea.Target? # nil = native build
-function M.setTarget(target)
-	currentTarget = target
-end
-
-function M.getTarget()
-	return currentTarget
-end
-
---- Stable key for the current target, mixed into build/install stamps so a
---- target switch forces native dependencies to rebuild.
-function M.getTargetKey()
-	local target = currentTarget
-	return target?.name ?? ""
-end
-
---- The clang -target flag for the current cross target, nil when native.
-function M.getTargetFlag()
-	local target = currentTarget
-	if not target then return nil end
-
-	-- The NDK's clang wrapper already carries its target and sysroot. Passing
-	-- --target again is not harmful but is not what makes the build work; not
-	-- passing it keeps build.lua's cc invocation exactly the wrapper's.
-	if target.android then
-		const cc = M.getCCBin()
-		if cc:find(target.triple .. "-clang", 1, true) then
-			return nil
-		end
-	end
-
-	-- iOS compiles through a generated wrapper that bakes in `xcrun --sdk ... clang`,
-	-- the target triple and the SDK sysroot: one argv token cannot carry all three,
-	-- so build:cc and CC= need no extra flags.
-	if target.ios then
-		return nil
-	end
-
-	-- The web's LuaJIT dist carries the C library, and a file with the options to use it.
-	if target.kind == "web" then
-		return "--config=" .. path.join(assert(getBuilder().get():getLuajitPath(target)), "clang.cfg")
-	end
-
-	return "--target=" .. target.triple
-end
-
---- The clang triple for the current build: the target triple when
---- cross-compiling, the host triple otherwise (e.g. for build:target()).
+--- The C compiler. Clang is preferred, as it builds for other machines, too.
 ---@return string
-function M.getTargetTriple()
-	local target = currentTarget
-	if target then return target.triple end
-	return getBuilder().get():getTriple(nil, M.getCCBin())
+function toolchain.getCCBin()
+	return compiler.find(target.get())
 end
 
---- The compiler invocation for the current target: the compiler binary plus
---- the clang -target flag when cross-compiling. Suitable for CC=/LD= env
---- vars passed to make/cmake from build scripts and rockspec builds.
-function M.getCCCommand()
-	const cc = M.getCCBin()
-	const flag = M.getTargetFlag()
-	return flag ? (cc .. " " .. flag) : cc
+--- What tells the compiler the target. nil if it needs nothing.
+---@return string?
+function toolchain.getTargetFlag()
+	return compiler.getFlag(target.get())
 end
 
---- Resolve the C compiler used for builds and sea compilation. Prefers clang
---- (SEA_CC override, the bundled Windows toolchain, then PATH) so cross
---- compilation works through clang's --target; falls back to gcc when no clang
---- is available (native builds only — cross requires clang).
+--- What clang calls the target, or this machine.
 ---@return string
-function M.getCCBin()
-	local override = env.var("SEA_CC")
-	if override and override ~= "" then
-		return override
-	end
-
-	if currentTarget then
-		-- iOS has no system clang in the host sense: the compiler and sysroot come
-		-- from Xcode's SDK via xcrun, and only on macOS. Wrap them in a shell script
-		-- so build.lua's `build:cc` (which prepends only one flag token) and CMake
-		-- see one executable that already targets the right triple and sysroot.
-		if currentTarget.ios then
-			const found, iosErr = getBuilder().get():getIosToolchain(currentTarget)
-			if not found then errors.raise(iosErr) end ---@cast found -nil
-			const sdk = require("sea").getIosSdk(currentTarget)
-			---@param value string
-			local function shellQuote(value)
-				return "'" .. value:gsub("'", "'\\''") .. "'"
-			end
-			const wrapperDir = path.join(util.ldeHome(), "ios-cc")
-			const wrapperPath = path.join(wrapperDir, sdk .. "-" .. currentTarget.triple .. ".sh")
-			const script = "#!/bin/sh\n"
-				.. "# Generated by lde: Xcode clang for " .. sdk .. " (" .. currentTarget.triple .. ").\n"
-				.. "exec " .. shellQuote(found.compiler)
-				.. " -target " .. shellQuote(currentTarget.triple)
-				.. " -isysroot " .. shellQuote(found.sysroot)
-				.. ' "$@"\n'
-			if not fs.exists(wrapperPath) or fs.read(wrapperPath) ~= script then
-				fs.mkdirAll(wrapperDir)
-				if not fs.write(wrapperPath, script) then
-					errors.raise("Could not write the iOS compiler wrapper " .. wrapperPath)
-				end
-			end
-			if jit.os ~= "Windows" then ---@cast fs fs.raw.posix
-				fs.chmod(wrapperPath, tonumber("755", 8))
-			end
-			return wrapperPath
-		end
-
-		-- Android native extensions link against bionic, not the host libc.
-		-- The NDK wrapper is the only clang that carries that sysroot and
-		-- runtime, so use it whenever the NDK is installed.
-		if currentTarget.android then
-			const compiler, androidErr = getBuilder().get():getAndroidCompiler(currentTarget)
-			if not compiler then
-				errors.raise(androidErr, { hint = androidErr and getBuilder().getHint(androidErr) })
-			end ---@cast compiler -nil
-			return compiler
-		end
-
-		-- Not installed here: most web apps have no C code of their own, so
-		-- ensureWasm runs right before the compiler does.
-		if currentTarget.kind == "web" then return require("lde-core.native.wasmcc").getClang() end
-
-		-- Cross compile: clang only (it carries -target). Prefer the bundled
-		-- clang toolchain on Windows — it is llvm-mingw and cross-compiles
-		-- every Windows target out of the box. Otherwise a clang on PATH (the
-		-- target's sysroot, if needed, must then be reachable by clang).
-		local clang
-		if jit.os == "Windows" then
-			local mingwClang = path.join(dirs.getMingwDir(), "bin", "clang.exe")
-			if fs.exists(mingwClang) then
-				clang = mingwClang
-			end
-		end
-		if not clang and clangOnPath() then
-			clang = "clang"
-		end
-		if not clang then
-			errors.raise("Cross-compiling to '" .. currentTarget.name
-				.. "' requires clang, but none was found. Install clang, or set SEA_CC to a clang with a sysroot for '"
-				.. currentTarget.triple .. "'.")
-		end
-		return clang
-	end
-
-	-- The bundled Windows toolchain is llvm-mingw (Clang/LLD + sysroot): its
-	-- clang is guaranteed compatible with the LuaJIT Windows dist, while a
-	-- PATH clang may be MSVC-targeted.
-	if jit.os == "Windows" then
-		local mingwClang = path.join(dirs.getMingwDir(), "bin", "clang.exe")
-		if fs.exists(mingwClang) then
-			return mingwClang
-		end
-	end
-
-	if clangOnPath() then
-		return "clang"
-	end
-
-	if jit.os == "Windows" then
-		const mingwGcc = path.join(dirs.getMingwDir(), "bin", "gcc.exe")
-		if fs.exists(mingwGcc) then
-			return mingwGcc
-		end
-	end
-
-	return "gcc"
+function toolchain.getTargetTriple()
+	const current = target.get()
+	return current and current.triple
+		or require("lde-core.native.builder").get():getTriple(nil, toolchain.getCCBin())
 end
 
---- Returns the make binary used for builds.
---- On Windows, prefers the bundled mingw toolchain's mingw32-make (the
---- conventional name there) and falls back to the bare name so a make on
---- PATH is used when no toolchain is installed.
-function M.getMakeBin()
-	if jit.os == "Windows" then
-		const mingwMake = path.join(dirs.getMingwDir(), "bin", "mingw32-make.exe")
-		if fs.exists(mingwMake) then
-			return mingwMake
-		end
-		const makeExe = path.join(dirs.getMingwDir(), "bin", "make.exe")
-		if fs.exists(makeExe) then
-			return makeExe
-		end
-		return "mingw32-make"
-	end
-
-	return "make"
+--- The compiler with its flag, for CC and LD of make and CMake.
+---@return string
+function toolchain.getCCCommand()
+	const flag = toolchain.getTargetFlag()
+	return toolchain.getCCBin() .. (flag and " " .. flag or "")
 end
 
---- Returns the shell used to run lde.json scripts and shell commands. On
---- Windows, prefers the bundled toolchain's BusyBox sh so scripts get POSIX
---- semantics (positional args, quoting) on every platform; falls back to
---- cmd.exe when no toolchain is installed.
----@return string flag
----@return boolean isCmd # true when the shell is cmd.exe (double-quote escaping)
-function M.getScriptShell()
-	if jit.os == "Windows" then
-		local shExe = path.join(dirs.getMingwDir(), "bin", "sh.exe")
-		if fs.exists(shExe) then
-			return shExe, "-c", false
-		end
-		return "cmd", "/c", true
+---@return string
+function toolchain.getMakeBin()
+	if jit.os ~= "Windows" then return "make" end
+	for _, name in ipairs({ "mingw32-make.exe", "make.exe" }) do
+		const file = path.join(dirs.getMingwDir(), "bin", name)
+		if fs.exists(file) then return file end
 	end
-	return "sh", "-c", false
+	return "mingw32-make"
 end
 
---- The executable and argv that run one shell command line. On Windows the line
---- is wrapped in its own quote pair and `/s` is passed: cmd.exe strips the first
---- and last quote of the line after /c, which would otherwise eat the opening
---- quote of a quoted executable path (`$(LUA)` expands to one) and leave a
---- command name cmd cannot resolve. /s makes that stripping unconditional, so
---- the wrapped line always arrives verbatim.
----@param cmdLine string
----@return string bin
----@return string[] argv
----@return boolean isCmd # true when the shell is cmd.exe (double-quote escaping)
-function M.getShellExec(cmdLine)
-	local shellBin, shellFlag, isCmd = M.getScriptShell()
-	if isCmd then
-		return shellBin, { "/s", shellFlag, '"' .. cmdLine .. '"' }, true
-	end
-	return shellBin, { shellFlag, cmdLine }, false
-end
-
---- Absolute path of the POSIX shell, for `#!` lines: a shebang is resolved by the
---- kernel without PATH, and not every system keeps a shell at /bin/sh — Termux on
---- Android keeps it under $PREFIX/bin, so a hardcoded /bin/sh silently fails to
---- exec there. Windows gets the bundled BusyBox sh when the toolchain is
---- installed (callers on Windows branch on getScriptShell instead).
-function M.getShellPath()
-	if jit.os == "Windows" then
-		const shExe = path.join(dirs.getMingwDir(), "bin", "sh.exe")
-		if fs.exists(shExe) then return shExe end
-		return os.getenv("COMSPEC") or "cmd.exe"
-	end
-	const pathVar = os.getenv("PATH") or ""
-	local found
-	for dir in pathVar:gmatch("[^:]+") do
-		---@cast dir string
-		const candidate = path.join(dir, "sh")
-		const stat = fs.stat(candidate)
-		if stat then
-			-- Prefer a shell the kernel will actually exec, but remember a plain
-			-- hit: on Android/Termux the PATH can live on a volume that reports no
-			-- mode bits, and /bin/sh does not exist there at all.
-			if (stat.mode ?? 0) & 0x49 ~= 0 then return candidate end
-			found = found or candidate
-		end
-	end
-	return found or "/bin/sh"
-end
-
-return M
+return toolchain

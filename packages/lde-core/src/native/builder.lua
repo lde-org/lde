@@ -3,10 +3,10 @@
 const env = require("env")
 const path = require("path")
 const sea = require("sea")
-const util = require("util")
 
 const console = require("lde-core.base.console")
 const progress = require("lde-core.base.progress")
+const dirs = require("lde-core.home.dirs")
 
 const M = {}
 
@@ -144,7 +144,7 @@ local currentKey = ""
 --- found out about the compilers.
 ---@return sea.Builder
 function M.get()
-	const cacheDir = path.join(util.ldeHome(), "luajit")
+	const cacheDir = path.join(dirs.getUserDir(), "luajit")
 	---@type table<string, string>, string[]
 	const set, key = {}, { cacheDir }
 	for index, entry in ipairs(VARIABLES) do

@@ -8,7 +8,6 @@ const install = require("lde-core.install")
 const build = require("lde-core.build")
 const runPackage = require("lde-core.run.package")
 const script = require("lde-core.run.script")
-const runBuildScript = require("lde-core.build.script")
 const usage = require("lde.commands.usage")
 const suggest = require("lde.util.suggest")
 
@@ -193,62 +192,13 @@ local ok, boundaryErr = xpcall(function()
 		return
 	end
 
-	-- Lets a parent check that this binary's __build-pkg worker builds the way its own lde-core
-	-- expects (dev modules link the LuaJIT fork's stub, build:dependency exists). A binary
-	-- older than the parent's code, like the nightly running `lde run -- compile` from source,
-	-- doesn't know this command, so the parent builds in-process instead.
+	-- The process which installs asks this, and starts the other one: see lde-core.build.worker.
 	if commandName == "__build-protocol" then
-		print(require("lde-core.build").WORKER_PROTOCOL)
+		print(require("lde-core.build.worker").PROTOCOL)
 		return
 	end
-
-	-- Runs build.lua in a subprocess so the install scheduler can overlap native
-	-- builds (see lde-core/package/build.lua).
 	if commandName == "__build-pkg" then
-		const pkgDir = args:pop()
-		local outDir = args:pop()
-		const targetName = args:pop()
-		const buildLog = require("lde-core.build.log")
-		-- Capture all build output; on failure write it to the deterministic
-		-- buildLog.pathFor temp file and exit (the parent renders the error).
-		const capture = (not verbosity.isVerbose) ? buildLog.newCapture() : nil
-		local ok, msg = pcall(function()
-			if not pkgDir or not outDir then
-				error("__build-pkg: missing package dir or output dir", 0)
-			end
-			-- Inherit the target so build.lua C code builds for the target platform.
-			if targetName and targetName ~= "" then
-				local target, terr = require("sea").getTarget(targetName)
-				if not target then
-					error("__build-pkg: " .. (terr or ("unknown target '" .. targetName .. "'")), 0)
-				end ---@cast target -nil
-				require("lde-core.native.toolchain").setTarget(target)
-			end
-			local pkg, perr = Package.open(pkgDir)
-			if not pkg then
-				error("__build-pkg: " .. (perr or "failed to open package"), 0)
-			end ---@cast pkg -nil
-			-- The parent resolved this dependency's flags; a fresh open knows none
-			-- of them (and must not fall back to the package's `default` list).
-			const encodedFeatures = require("env").var("LDE_FEATURES")
-			if encodedFeatures then
-				local ok, flags = pcall(require("json").decode, encodedFeatures)
-				if ok and type(flags) == "table" then
-					pkg:setFeatures(flags --[[@as string[] ]])
-				end
-			end
-			const bok, berr = runBuildScript(pkg, outDir, capture)
-			if not bok then error(berr or "build failed", 0) end
-		end)
-		if not ok then
-			-- Capture the error itself: a build failing before any subprocess output
-			-- would otherwise leave the log empty.
-			if capture then
-				capture:append("__build-pkg: " .. errors.message(msg) .. "\n")
-				if outDir then capture:write(outDir) end
-			end
-			os.exit(1)
-		end
+		require("lde-core.build.worker").main(args:pop(), args:pop(), args:pop())
 		return
 	end
 

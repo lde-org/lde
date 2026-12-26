@@ -1,168 +1,145 @@
---- rockspec `external_dependencies` resolution into the <NAME>_DIR/<NAME>_BINDIR/
---- <NAME>_INCDIR/<NAME>_LIBDIR build variables (LuaRocks' check_external_deps contract).
-
-local fs = require("fs")
-local path = require("path")
+--- Finds what a rock needs and no rock brings: the libraries, headers and programs of its `external_dependencies`.
+--- For each of them there are the variables NAME_DIR, NAME_BINDIR, NAME_INCDIR and NAME_LIBDIR, as with LuaRocks.
 const env = require("env")
+const fs = require("fs")
+const path = require("path")
 
-local external = {}
+const external = {}
 
---- Candidate library filenames for `-l<name>`. A bare runtime soname like
---- libyaml-0.so.2 without the unversioned dev symlink cannot be linked, so it is
---- not a candidate.
----@param name string
-local function externalLibFiles(name)
-	if jit.os == "Windows" then
-		return { "lib" .. name .. ".dll.a", name .. ".dll.a", "lib" .. name .. ".a",
-			"cyg" .. name .. ".dll", "lib" .. name .. ".dll", name .. ".dll", name .. ".lib" }
-	end
-	local files = { "lib" .. name .. ".a", "lib" .. name .. ".so" }
-	if jit.os == "OSX" then
-		files[#files + 1] = "lib" .. name .. ".dylib"
+---@class lde.build.External
+---@field library (string|string[])?
+---@field header (string|string[])?
+---@field program (string|string[])?
+
+---@alias lde.build.ExternalKind "library" | "header" | "program"
+
+--- Where to look for something.
+---@class lde.build.ExternalCheck
+---@field kind lde.build.ExternalKind
+---@field folders string[]
+---@field files string[]
+
+const PREFIXES = { ---@type table<string, string[]>
+	Windows = { "c:/external", "c:/mingw", "c:/windows/system32" },
+	OSX = { "/opt/homebrew", "/usr/local", "/usr", "" },
+}
+const OTHER_PREFIXES = { "/usr/local", "/usr", "" }
+
+--- Without a version: a program cannot be linked with "libyaml-0.so.2".
+const LIBRARY_FILES = { ---@type table<string, string[]>
+	Windows = { "lib%s.dll.a", "%s.dll.a", "lib%s.a", "cyg%s.dll", "lib%s.dll", "%s.dll", "%s.lib" },
+	OSX = { "lib%s.a", "lib%s.so", "lib%s.dylib" },
+}
+const OTHER_LIBRARY_FILES = { "lib%s.a", "lib%s.so" }
+
+---@param names string|string[]
+---@param patterns string[]
+---@return string[]
+local function getFiles(names, patterns)
+	const files = {} ---@type string[]
+	for _, name in ipairs(type(names) == "string" and { names } or names --[[@as string[] ]]) do
+		for _, pattern in ipairs(patterns) do files[#files + 1] = pattern:format(name) end
 	end
 	return files
 end
 
---- LuaRocks only checks "lib"; lib64 (Fedora) and the Debian/Ubuntu multiarch
---- tuple dir (e.g. lib/x86_64-linux-gnu) cover the other common layouts.
+--- Fedora has lib64, Debian something like lib/x86_64-linux-gnu.
 ---@param prefix string
-local function externalLibSubdirs(prefix)
-	local subdirs = jit.os == "OSX" and { "lib" } or { "lib64", "lib" }
-	if jit.os ~= "Windows" and jit.os ~= "OSX" then
-		local iter = fs.readdir(path.join(prefix, "lib"))
-		if iter then
-			for entry in iter do
-				if entry.type == "dir" and entry.name:match("%-linux%-gnu$") then
-					subdirs[#subdirs + 1] = path.join("lib", entry.name)
-				end
-			end
+---@return string[]
+local function getLibraryFolders(prefix)
+	if jit.os == "OSX" then return { "lib" } end
+	const folders = { "lib64", "lib" }
+	const entries = jit.os ~= "Windows" and fs.readdir(path.join(prefix, "lib"))
+	if not entries then return folders end
+	for entry in entries do
+		if entry.type == "dir" and entry.name:find("%-linux%-gnu$") then
+			folders[#folders + 1] = path.join("lib", entry.name)
 		end
 	end
-	return subdirs
+	return folders
+end
+
+---@param wanted lde.build.External
+---@param prefix string
+---@return lde.build.ExternalCheck[]
+local function getChecks(wanted, prefix)
+	const checks = {} ---@type lde.build.ExternalCheck[]
+	if wanted.library then
+		const files = getFiles(wanted.library, LIBRARY_FILES[jit.os] or OTHER_LIBRARY_FILES)
+		checks[#checks + 1] = { kind = "library", folders = getLibraryFolders(prefix), files = files }
+	end
+	if wanted.header then
+		checks[#checks + 1] = { kind = "header", folders = { "include" }, files = getFiles(wanted.header, { "%s" }) }
+	end
+	if wanted.program then
+		const files = getFiles(wanted.program, { jit.os == "Windows" and "%s.exe" or "%s" })
+		checks[#checks + 1] = { kind = "program", folders = { "bin" }, files = files }
+	end
+	return checks
 end
 
 ---@param prefix string
----@param subdirs string[]
----@param files string[]
-local function findExternalDir(prefix, subdirs, files)
-	for _, subdir in ipairs(subdirs) do
-		local dirPath = path.join(prefix, subdir)
-		for _, file in ipairs(files) do
-			if fs.isfile(path.join(dirPath, file)) then return dirPath end
+---@param check lde.build.ExternalCheck
+---@param tried string[] # Gets the files that do not exist.
+---@return string? dir
+local function findDir(prefix, check, tried)
+	for _, folder in ipairs(check.folders) do
+		for _, file in ipairs(check.files) do
+			const place = path.join(prefix, folder, file)
+			if fs.isfile(place) then return path.join(prefix, folder) end
+			tried[#tried + 1] = place
 		end
 	end
 	return nil
 end
 
---- Each declared dependency's required files (library/header/program) are searched
---- under the standard system prefixes, or under an explicit <NAME>_DIR override
---- (e.g. YAML_DIR=/opt/homebrew). A missing dependency must fail here: an
---- unresolvable $(YAML_DIR) substitutes to "" and build tools like luke then read
---- the resulting "YAML_DIR=" argument as a build target.
----@param extDeps table<string, { library?: string|string[], header?: string|string[], program?: string|string[] }|string> # spec.external_dependencies
----@param vars table<string, string> # receives NAME_DIR/NAME_BINDIR/NAME_INCDIR/NAME_LIBDIR
----@param packageName string # for the error message
+--- The directories of one dependency, if everything it needs is below this prefix.
+---@param prefix string
+---@param wanted lde.build.External
+---@param failure { kind: string?, tried: string[] }
+---@return { DIR: string, BINDIR: string, INCDIR: string, LIBDIR: string }?
+local function findBelow(prefix, wanted, failure)
+	const dirs = {} ---@type table<lde.build.ExternalKind, string>
+	for _, check in ipairs(getChecks(wanted, prefix)) do
+		const dir = findDir(prefix, check, failure.tried)
+		if not dir then
+			failure.kind = failure.kind or check.kind
+			return nil
+		end
+		dirs[check.kind] = dir
+	end
+	return {
+		DIR = prefix,
+		BINDIR = dirs.program or path.join(prefix, "bin"),
+		INCDIR = dirs.header or path.join(prefix, "include"),
+		LIBDIR = dirs.library or path.join(prefix, "lib"),
+	}
+end
+
+--- Something missing is an error here, as a build tool which gets an empty variable fails in strange ways.
+---@param dependencies table<string, lde.build.External|string>
+---@param packageName string
+---@return table<string, string>? variables
 ---@return string? err
-function external.resolve(extDeps, vars, packageName)
-	for name, extFiles in pairs(extDeps) do
-		extFiles = type(extFiles) == "table" and extFiles or {}
-
-		local prefixes
-		const override = env.var(name .. "_DIR")
-		if override then
-			prefixes = { override }
-		elseif jit.os == "Windows" then
-			prefixes = { "c:/external/", "c:/mingw", "c:/windows/system32" }
-		else
-			prefixes = { "/usr/local", "/usr", "/" }
-			if jit.os == "OSX" then table.insert(prefixes, 1, "/opt/homebrew") end
+function external.find(dependencies, packageName)
+	const variables = {} ---@type table<string, string>
+	for name, entry in pairs(dependencies) do
+		const wanted = type(entry) == "table" and entry or {} ---@cast wanted lde.build.External
+		const chosen = env.var(name .. "_DIR")
+		const failure = { tried = {} } ---@type { kind: string?, tried: string[] }
+		local found
+		for _, prefix in ipairs(chosen and { (chosen:gsub("/+$", "")) } or PREFIXES[jit.os] or OTHER_PREFIXES) do
+			found = findBelow(prefix, wanted, failure)
+			if found then break end
 		end
-
-		-- kind -> where to look; mirrors LuaRocks' external_deps_subdirs/patterns.
-		---@type { kind: string, subdirs: string[], files: string[] }[]
-		const checks = {}
-		const library = extFiles.library
-		if library then
-			local names = type(library) == "table" and library or { library }
-			local files = {}
-			for _, lib in ipairs(names) do
-				for _, f in ipairs(externalLibFiles(lib)) do files[#files + 1] = f end
-			end
-			checks[#checks + 1] = { kind = "library", subdirs = externalLibSubdirs(prefixes[1]), files = files }
+		if not found then
+			return nil, "Could not find " .. (failure.kind or "a") .. " file for " .. name .. " (tried "
+				.. table.concat(failure.tried, ", ") .. "). " .. name .. " is an external dependency of '" .. packageName
+				.. "'; install it on your system or set " .. name .. "_DIR=<prefix> so lde can find an existing install."
 		end
-		const header = extFiles.header
-		if header then
-			local names = type(header) == "table" and header or { header }
-			checks[#checks + 1] = { kind = "header", subdirs = { "include" }, files = names }
-		end
-		const program = extFiles.program
-		if program then
-			local names = type(program) == "table" and program or { program }
-			local files = {}
-			for _, p in ipairs(names) do
-				files[#files + 1] = jit.os == "Windows" and (p .. ".exe") or p
-			end
-			checks[#checks + 1] = { kind = "program", subdirs = { "bin" }, files = files }
-		end
-
-		-- path.join is a plain concat, so drop the trailing slash from root
-		-- prefixes ("/" -> "") to avoid "//lib64" paths.
-		---@param rawPrefix string
-		local function normalizePrefix(rawPrefix) return (rawPrefix:gsub("/+$", "")) end
-
-		if #checks == 0 then
-			-- Empty entry: define the four variables from the first prefix anyway.
-			local prefix = normalizePrefix(prefixes[1])
-			vars[name .. "_DIR"] = prefix
-			vars[name .. "_BINDIR"] = path.join(prefix, "bin")
-			vars[name .. "_INCDIR"] = path.join(prefix, "include")
-			vars[name .. "_LIBDIR"] = path.join(prefix, "lib")
-		else
-			-- The first prefix satisfying every check defines the four variables.
-			local matched = false
-			for _, rawPrefix in ipairs(prefixes) do
-				local prefix = normalizePrefix(rawPrefix)
-				---@type table<string, string>
-				const dirs = {}
-				local okAll = true
-				for _, check in ipairs(checks) do
-					const foundDir = findExternalDir(prefix, check.subdirs, check.files)
-					if not foundDir then
-						okAll = false
-						break
-					end
-					dirs[check.kind] = foundDir
-				end
-				if okAll then
-					vars[name .. "_DIR"] = prefix
-					vars[name .. "_BINDIR"] = dirs.program or path.join(prefix, "bin")
-					vars[name .. "_INCDIR"] = dirs.header or path.join(prefix, "include")
-					vars[name .. "_LIBDIR"] = dirs.library or path.join(prefix, "lib")
-					matched = true
-					break
-				end
-			end
-
-			if not matched then
-				const missing = checks[1]
-				local tried = {}
-				for _, rawPrefix in ipairs(prefixes) do
-					local prefix = normalizePrefix(rawPrefix)
-					for _, sub in ipairs(missing.subdirs) do
-						for _, f in ipairs(missing.files) do
-							tried[#tried + 1] = path.join(prefix, sub, f)
-						end
-					end
-				end
-				return "Could not find " .. missing.kind .. " file for " .. name
-					.. " (tried " .. table.concat(tried, ", ") .. "). " .. name
-					.. " is an external dependency of '" .. packageName .. "';"
-					.. " install it on your system or set " .. name .. "_DIR=<prefix>"
-					.. " so lde can find an existing install."
-			end
-		end
+		for suffix, dir in pairs(found) do variables[name .. "_" .. suffix] = dir end
 	end
-	return nil
+	return variables
 end
 
 return external

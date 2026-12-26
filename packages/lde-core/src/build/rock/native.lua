@@ -1,214 +1,114 @@
---- Native (C) module handling: spec normalization, module autodetection, and the
---- gcc/clang argument list for one module.
+--- Compiles the C modules of a rock.
+const fs = require("fs")
+const path = require("path")
 
-local path = require("path")
-
+const context = require("lde-core.build.rock.context")
+const library = require("lde-build.library")
 const toolchain = require("lde-core.native.toolchain")
 
-local native = {}
+const native = {}
 
----@class lde.rockspec.NativeGccContext
----@field packageDir string
----@field modulesDir string
----@field luajitPath string
----@field destAbs string
----@field jitOS string
----@field makePath? fun(path: string): string
----@field targetFlag? string # clang -target flag, prepended when cross-compiling
----@field extVars? table<string, string> # resolved rockspec external_dependencies
+--- What LuaJIT would say about itself, for modules that ask before they include its header.
+const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501" }
 
----@param ctx lde.rockspec.NativeGccContext
-local function isWindowsBuild(ctx)
-	const target = ctx.targetFlag or toolchain.getTargetTriple()
-	return target ~= nil and target:lower():find("windows", 1, true) ~= nil
-end
+--- Flags which each platform needs in addition.
+const PLATFORM_FLAGS = { ---@type table<string, { compile: string[], link: string[] }>
+	web = { compile = {}, link = { "-r", "-nostdlib" } },
+	-- compat-5.3 believes that strerror_r exists, but there is only strerror_s.
+	windows = { compile = { "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1" }, link = { "-shared" } },
+	macos = { compile = { "-fPIC" }, link = { "-shared", "-fPIC", "-undefined", "dynamic_lookup" } },
+}
+const OTHER_FLAGS = { compile = { "-fPIC" }, link = { "-shared", "-fPIC" } }
 
-local function isWebBuild()
-	return toolchain.getTarget()?.kind == "web"
-end
-
----@param ctx lde.rockspec.NativeGccContext
-local function shouldUseFPIC(ctx)
-	const hostOS = ctx.jitOS or jit.os
-	return hostOS ~= "Windows" and not isWindowsBuild(ctx) and not isWebBuild()
-end
-
---- Placeholder-aware incdir/libdir resolution shared by the link and object
---- argument builders.
----@param entries string[]
----@param flag string
----@param dir string # package dir relative entries resolve against
----@param dirVars table<string, string>
----@param makePath fun(path: string): string
----@return string[]
-local function dirArgs(entries, flag, dir, dirVars, makePath)
-	const out = {}
-	for _, entry in ipairs(entries) do
-		const resolved = (entry:gsub("%$%(([%w_]+)%)", function(k) return dirVars[k] or "" end))
-		if resolved ~= "" and not resolved:find("$", 1, true) then
-			const dirPath = path.isAbsolute(resolved) ? resolved : path.join(dir, resolved)
-			out[#out + 1] = flag .. makePath(dirPath)
-		end
-	end
-	return out
-end
-
---- A rockspec field that LuaRocks accepts as either a plain string or a list.
+--- LuaRocks accepts one string for a list of one.
 ---@param value string|string[]?
 ---@return string[]
-function native.asList(value)
+local function toList(value)
 	if type(value) == "string" then return { value } end
 	return value or {}
 end
 
---- Pure: builds the compiler argument list for one native module from its
---- normalized spec, so flag construction is unit-testable without a toolchain.
----@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
----@param ctx lde.rockspec.NativeGccContext
+---@param into string[]
+---@param list string[]
+---@param prefix string?
+local function append(into, list, prefix)
+	for _, item in ipairs(list) do into[#into + 1] = (prefix or "") .. item end
+end
+
+--- Directories of a rockspec, absolute. One that names an unknown variable is left out.
+---@param rockContext lde.build.RockContext
+---@param entries string|string[]?
 ---@return string[]
-function native.gccArgs(src, ctx)
-	local jitOS = ctx.jitOS or jit.os
-	local ljPath = ctx.luajitPath
-	local dir = ctx.packageDir
-	local modulesDir = ctx.modulesDir
-	local makePath = ctx.makePath or function(p) return p end
+local function getDirs(rockContext, entries)
+	const found = {} ---@type string[]
+	for _, entry in ipairs(toList(entries)) do
+		const dir = context.expand(entry, rockContext.variables)
+		if dir ~= "" and not dir:find("$", 1, true) then
+			found[#found + 1] = context.toPosix(path.isAbsolute(dir) and dir or path.join(rockContext.dir, dir))
+		end
+	end
+	return found
+end
 
-	local srcFiles = {}
-	const sourceList = src.sources ---@cast sourceList string[]
-	for _, s in ipairs(sourceList) do
-		srcFiles[#srcFiles + 1] = path.join(dir, s)
-	end
+---@param rockContext lde.build.RockContext
+---@param module lde.NativeModule
+---@param output string # Absolute.
+---@return lde.build.LibraryOptions
+function native.getOptions(rockContext, module, output)
+	const platform = rockContext.platform
+	const flags = PLATFORM_FLAGS[platform] or OTHER_FLAGS
+	const luajitDir = rockContext.luajitDir
+	const target = {} ---@type string[]
+	target[1] = toolchain.getTargetFlag()
 
-	local args = {}
-	if ctx.targetFlag then
-		args[#args + 1] = ctx.targetFlag
-	end
-	-- WebAssembly has no shared libraries: this makes one object file of all sources.
-	if isWebBuild() then
-		args[#args + 1] = "-r"
-		args[#args + 1] = "-nostdlib"
-	else
-		args[#args + 1] = "-shared"
-	end
-	if shouldUseFPIC(ctx) then
-		args[#args + 1] = "-fPIC"
-	end
-	args[#args + 1] = "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3"
-	args[#args + 1] = "-DLUA_VERSION_NUM=501"
-	args[#args + 1] = "-I" .. path.join(ljPath, "include")
-	const defines = src.defines or {} ---@cast defines string[]
-	for _, d in ipairs(defines) do args[#args + 1] = "-D" .. d end
-	if jitOS == "Windows" then
-		-- compat-5.3 selects strerror_r when _XOPEN_SOURCE >= 600 (which
-		-- lprefix.h defines), but UCRT only provides strerror_s.
-		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_R=0"
-		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_S=1"
-	end
-	-- incdirs/libdirs entries may be absolute, package-relative, or $(VAR)
-	-- placeholders (unknown vars are skipped).
-	const dirVars = {
-		LUA_INCDIR = path.join(ljPath, "include"),
-		LUA_LIBDIR = path.join(ljPath, "lib"),
-		PREFIX = modulesDir,
-		LUADIR = modulesDir,
-		LIBDIR = modulesDir,
+	const compile = {} ---@type string[]
+	append(compile, target)
+	append(compile, flags.compile)
+	append(compile, VERSION_FLAGS)
+	append(compile, toList(module.defines), "-D")
+	append(compile, { path.join(luajitDir, "include") }, "-I")
+	append(compile, getDirs(rockContext, module.incdirs), "-I")
+
+	const libraries = {} ---@type string[]
+	append(libraries, getDirs(rockContext, module.libdirs), "-L")
+	append(libraries, toList(module.libraries), "-l")
+
+	const sources = {} ---@type string[]
+	for index, source in ipairs(toList(module.sources)) do sources[index] = path.join(rockContext.dir, source) end
+
+	return {
+		output = output,
+		compiler = toolchain.getCCBin(),
+		process = { env = context.getEnvironment(), stdout = "pipe", stderr = "pipe" },
+		compile = compile,
+		sources = sources,
+		libraries = libraries,
+		getLinkArguments = function(objects)
+			const args = {} ---@type string[]
+			append(args, target)
+			append(args, flags.link)
+			append(args, objects)
+			append(args, { path.join(luajitDir, "lib", "liblde_stub.a"), "-o", output })
+			-- For the web, the link of the app needs the libraries, not this one.
+			if platform ~= "web" then append(args, libraries) end
+			return args
+		end,
 	}
-	if ctx.extVars then
-		for k, v in pairs(ctx.extVars) do dirVars[k] = v end
-	end
-
-	const incdirs = src.incdirs or {} ---@cast incdirs string[]
-	for _, flag in ipairs(dirArgs(incdirs, "-I", dir, dirVars, makePath)) do args[#args + 1] = flag end
-	for _, s in ipairs(srcFiles) do args[#args + 1] = s end
-	-- Dev modules bind lua_* through the fork's hidden trampolines (ldesym1):
-	-- one shared LuaJIT in the process, no exported API, no per-DLL copy on
-	-- Windows.
-	args[#args + 1] = path.join(ljPath, "lib", "liblde_stub.a")
-	args[#args + 1] = "-o"
-	args[#args + 1] = ctx.destAbs
-	args[#args + 1] = "-L" .. path.join(ljPath, "lib")
-	const libdirs = src.libdirs or {} ---@cast libdirs string[]
-	for _, flag in ipairs(dirArgs(libdirs, "-L", dir, dirVars, makePath)) do args[#args + 1] = flag end
-	-- The libraries of a web module are for the link of the app.
-	if isWebBuild() then return args end
-	if jitOS == "OSX" then
-		args[#args + 1] = "-undefined"; args[#args + 1] = "dynamic_lookup"
-	end
-	const libraries = src.libraries or {} ---@cast libraries string[]
-	for _, l in ipairs(libraries) do args[#args + 1] = "-l" .. l end
-	return args
 end
 
----@param ctx lde.rockspec.NativeGccContext
----@return table<string, string>
-local function rockspecDirVars(ctx)
-	const ljPath = ctx.luajitPath
-	const dirVars = {
-		LUA_INCDIR = path.join(ljPath, "include"),
-		LUA_LIBDIR = path.join(ljPath, "lib"),
-		PREFIX = ctx.modulesDir,
-		LUADIR = ctx.modulesDir,
-		LIBDIR = ctx.modulesDir,
-	}
-	if ctx.extVars then
-		for k, v in pairs(ctx.extVars) do dirVars[k] = v end
+--- Starts to compile all modules.
+---@param rockContext lde.build.RockContext
+---@return table<string, lde.build.Job> # By module.
+function native.start(rockContext)
+	-- LuaJIT looks for .so on macOS as well, and rocks rely on it.
+	const extension = jit.os == "Windows" and ".dll" or ".so"
+	const jobs = {} ---@type table<string, lde.build.Job>
+	for name, module in pairs(rockContext.rock.files.nativeModules) do
+		const output = path.join(rockContext.modulesDir, (name:gsub("%.", path.separator)) .. extension)
+		fs.mkdirAll(path.dirname(output))
+		jobs[name] = library.start(native.getOptions(rockContext, module, output))
 	end
-	return dirVars
-end
-
---- `cc -c` arguments for one source of a native module: the same include,
---- define and target flags as the shared link, without anything link-only.
---- Used to produce relocatable objects that `lde compile` links into the
---- executable. The dev `.so` keeps being built separately.
----@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
----@param ctx lde.rockspec.NativeGccContext
----@param source string # absolute source path
----@param objectPath string # absolute object path
----@return string[]
-function native.gccObjectArgs(src, ctx, source, objectPath)
-	const jitOS = ctx.jitOS or jit.os
-	const ljPath = ctx.luajitPath
-	const dir = ctx.packageDir
-	const makePath = ctx.makePath or function(p) return p end
-
-	local args = {}
-	if ctx.targetFlag then
-		args[#args + 1] = ctx.targetFlag
-	end
-	args[#args + 1] = "-c"
-	if shouldUseFPIC(ctx) then
-		args[#args + 1] = "-fPIC"
-	end
-	args[#args + 1] = "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3"
-	args[#args + 1] = "-DLUA_VERSION_NUM=501"
-	args[#args + 1] = "-I" .. path.join(ljPath, "include")
-	for _, d in ipairs(native.asList(src.defines)) do args[#args + 1] = "-D" .. d end
-	if jitOS == "Windows" then
-		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_R=0"
-		args[#args + 1] = "-DCOMPAT53_HAVE_STRERROR_S=1"
-	end
-	const dirVars = rockspecDirVars(ctx)
-	for _, flag in ipairs(dirArgs(native.asList(src.incdirs), "-I", dir, dirVars, makePath)) do args[#args + 1] = flag end
-	args[#args + 1] = source
-	args[#args + 1] = "-o"
-	args[#args + 1] = objectPath
-	return args
-end
-
---- Library tokens a statically linked native module needs at the final link:
---- the rockspec's `libdirs`/`libraries`. LuaJIT is not included: the executable
---- already links its own.
----@param src lde.rockspec.NativeModuleSpec | lde.rockspec.NormalizedNativeModule
----@param ctx lde.rockspec.NativeGccContext
----@return string[]
-function native.linkLibArgs(src, ctx)
-	const dir = ctx.packageDir
-	const makePath = ctx.makePath or function(p) return p end
-	const dirVars = rockspecDirVars(ctx)
-	const out = {}
-	for _, flag in ipairs(dirArgs(native.asList(src.libdirs), "-L", dir, dirVars, makePath)) do out[#out + 1] = flag end
-	for _, l in ipairs(native.asList(src.libraries)) do out[#out + 1] = "-l" .. l end
-	return out
+	return jobs
 end
 
 return native

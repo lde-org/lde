@@ -1,150 +1,33 @@
---- Downloads the compilers lde brings: the Windows toolchain and the one for the web.
-
-const progress = require("lde-core.base.progress")
-const fs = require("fs")
+--- The compiler for Windows, which has none of its own.
+const env = require("env")
 const path = require("path")
 const process = require("process")
-const env = require("env")
 const util = require("util")
 
 const errors = require("lde-core.base.error")
 const dirs = require("lde-core.home.dirs")
-const installLock = require("dirlock")
-const curl = util.lazy(|| -> require("curl-sys"))
+const installToolchain = require("lde-core.native.toolchain-download")
 
-local M = {}
+const ARCHITECTURES = { x64 = "x86-64", arm64 = "aarch64" } ---@type table<string, string>
 
-const TOOLCHAIN_BASE = "https://github.com/lde-org/toolchain-dist/releases/download/latest"
+const mingw = {}
 
---- Whether an explicit SEA_CC override resolves. getCCBin uses it directly, so
---- the bundled toolchain is only needed when lde has to supply the compiler.
---- Probed once: the pipeline never changes SEA_CC mid-run, and native builds
---- call ensureMingw once per module.
-local seaCcUsable = nil
-local function hasSeaCc()
-	if seaCcUsable == nil then
-		const override = env.var("SEA_CC")
-		seaCcUsable = override ~= nil and override ~= ""
-			and process.exec(override, { "--version" }) == 0
-	end
-	return seaCcUsable
+--- Whether the user brings a compiler.
+const hasOwnCompiler = util.lazy(function()
+	const own = env.var("SEA_CC")
+	return own ~= nil and own ~= "" and process.exec(own, { "--version" }) == 0
+end)
+
+--- Installs it on Windows if it is missing, even if there is a `gcc` or `clang`: those often use the libraries of
+--- Microsoft, and cannot link lde's LuaJIT.
+---@param options { arch?: string }? # An architecture as in `jit.arch`.
+function mingw.ensureMingw(options)
+	if jit.os ~= "Windows" or hasOwnCompiler() then return end
+	const wanted = options and options.arch or jit.arch
+	const architecture = ARCHITECTURES[wanted]
+	if not architecture then errors.raise("Unsupported architecture for toolchain: " .. wanted) end
+	const dir = dirs.getMingwDir()
+	installToolchain({ name = "toolchain-windows-" .. architecture, dir = dir, marker = path.join(dir, "bin", "gcc.exe") })
 end
 
----@class lde.toolchain.Download
----@field name string # asset name without extension
----@field dir string # where it goes
----@field marker string # file whose presence means that it is installed
-
---- Downloads a toolchain from toolchain-dist: a .7z on Windows, which needs an
---- extractor of its own, and a .tar.xz for the system's tar everywhere else.
---- Each has a single top-level directory.
----@param toolchain lde.toolchain.Download
-function M.install(toolchain)
-	if fs.exists(toolchain.marker) then return end
-
-	-- Parallel native builds (test shards, concurrent installs) can reach
-	-- first-run setup together. One process installs while the others wait;
-	-- without the lock they all download and one may remove the shared temp
-	-- directory while another is still writing into it.
-	const handle = installLock.acquire(toolchain.dir)
-	-- The lock holder may have installed the toolchain while we waited.
-	if fs.exists(toolchain.marker) then
-		installLock.release(handle)
-		return
-	end
-
-	-- A unique temp dir keeps a retry after a stale-lock steal from writing
-	-- over the files another process is reading.
-	const token = (path.basename(os.tmpname()):gsub("[^%w]", ""))
-	const tmpDir = toolchain.dir .. "-tmp-" .. (token ~= "" and token or tostring(os.time()))
-	local ok, err = pcall(function()
-		fs.mkdir(tmpDir)
-
-		---@param url string
-		---@param dest string
-		---@param what string
-		local function download(url, dest, what)
-			const activity = progress.start("Downloading " .. what)
-			const touch, onProgress = installLock.toucher(handle), activity:onDownload()
-			const downloaded, dlErr = curl().download(url, dest,
-				{ progress = function(...)
-					touch()
-					return onProgress(...)
-				end })
-			if not downloaded then
-				activity:finish()
-				errors.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))
-			end
-			activity:finish("Downloaded " .. what)
-		end
-
-		const isWindows = jit.os == "Windows"
-		const archivePath = path.join(tmpDir, isWindows and "toolchain.7z" or "toolchain.tar.xz")
-		const extractDir = path.join(tmpDir, "extract")
-		local extractor, extractArgs = "tar", { "-xJf", archivePath, "-C", extractDir }
-		if isWindows then
-			extractor = path.join(tmpDir, "7z.exe")
-			extractArgs = { "x", archivePath, "-o" .. extractDir, "-y" }
-			download(TOOLCHAIN_BASE .. "/7z-" .. (jit.arch == "arm64" and "aarch64" or "x86_64") .. ".exe", extractor,
-				"7z extractor")
-		end
-		download(TOOLCHAIN_BASE .. "/" .. toolchain.name .. (isWindows and ".7z" or ".tar.xz"), archivePath, "the compiler")
-
-		const activity = progress.start("Extracting the compiler")
-		installLock.touch(handle)
-		fs.mkdir(extractDir)
-		const code, _, stderr = process.exec(extractor, extractArgs)
-		if code ~= 0 then
-			activity:finish()
-			errors.raise("Failed to extract toolchain archive"
-				.. (isWindows and "" or " (this needs tar and xz)") .. ": " .. (stderr or ""))
-		end
-
-		const iter = fs.readdir(extractDir)
-		const first = iter and iter()
-		const sourceDir = first and first.type == "dir" and path.join(extractDir, first.name) or extractDir
-
-		-- A crash mid-install can leave a partial tree; replace it under the lock.
-		if fs.exists(toolchain.dir) then fs.rmdir(toolchain.dir) end
-		const moved, moveErr = fs.move(sourceDir, toolchain.dir)
-		if not moved and not fs.exists(toolchain.marker) then
-			errors.raise("Failed to install toolchain: " .. (moveErr or "move failed"))
-		end
-
-		activity:finish("Extracted toolchain")
-	end)
-
-	fs.rmdir(tmpDir)
-	installLock.release(handle)
-	if not ok then error(err, 0) end
-end
-
---- Ensures a toolchain exists at ~/.lde/mingw (Windows only).
---- Supports x86-64 and aarch64 (ARM64) Windows.
----@param opts? { arch?: string } # override jit.arch for cross-compilation
-function M.ensureMingw(opts)
-	if jit.os ~= "Windows" then return end
-
-	const arch = opts?.arch ?? jit.arch
-	const urlArch = arch == "x64" and "x86-64" or arch == "arm64" and "aarch64" or nil
-	if not urlArch then
-		errors.raise("Unsupported architecture for toolchain: " .. arch)
-	end
-
-	const mingwDir = dirs.getMingwDir()
-	const gccPath = path.join(mingwDir, "bin", "gcc.exe")
-	if fs.exists(gccPath) then return end
-
-	-- A `gcc` on PATH is not a substitute: getCCBin prefers clang for Windows
-	-- builds, and images such as the GitHub Windows runner ship an MSVC-targeted
-	-- clang that cannot link the LuaJIT dist's GNU archive. Only the bundled
-	-- llvm-mingw is known to match that dist, so install it whenever lde has no
-	-- compiler of its own. An explicit SEA_CC is such a compiler: use it and
-	-- skip the download, which also keeps CI from fetching a toolchain during
-	-- the test run.
-	if hasSeaCc() then return end
-
-	M.install({ name = "toolchain-windows-" .. urlArch, dir = mingwDir, marker = gccPath })
-end
-
-return M
+return mingw

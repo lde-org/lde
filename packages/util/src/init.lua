@@ -1,59 +1,29 @@
-const util = {}
-
+--- Small things that every package of lde may need.
 const rapidhash = require("rapidhash")
 
--- Same source the `path` module uses, so ldeHome() joins exactly like
--- path.join() without taking a dependency on it.
-local separator = package.config:sub(1, 1)
+const util = {}
 
----@param str string
-function util.dedent(str)
-	local lines = {}
-	for line in (str .. "\n"):gmatch("(.-)\n") do
-		table.insert(lines, line)
+--- Removes the indentation which all lines have.
+---@param text string
+---@return string
+function util.dedent(text)
+	local indent ---@type integer?
+	for spaces in ("\n" .. text):gmatch("\n([ \t]*)[^%s]") do
+		indent = math.min(indent or #spaces, #spaces)
 	end
-
-	local minIndent = math.huge
-	for _, line in ipairs(lines) do
-		if line:match("%S") then
-			const indent = line:match("^%s*") or ""
-			minIndent = math.min(minIndent, #indent)
-		end
-	end
-
-	if minIndent == math.huge or minIndent == 0 then
-		return str
-	end
-
-	for i, line in ipairs(lines) do
-		if line:match("%S") then
-			lines[i] = line:sub(minIndent + 1)
-		end
-	end
-
-	const result = table.concat(lines, "\n")
-	return result:match("^(.-)%s*$") or result
+	if not indent or indent == 0 then return text end
+	const dedented = ("\n" .. text):gsub("\n" .. ("[ \t]"):rep(indent), "\n")
+	return (dedented:sub(2):gsub("%s+$", ""))
 end
 
----@param s string
-function util.hash(s)
-	return rapidhash.hex(s)
+--- A fast hash, to notice changes. It protects from nobody: that is what `util.sha256` is for.
+---@param content string
+---@return string
+function util.hash(content)
+	return rapidhash.hex(content)
 end
 
---- The lde home directory: `LDE_HOME` when set (its value is the lde dir
---- itself), otherwise `~/.lde` under the first nonempty of HOME/USERPROFILE.
---- When neither is set, fall back to a relative `.lde` rather than a root-level
---- path. Shared by the lde-core dir layout (which also places the registry tree)
---- and sea's LuaJIT dist cache so both agree on one home.
-function util.ldeHome()
-	const ldeHome = os.getenv("LDE_HOME")
-	if ldeHome and ldeHome ~= "" then return ldeHome end
-	local home = os.getenv("HOME")
-	if not home or home == "" then home = os.getenv("USERPROFILE") end
-	if not home or home == "" then return ".lde" end
-	return home .. separator .. ".lde"
-end
-
+--- Makes a value the first time it is asked for. Modules which take long to load are loaded like this.
 ---@generic T
 ---@param factory fun(): T
 ---@return fun(): T

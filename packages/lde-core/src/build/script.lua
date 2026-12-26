@@ -1,159 +1,142 @@
 --- Runs the build.lua of a package, in a Lua state of its own.
-const fs = require("fs")
 const env = require("env")
-const json = require("json")
+const fs = require("fs")
 const path = require("path")
 
-const buildRock = require("lde-core.build.rock")
+const environment = require("lde-core.build.environment")
+const featureFlags = require("lde-core.package.features")
+const run = require("lde-core.run.package")
 const toolchain = require("lde-core.native.toolchain")
 
----@param pkg lde.Package
----@param outputDir string
----@param captureLog lde.buildLog.Capture? # non-nil in compact mode: guest print + sh/cc output is captured (hidden) instead of streamed
----@param deps table<string, string>? # alias -> absolute output dir of each direct dependency
-local function runScript(pkg, outputDir, captureLog, deps)
-	-- Need cwd to exist for createprocess to successfully execute
-	fs.mkdirAll(outputDir)
+const script = {}
 
-	if fs.isdir(pkg:getSrcDir()) then
-		fs.copy(pkg:getSrcDir(), outputDir)
+const LIBRARY_FILE = jit.os == "Windows" and "?.dll" or jit.os == "OSX" and "?.dylib" or "?.so"
+
+--- Where the dependencies which a build script may use are built, by their alias. An optional one which no feature
+--- turns on is left out. Those for development are only there for the package that is worked on.
+---@param package lde.Package
+---@param dest string # Where the package itself is built.
+---@return table<string, string>
+function script.getDependencyDirs(package, dest)
+	const enabled = featureFlags.enabledDependencies(featureFlags.of(package), package:getFeatures())
+	const modulesDir = path.dirname(dest)
+	const dirs = {} ---@type table<string, string>
+	for alias, info in pairs(package:getDependencies()) do
+		if not info.optional or enabled[alias] then dirs[alias] = path.join(modulesDir, alias) end
 	end
-
-	const buildScriptPath = pkg:getBuildScriptPath()
-	if not fs.exists(buildScriptPath) then
-		return nil, "No build script found: " .. buildScriptPath
+	for alias, info in pairs(package:getDevDependencies()) do
+		const dir = path.join(modulesDir, alias)
+		if (not info.optional or enabled[alias]) and fs.exists(dir) then dirs[alias] = dir end
 	end
+	return dirs
+end
 
-	const source = fs.read(buildScriptPath)
-	if not source then
-		return nil, "Could not read build script: " .. buildScriptPath
-	end
-
-	const lua = require("lua-sys")
-	const Instance = require("lde-build.build")
-
-	local luaPath, luaCPath = require("lde-core.run.package").getLuaPaths(pkg)
-	-- A build script may require the dependencies it declares. They are where the install put
-	-- them: the package's own target/ when it is the project, its consumer's when it is being
-	-- installed as a dependency, so their directories lead the search.
-	const depRoots, seenRoot = {}, {}
-	for _, dir in pairs(deps or {}) do
+--- A build script may load the dependencies it declares, so the directories they are in come first.
+---@param package lde.Package
+---@param dependencies table<string, string>
+---@return string luaPath
+---@return string libraryPath
+local function getSearchPaths(package, dependencies)
+	const roots, isKnown = {}, {} ---@type string[], table<string, boolean>
+	for _, dir in pairs(dependencies) do
 		const root = path.dirname(dir)
-		if not seenRoot[root] then
-			seenRoot[root] = true
-			depRoots[#depRoots + 1] = root
+		if not isKnown[root] then
+			isKnown[root] = true
+			roots[#roots + 1] = root
 		end
 	end
-	table.sort(depRoots)
-	const libSuffix = jit.os == "Windows" and "?.dll" or jit.os == "OSX" and "?.dylib" or "?.so"
-	for index = #depRoots, 1, -1 do
-		const root = depRoots[index]
-		luaPath = path.join(root, "?.lua") .. ";" .. path.join(root, "?", "init.lua") .. ";" .. luaPath
-		luaCPath = path.join(root, libSuffix) .. ";" .. luaCPath
+	table.sort(roots)
+
+	const luaPaths, libraryPaths = {}, {} ---@type string[], string[]
+	for _, root in ipairs(roots) do
+		luaPaths[#luaPaths + 1] = path.join(root, "?.lua")
+		luaPaths[#luaPaths + 1] = path.join(root, "?", "init.lua")
+		libraryPaths[#libraryPaths + 1] = path.join(root, LIBRARY_FILE)
 	end
-	local state = lua.new()
-	const g     = state:globals() --[[@as { package: { path: string?, cpath: string? }, [any]: any }]]
-	g.package.path  = luaPath
-	g.package.cpath = luaCPath
+	luaPaths[#luaPaths + 1], libraryPaths[#libraryPaths + 1] = run.getLuaPaths(package)
+	return table.concat(luaPaths, ";"), table.concat(libraryPaths, ";")
+end
 
-	-- Compact mode: guest print() output joins the captured build log instead
-	-- of the terminal (build:sh/build:cc capture their own subprocess output).
-	if captureLog then
-		g.print = function(...)
-			local parts = {}
-			for i = 1, select("#", ...) do
-				parts[i] = tostring(select(i, ...))
-			end
-			captureLog:append(table.concat(parts, "\t") .. "\n")
-		end
+---@param outputDir string
+---@param compiler string
+---@return table<string, string>
+local function getVariables(outputDir, compiler)
+	const variables = {
+		LDE_OUTPUT_DIR = outputDir,
+		LPM_OUTPUT_DIR = outputDir,
+		CC = toolchain.getCCCommand(),
+		MAKE = toolchain.getMakeBin(),
+	}
+	const searchPath = env.var("PATH")
+	const compilerDir = path.dirname(compiler)
+	if jit.os == "Windows" and searchPath and not searchPath:find(compilerDir, 1, true) then
+		variables.PATH = compilerDir .. ";" .. searchPath
 	end
-
-	-- Capture the environment values this function overrides, raw (nil when
-	-- unset), so the restore below puts back exactly what was there. Restoring
-	-- an unset variable to "" leaves an empty-but-defined variable behind, and
-	-- an empty MAKE makes every later cmake/make child in this process fail
-	-- silently: `cmake --build` on a perfectly fine build dir prints
-	-- "gmake: s: No such file or directory" and exits 0 without building.
-	const oldOutputDir = env.var("LDE_OUTPUT_DIR")
-	const oldLpmOutputDir = env.var("LPM_OUTPUT_DIR")
-	const oldCC = env.var("CC")
-	const oldMAKE = env.var("MAKE")
-	const oldPATH = env.var("PATH")
-
-	-- Set LDE_OUTPUT_DIR so build scripts can read it via os.getenv
-	env.set("LDE_OUTPUT_DIR", outputDir)
-	env.set("LPM_OUTPUT_DIR", outputDir)
-
-	-- Expose the C compiler and make binaries and, on Windows, prepend the
-	-- toolchain bin dir to PATH so child processes spawned by build:sh()
-	-- (cmake, ninja, make, sh, etc.) can find them. Under --target the CC env
-	-- var and build:cc() use the cross compiler so build.lua C code compiles
-	-- for the target platform.
-	local ccBin = toolchain.getCCBin()
-	const ccCommand = toolchain.getCCCommand()
-	const makeBin = toolchain.getMakeBin()
-	env.set("CC", ccCommand)
-	env.set("MAKE", makeBin)
-	if jit.os == "Windows" then
-		local mingwBinDir = path.dirname(ccBin)
-		if oldPATH and not oldPATH:find(mingwBinDir, 1, true) then
-			env.set("PATH", mingwBinDir .. ";" .. oldPATH)
-		end
-	end
-
-	-- Inject lde-build instance into the guest state: build:cc() gets the
-	-- cross compiler, build.target reports the triple being built for, and
-	-- build:feature(name) reports which feature flags are on for this package.
-	-- Lazy: a pure-Lua build script never resolves (or downloads) a LuaJIT dist;
-	-- the first shared link does.
-	local function stubLib()
-		const luajitPath = assert(require("lde-core.native.builder").get():getLuajitPath(toolchain.getTarget(), ccBin))
-		return path.join(luajitPath, "lib", "liblde_stub.a")
-	end
-	-- The build script's state only passes on errors which are strings.
-	local function ensureWasm()
-		const ok, result = pcall(require("lde-core.native.wasmcc").ensure)
-		if not ok then error(tostring(result), 0) end
-		return result
-	end
-	const isWeb = toolchain.getTarget()?.kind == "web"
-	Instance.setup(state, outputDir, ccBin, toolchain.getTargetTriple(), toolchain.getTargetFlag(), captureLog, pkg:getFeatures(),
-		stubLib, pkg:getName(), deps, isWeb and ensureWasm or nil)
-
-	local cwd = pkg:getDir()
-	const oldCwd = env.cwd()
-	env.chdir(cwd)
-
-	local ok, err = pcall(state.eval, state, source)
-
-	env.chdir(oldCwd)
-	env.set("LDE_OUTPUT_DIR", oldOutputDir)
-	env.set("LPM_OUTPUT_DIR", oldLpmOutputDir)
-	env.set("CC", oldCC)
-	env.set("MAKE", oldMAKE)
-	if jit.os == "Windows" then env.set("PATH", oldPATH) end
-	state:close()
-
-	return ok, err
+	return variables
 end
 
 ---@param package lde.Package
 ---@param outputDir string
----@param captureLog lde.buildLog.Capture? # non-nil in compact mode: build output is captured (hidden) and dumped to a temp file on failure
----@param deps table<string, string>? # alias -> absolute output dir of each direct dependency; nil reads LDE_DEPS (the __build-pkg worker)
----@return boolean? ok
----@return string? err
----@return lde.install.DeferredBuild? deferred # non-nil when the build spawned async native compiles
-local function run(package, outputDir, captureLog, deps)
-	if deps == nil then
-		local encoded = env.var("LDE_DEPS")
-		if encoded ~= nil and encoded ~= "" then
-			local ok, decoded = pcall(json.decode, encoded)
-			if ok and type(decoded) == "table" then deps = decoded end
-		end
-	end
-	if package.rock then return buildRock(package.rock, outputDir) end
-	return runScript(package, outputDir, captureLog, deps)
+---@param dependencies table<string, string>
+---@param compiler string
+---@param capture lde.buildLog.Capture?
+---@return lde.build.Options
+local function getBuildOptions(package, outputDir, dependencies, compiler, capture)
+	const target = toolchain.getTarget()
+	return {
+		packageName = package:getName(),
+		outDir = outputDir,
+		compiler = compiler,
+		target = toolchain.getTargetTriple(),
+		targetFlag = toolchain.getTargetFlag(),
+		isWindows = (target and target.platform == "windows") or (not target and jit.os == "Windows"),
+		captureLog = capture,
+		features = package:getFeatures(),
+		dependencies = dependencies,
+		-- This may download LuaJIT, which a build script without C code does not need.
+		getLuajitDir = || -> assert(require("lde-core.native.builder").get():getLuajitPath(target, compiler)),
+		ensureWasm = target?.kind == "web" and ensureWasm or nil,
+	}
 end
 
-return run
+--- Not in the options themselves, as loading the module takes time.
+---@return string
+local function ensureWasm() return require("lde-core.native.wasmcc").ensure() end
+
+--- With `capture`, what the script prints goes there and not to the terminal.
+---@param package lde.Package
+---@param outputDir string
+---@param dependencies table<string, string> # See `getDependencyDirs`.
+---@param capture lde.buildLog.Capture?
+---@return boolean isDone
+---@return string? err
+function script.run(package, outputDir, dependencies, capture)
+	const source = fs.read(package:getBuildScriptPath())
+	if not source then return false, "Could not read build script: " .. package:getBuildScriptPath() end
+	fs.mkdirAll(outputDir)
+	if fs.isdir(package:getSrcDir()) then fs.copy(package:getSrcDir(), outputDir) end
+
+	const compiler = toolchain.getCCBin()
+	const luaPath, libraryPath = getSearchPaths(package, dependencies)
+	const state = require("lua-sys").new()
+	const isDone, err = environment.run(getVariables(outputDir, compiler), package:getDir(), function()
+		const globals = state:globals() --[[@as { package: { path: string, cpath: string }, print: fun(...: unknown) }]]
+		globals.package.path, globals.package.cpath = luaPath, libraryPath
+		const output = capture
+		if output then
+			globals.print = function(...)
+				const parts = {} ---@type string[]
+				for index = 1, select("#", ...) do parts[index] = tostring((select(index, ...))) end
+				output:append(table.concat(parts, "\t") .. "\n")
+			end
+		end
+		const options = getBuildOptions(package, outputDir, dependencies, compiler, capture)
+		require("lde-build.guest").install(state, require("lde-build.build").new(options))
+		state:eval(source)
+	end)
+	state:close()
+	if isDone then return true end
+	return false, require("lde-core.base.error").message(err)
+end
+
+return script

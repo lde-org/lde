@@ -2,6 +2,7 @@ const path = require("path")
 const fs = require("fs")
 const sea = require("sea")
 
+const buildTarget = require("lde-core.base.target")
 const install = require("lde-core.install")
 const build = require("lde-core.build")
 const builder = require("lde-core.native.builder")
@@ -374,11 +375,9 @@ local function compilePackage(package, targetName, opts)
 
 	-- The whole pipeline (build.lua, rockspec native modules) reads the current target so native dependencies are
 	-- built for the target, not the host.
-	toolchain.setTarget(target)
-	features.setTarget(target)
+	buildTarget.set(target)
 	const ok, result = pcall(produce, package, target, opts or {})
-	toolchain.setTarget(nil)
-	features.setTarget(nil)
+	buildTarget.set(nil)
 
 	if not ok then
 		if errors.isKnown(result) then error(result, 0) end

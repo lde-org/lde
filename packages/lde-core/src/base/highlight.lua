@@ -1,80 +1,62 @@
--- Minimal Lua token highlighter.
--- Returns a string with ANSI color codes applied.
-
+--- Colors for a line of Lua code.
 const ansi = require("ansi")
 
----@format disable-next
-const keywords = {
-	["and"]=1,["break"]=1,["const"]=1,["do"]=1,["else"]=1,["elseif"]=1,
-	["end"]=1,["false"]=1,["for"]=1,["function"]=1,["goto"]=1,
-	["if"]=1,["in"]=1,["local"]=1,["nil"]=1,["not"]=1,
-	["or"]=1,["repeat"]=1,["return"]=1,["then"]=1,["true"]=1,
-	["until"]=1,["while"]=1,
+const KEYWORDS = {} ---@type table<string, boolean>
+for word in ([[
+	and break const continue do else elseif end false for function goto if in local nil not or repeat return then
+	true until while
+]]):gmatch("%a+") do KEYWORDS[word] = true end
+
+--- What a token may look like. The first pattern that matches wins.
+---@type { pattern: string, color: ansi.Style }[]
+const TOKENS = {
+	{ pattern = "^%-%-.*", color = "gray" },
+	{ pattern = "^0[xX]%x*", color = "yellow" },
+	{ pattern = "^%.?%d[%d%.eExX_]*", color = "yellow" },
+	{ pattern = "^[-+*/%%^#&|~<>=()%[%]{};:,.]", color = "blue" },
 }
 
+--- The last character of a string that starts at `start`. It may have no end.
 ---@param line string
-local function highlight(line)
-	const out = {}
-	local i   = 1
-	const n   = #line
-
-	while i <= n do
-		const c = line:sub(i, i)
-
-		-- comment
-		if line:sub(i, i + 1) == "--" then
-			out[#out + 1] = ansi.colorize("gray", line:sub(i))
-			break
-
-			-- string: single or double quoted (no multiline)
-		elseif c == '"' or c == "'" then
-			const q = c
-			local j = i + 1
-			while j <= n do
-				const ch = line:sub(j, j)
-				if ch == "\\" then
-					j += 2
-				elseif ch == q then
-					j += 1; break
-				else
-					j += 1
-				end
-			end
-			out[#out + 1] = ansi.colorize("green", line:sub(i, j - 1))
-			i = j
-
-			-- number
-		elseif c:match("%d") or (c == "." and line:sub(i + 1, i + 1):match("%d")) then
-			local j = i
-			-- hex
-			if line:sub(i, i + 1):lower() == "0x" then
-				j = i + 2
-				while j <= n and line:sub(j, j):match("[%x]") do j = j + 1 end
-			else
-				while j <= n and line:sub(j, j):match("[%d%.eExX_]") do j = j + 1 end
-			end
-			out[#out + 1] = ansi.colorize("yellow", line:sub(i, j - 1))
-			i = j
-
-			-- identifier or keyword
-		elseif c:match("[%a_]") then
-			local j = i
-			while j <= n and line:sub(j, j):match("[%w_]") do j = j + 1 end
-			const word = line:sub(i, j - 1)
-			out[#out + 1] = keywords[word] ? ansi.colorize("magenta", word) : word
-			i = j
-
-			-- operators / punctuation
-		elseif c:match("[%+%-%*/%%^#&|~<>=%(%)%[%]{}%;:,%.%%]") then
-			out[#out + 1] = ansi.colorize("blue", c)
-			i += 1
-		else
-			out[#out + 1] = c
-			i += 1
-		end
+---@param start integer
+---@return integer
+local function findStringEnd(line, start)
+	const quote = line:sub(start, start)
+	local index = start + 1
+	while index <= #line do
+		const character = line:sub(index, index)
+		if character == quote then return index end
+		index += character == "\\" ? 2 : 1
 	end
+	return #line
+end
 
-	return table.concat(out)
+---@param line string
+---@param start integer
+---@return string token
+---@return ansi.Style? color
+local function readToken(line, start)
+	if line:find("^[\"']", start) then return line:sub(start, findStringEnd(line, start)), "green" end
+	const word = line:match("^[%a_][%w_]*", start)
+	if word then return word, KEYWORDS[word] and "magenta" or nil end
+	for _, kind in ipairs(TOKENS) do
+		const token = line:match(kind.pattern, start)
+		if token then return token, kind.color end
+	end
+	return line:sub(start, start)
+end
+
+---@param line string
+---@return string
+local function highlight(line)
+	const parts = {} ---@type string[]
+	local position = 1
+	while position <= #line do
+		const token, color = readToken(line, position)
+		parts[#parts + 1] = color and ansi.colorize(color, token) or token
+		position += #token
+	end
+	return table.concat(parts)
 end
 
 return highlight

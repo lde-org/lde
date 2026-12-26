@@ -1,142 +1,147 @@
-const progress = require("lde-core.base.progress")
+--- Measures how long each part of a command takes, for --timings. Without that option nothing is recorded.
 const fs = require("fs")
-const json = require("json")
 
---- Build timings report writer (`lde sync --timings`, `lde compile --timings`); collection is opt-in (recording helpers are no-ops until begin()), so the pipeline pays nothing unless asked.
+const json = require("lde-core.base.json")
+const progress = require("lde-core.base.progress")
+
+---@alias timings.About { command: string?, package: string?, version: string? }
 
 ---@class timings.Unit
 ---@field name string
----@field kind string # "build" | "download" | "bundle" | "compile"
----@field start number # seconds since collection start (monotonic)
+---@field kind string # "build", "download", "bundle" or "compile"
+---@field start number # Seconds since `begin`.
 ---@field end number?
 
 ---@class timings.Handle
 ---@field unit timings.Unit
 
----@type timings.Unit[]?
-local units = nil
----@type number
-local t0 = 0
----@type { command: string?, package: string?, version: string? }
-local meta = {}
+---@class timings.FinishedUnit
+---@field name string
+---@field kind string
+---@field start number
+---@field end number
+---@field duration number
 
+---@class timings.Report
+---@field version integer # Of this format.
+---@field ldeVersion string?
+---@field command string?
+---@field package string?
+---@field startedAt string
+---@field totalTime number
+---@field maxParallelism integer
+---@field units timings.FinishedUnit[]
+---@field summary { units: integer, byKind: table<string, { count: integer, time: number }> }
 
+local units ---@type timings.Unit[]? # nil if nothing is recorded.
+local startedAt = 0
+local about = {} ---@type timings.About
 
-const M = {}
+const timings = {}
 
----@param opts { command: string?, package: string?, version: string? }?
-function M.begin(opts)
-	units = {}
-	t0 = progress.now()
-	meta = opts or {}
+---@param options timings.About?
+function timings.begin(options)
+	units, startedAt, about = {}, progress.now(), options or {}
 end
 
-function M.active()
+---@return boolean
+function timings.active()
 	return units ~= nil
 end
 
-function M.reset()
+function timings.reset()
 	units = nil
 end
 
 ---@param name string
 ---@param kind string
 ---@return timings.Handle?
-function M.start(name, kind)
+function timings.start(name, kind)
 	if not units then return nil end
-	local unit = { name = name, kind = kind, start = progress.now() - t0, ["end"] = nil }
+	const unit = { name = name, kind = kind, start = progress.now() - startedAt } ---@type timings.Unit
 	units[#units + 1] = unit
 	return { unit = unit }
 end
 
 ---@param handle timings.Handle?
-function M.finish(handle)
-	if not handle or handle.unit["end"] ~= nil then return end
-	handle.unit["end"] = progress.now() - t0
+function timings.finish(handle)
+	if handle and not handle.unit["end"] then handle.unit["end"] = progress.now() - startedAt end
 end
 
----@param unitsList { start: number, end: number }[] finished units only: an unfinished one has no end to order by
-local function maxParallelism(unitsList)
-	local events = {}
-	for _, u in ipairs(unitsList) do
-		events[#events + 1] = { t = u.start, delta = 1 }
-		events[#events + 1] = { t = u["end"], delta = -1 }
+--- How many of them ran at the same time, at most.
+---@param finished timings.FinishedUnit[]
+---@return integer
+local function getMaxParallelism(finished)
+	const events = {} ---@type { time: number, change: integer }[]
+	for _, unit in ipairs(finished) do
+		events[#events + 1] = { time = unit.start, change = 1 }
+		events[#events + 1] = { time = unit["end"], change = -1 }
 	end
 	table.sort(events, function(a, b)
-		if a.t ~= b.t then return a.t < b.t end
-		-- Starts before ends at the same instant so a boundary overlap counts.
-		return a.delta > b.delta
+		if a.time ~= b.time then return a.time < b.time end
+		return a.change > b.change
 	end)
-	local current, max = 0, 0
-	for _, e in ipairs(events) do
-		current += e.delta
-		if current > max then max = current end
+	local current, highest = 0, 0
+	for _, event in ipairs(events) do
+		current += event.change
+		highest = math.max(highest, current)
 	end
-	return max
+	return highest
 end
 
----@return { version: integer, ldeVersion: string?, command: string?, package: string?, startedAt: string, totalTime: number, maxParallelism: integer, units: { name: string, kind: string, start: number, end: number, duration: number }[], summary: { units: integer, byKind: table<string, { count: integer, time: number }> } }
-function M.data()
-	local out = {}
-	local byKind = {}
-	local totalTime = 0
-	local count = 0
-	for _, u in ipairs(units or {}) do
-		if u["end"] ~= nil then
-			local duration = u["end"] - u.start
-			out[#out + 1] = {
-				name = u.name,
-				kind = u.kind,
-				start = u.start,
-				["end"] = u["end"],
-				duration = duration,
+---@return timings.Report
+function timings.data()
+	const finished = {} ---@type timings.FinishedUnit[]
+	const byKind = {} ---@type table<string, { count: integer, time: number }>
+	for _, unit in ipairs(units or {}) do
+		const stop = unit["end"]
+		if stop then
+			const duration = stop - unit.start
+			finished[#finished + 1] = {
+				name = unit.name, kind = unit.kind, start = unit.start, ["end"] = stop, duration = duration,
 			}
-			const kindSum = byKind[u.kind] or { count = 0, time = 0 }
-			kindSum.count += 1
-			kindSum.time += duration
-			byKind[u.kind] = kindSum
-			totalTime = math.max(totalTime, u["end"])
-			count += 1
+			const sum = byKind[unit.kind] or { count = 0, time = 0 }
+			sum.count += 1
+			sum.time += duration
+			byKind[unit.kind] = sum
 		end
 	end
-	table.sort(out, |a, b| -> a.start < b.start)
-	-- Include trailing work (report write, final file moves) in the total.
-	totalTime = math.max(totalTime, progress.now() - t0)
+	table.sort(finished, |a, b| -> a.start < b.start)
 	return {
 		version = 1,
-		ldeVersion = meta.version,
-		command = meta.command,
-		package = meta.package,
-		-- Format is fixed, so the result is the string it spells rather than the `osdate` a `*t` format would give; `string|osdate` is the definition's return for both.
+		ldeVersion = about.version,
+		command = about.command,
+		package = about.package,
 		startedAt = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]],
-		totalTime = totalTime,
-		maxParallelism = maxParallelism(out),
-		units = out,
-		summary = { units = count, byKind = byKind },
+		totalTime = units and progress.now() - startedAt or 0,
+		maxParallelism = getMaxParallelism(finished),
+		units = finished,
+		summary = { units = #finished, byKind = byKind },
 	}
 end
 
----@param path string
----@return boolean? ok
+---@param file string
+---@param render fun(report: timings.Report): string
+---@return boolean? isWritten
 ---@return string? err
-function M.writeJSON(path)
+local function write(file, render)
 	if not units then return nil, "no timings collected" end
-	if not fs.write(path, json.encode(M.data())) then
-		return nil, "failed to write " .. path
-	end
+	if not fs.write(file, render(timings.data())) then return nil, "failed to write " .. file end
 	return true
 end
 
----@param path string
----@return boolean? ok
+---@param file string
+---@return boolean? isWritten
 ---@return string? err
-function M.writeHTML(path)
-	if not units then return nil, "no timings collected" end
-	const html = require("lde-core.base.timings.report").renderHTML(M.data())
-	if not fs.write(path, html) then
-		return nil, "failed to write " .. path
-	end
-	return true
+function timings.writeJSON(file)
+	return write(file, json.encode)
 end
 
-return M
+---@param file string
+---@return boolean? isWritten
+---@return string? err
+function timings.writeHTML(file)
+	return write(file, require("lde-core.base.timings.report"))
+end
+
+return timings

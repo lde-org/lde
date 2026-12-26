@@ -171,10 +171,8 @@ fs.write(path.join(backendsDir, "lde.json"), json.encode({
 local function withAndroidTarget(fn)
 	const target = assert(sea.getTarget("android-x86-64-apk"))
 	toolchain.setTarget(target)
-	features.setTarget(target)
 	local ok, err = pcall(fn)
 	toolchain.setTarget(nil)
-	features.setTarget(nil)
 	if not ok then error(err, 0) end
 end
 

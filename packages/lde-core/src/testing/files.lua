@@ -3,28 +3,14 @@ const fs = require("fs")
 const path = require("path")
 const env = require("env")
 const ffi = require("ffi")
-const json = require("json")
 
 const stamp = require("lde-core.build.stamp")
 const teal = require("lde-core.language.teal")
 
 const files = {}
 
---- Records size/mtime/hash of every file under tests/ so the copy refreshes only on real change, mirroring build.lua's build-input stamping.
+--- What the copy of tests/ was made from.
 const TEST_STAMP_FILE = ".lde-tests-stamp"
-local TEST_STAMP_VERSION = 1
-
----@param testDir string
----@param stored table<string, lde.StampFile>
----@return boolean hasChanged
----@return table<string, lde.StampFile> current
-local function checkTestsInputs(testDir, stored)
-	const entries = {}
-	for rel in fs.scan(testDir, "**") do
-		entries[rel:gsub("\\", "/")] = path.join(testDir, rel)
-	end
-	return stamp.check(entries, stored)
-end
 
 --- Makes the tests available as target/tests, so that they can require each other.
 ---@param package lde.Package
@@ -43,17 +29,16 @@ function files.expose(package, testDir)
 		teal.compileDir(testDir, targetTestsDir)
 		testsDir = targetTestsDir
 	elseif package:hasBuildScript() then
-		local stampPath = path.join(targetTestsDir, TEST_STAMP_FILE)
-		const stored = stamp.read(stampPath, TEST_STAMP_VERSION)
-		local hasChanged, current = checkTestsInputs(testDir, stored)
-		if hasChanged or not fs.exists(targetTestsDir) then
+		const stampFile = path.join(targetTestsDir, TEST_STAMP_FILE)
+		const current = stamp.check(stampFile, "", testDir, stamp.listFiles(testDir, ""))
+		if current.hasChanged or not fs.exists(targetTestsDir) then
 			if fs.islink(targetTestsDir) then
 				fs.delete(targetTestsDir)
 			elseif fs.exists(targetTestsDir) then
 				fs.rmdir(targetTestsDir)
 			end
 			fs.copy(testDir, targetTestsDir)
-			fs.write(stampPath, json.encode({ version = TEST_STAMP_VERSION, files = current }))
+			stamp.write(current)
 		end
 	elseif not fs.exists(targetTestsDir) then
 		fs.mklink(testDir, targetTestsDir)
