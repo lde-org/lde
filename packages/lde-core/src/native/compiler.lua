@@ -7,12 +7,14 @@ const util = require("util")
 
 const errors = require("lde-core.base.error")
 const dirs = require("lde-core.home.dirs")
+const mingw = require("lde-core.native.mingw")
 const wasmcc = require("lde-core.native.wasmcc")
 
 -- It loads `sea`, which most commands do not need.
 const getBuilder = util.lazy(|| -> require("lde-core.native.builder"))
 
 const hasClang = util.lazy(|| -> process.exec("clang", { "--version" }) == 0)
+const hasGcc = util.lazy(|| -> process.exec("gcc", { "--version" }) == 0)
 
 --- A program of the compiler that lde brings for Windows.
 ---@param name string
@@ -113,6 +115,12 @@ function compiler.find(target)
 	if own and own ~= "" then return own end
 	if target then return getCompiler(target).find(target) end
 	return findClang() or findBundled("gcc.exe") or "gcc"
+end
+
+--- For what surely needs a compiler: gets one if this machine has none.
+function compiler.ensure()
+	if jit.os ~= "Windows" or findClang() or findBundled("gcc.exe") or hasGcc() then return end
+	mingw.ensureMingw()
 end
 
 ---@param target sea.Target?

@@ -39,13 +39,13 @@ test.it("shows where an error is, in the file the user wrote", function()
 	})
 	const result = cli({ "run" }, dir)
 	test.includes(result.stderr, "3 │ foo()\n  │ ^^^\n4 │ \n5 │ local i = 1")
-	test.includes(result.stderr, "src/init.lua:3")
+	test.includes(result.stderr, path.join("src", "init.lua:3"))
 	test.falsy(result.stderr:find("traceback", 1, true))
 	const syntax = cli({ "loose.lua" }, dir).stderr
 	test.includes(syntax, "2 │ local b = ")
 	test.equal(syntax:find("[string", 1, true), nil)
 	const module = cli({ "asks.lua" }, dir).stderr
-	test.includes(module, "src/broken.lua:1")
+	test.includes(module, path.join("src", "broken.lua:1"))
 end)
 
 test.it("runs Teal, and shows its errors", function()
@@ -76,7 +76,7 @@ test.it("--jit says what could not be compiled", function()
 		["src/init.lua"] = "for i = 1, 300 do local f = function() return i end f() end", ["fine.lua"] = LOOP,
 	})
 	const output = cli({ "run", "--jit" }, dir).output
-	test.includes(output, "aborted at src/init.lua:1")
+	test.includes(output, "aborted at " .. path.join("src", "init.lua:1"))
 	const fine = cli({ "run", "--jit", "fine.lua" }, dir).output
 	test.includes(fine, "0 aborted")
 end)

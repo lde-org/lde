@@ -106,7 +106,7 @@ test.it("a library of which only the file is known is unpacked when the program 
 	test.truthy(dir)
 end)
 
-test.it("builds dependencies for the target", function()
+test.skipIf(process.exec("clang", { "--version" }) ~= 0)("builds dependencies for the target", function()
 	const package, dir = project.create("crossing", {}, {
 		["build.lua"] = "local build = require('lde-build') build:write('target.txt', build.target .. '\\n' .. build:cc({ '-dumpmachine' }))",
 	})

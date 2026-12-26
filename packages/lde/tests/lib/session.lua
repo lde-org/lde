@@ -16,7 +16,7 @@ return function(args, dir, use)
 	---@param text string
 	local function waitFor(file, text)
 		for _ = 1, TIMEOUT_MILLISECONDS / STEP_MILLISECONDS do
-			if (fs.read(file) or ""):find(text, 1, true) then return end
+			if (fs.read(file) or ""):gsub("\r\n", "\n"):find(text, 1, true) then return end
 			sleep(STEP_MILLISECONDS)
 		end
 		error("'" .. text .. "' did not appear in: " .. (fs.read(file) or "nothing"), 0)

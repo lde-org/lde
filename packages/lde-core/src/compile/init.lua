@@ -4,6 +4,7 @@ const sea = require("sea")
 const build = require("lde-core.build")
 const buildTarget = require("lde-core.base.target")
 const builder = require("lde-core.native.builder")
+const compiler = require("lde-core.native.compiler")
 const errors = require("lde-core.base.error")
 const install = require("lde-core.install")
 const timings = require("lde-core.base.timings")
@@ -35,6 +36,8 @@ local function produce(package, target, options)
 	if target then
 		const canBuild, err = builder.get():checkTarget(target)
 		if not canBuild then errors.raise(err) end
+	else
+		compiler.ensure()
 	end
 	install.dependencies(package)
 	const building = timings.start("build " .. package:getName(), "build")

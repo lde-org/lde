@@ -51,13 +51,13 @@ test.it("x runs a program without installing it", function()
 	})
 	-- What is not in lde's own directory may change, so it is not compiled.
 	const code, output = process.exec(assert(env.execPath()), { "x", "inner", "--path", monorepo, "a", "b" })
-	test.equal(output, "inner\ta\tb\n")
+	test.equal((output or ""):gsub("\r", ""), "inner\ta\tb\n")
 	test.equal(code, 3)
 
 	registry.publish("inner", monorepo, { ["0.1.0"] = registry.commit(monorepo) })
 	for _ = 1, 2 do
 		const _code, stdout = process.exec(assert(env.execPath()), { "--tree", registry.path(), "x", "inner@0.1.0", "c" })
-		test.equal(stdout, "inner\tc\n")
+		test.equal((stdout or ""):gsub("\r", ""), "inner\tc\n")
 	end
 	test.truthy(fs.isdir(path.join(registry.path(), "cache", "x")), "it is compiled and kept")
 	const result = cli({ "x", "unknown", "--path", monorepo })
@@ -70,7 +70,7 @@ test.it("installs a program and removes it", function()
 	lde(nil, { "install", "--path", dir })
 	const wrapper = path.join(registry.path(), "tools", "greeter" .. (jit.os == "Windows" and ".cmd" or ""))
 	const _, output = process.exec(wrapper, { "you" }, { unsafe = jit.os == "Windows" })
-	test.equal(output, "hello\tyou\n")
+	test.equal((output or ""):gsub("\r", ""), "hello\tyou\n")
 	lde(nil, { "uninstall", "greeter" })
 	test.falsy(fs.exists(wrapper))
 	test.includes(lde(nil, { "uninstall", "greeter" }), "is not installed")
@@ -84,12 +84,12 @@ test.it("compiles and bundles a package, and says how large its parts are", func
 	const executable = path.join(dir, "whole" .. (jit.os == "Windows" and ".exe" or ""))
 	lde(dir, { "compile", "--outfile", executable })
 	const _, output = process.exec(executable, { "x" })
-	test.equal(output, "part\tx\n")
+	test.equal((output or ""):gsub("\r", ""), "part\tx\n")
 
 	for _index, options in ipairs({ {}, { "--bytecode" } }) do
 		lde(dir, { "bundle", "--outfile", "bundle.lua", unpack(options) })
 		const stdout = cli({ "--lua", path.join(dir, "bundle.lua"), "y" }).stdout
-		test.equal(stdout, "part\ty\n")
+		test.equal((stdout or ""):gsub("\r", ""), "part\ty\n")
 	end
 
 	test.includes(lde(dir, { "bloat" }), "part")
@@ -126,7 +126,7 @@ test.it("tests a package, with coverage", function()
 	fs.write(path.join(dir, "tests", "d.test.lua"), "local x = 1")
 	const result = cli({ "test" }, dir)
 	test.falsy(result.isDone)
-	test.includes(result.output, "tests/c.test.lua:2")
+	test.includes(result.output, path.join("tests", "c.test.lua:2"))
 	test.includes(result.output, "No tests were registered")
 	test.includes(result.output, "✗ 2 failed, 2 passed, 1 skipped")
 	const none = cli({ "test", "nothing" }, dir).output

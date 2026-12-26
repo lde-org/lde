@@ -7,6 +7,9 @@ const project = require("tests.lib.project")
 
 const registry = {}
 
+-- The tree of a test has no compiler, and would download one.
+if jit.os == "Windows" then env.set("SEA_CC", require("lde-core.native.compiler").find()) end
+
 ---@param dir string
 ---@param args string[]
 ---@return string output

@@ -44,6 +44,21 @@ local function runEntry(session, options)
 	return outcome
 end
 
+--- A new state may need any file of the package. Outside of one, the directory also has what the program writes
+--- itself, like a log, and it would run again forever.
+---@param session lde.watch.Session
+---@param options lde.WatchOptions
+---@param isFresh boolean
+---@param files string[]
+---@return boolean
+local function isRelevant(session, options, isFresh, files)
+	if isFresh and options.sourceDir then return true end
+	for _, file in ipairs(files) do
+		if session:knows(file) or isFresh and (file:find("%.lua$") or file:find("%.tl$")) then return true end
+	end
+	return false
+end
+
 --- Runs until it is killed.
 ---@param options lde.WatchOptions
 ---@return never
@@ -60,9 +75,7 @@ local function watch(options)
 		const startedAt = progress.now()
 		-- After an error, modules may be loaded only halfway. C declarations cannot be made twice in one state.
 		const isFresh = not options.isHot or outcome == "error"
-		local isRelevant = isFresh
-		for _, file in ipairs(files) do isRelevant = isRelevant or session:knows(file) end
-		if not isRelevant then
+		if not isRelevant(session, options, isFresh, files) then
 			files = {}
 			continue
 		end

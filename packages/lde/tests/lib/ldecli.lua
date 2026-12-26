@@ -15,6 +15,7 @@ const process = require("process")
 ---@return tests.Result
 return function(args, cwd, options)
 	const code, stdout, stderr = process.exec(assert(env.execPath()), args, { cwd = cwd, stdin = options?.stdin, env = options?.env })
-	const out, err = ansi.strip(stdout or ""), ansi.strip(stderr or "")
+	const out = ansi.strip(stdout or ""):gsub("\r\n", "\n")
+	const err = ansi.strip(stderr or ""):gsub("\r\n", "\n")
 	return { isDone = code == 0, output = out .. err, stdout = out, stderr = err }
 end

@@ -18,7 +18,7 @@ local function run(text, dir, args)
 	fs.write(file, text)
 	const code, output, err = process.exec(assert(env.execPath()), { "--lua", file, unpack(args or {}) }, { cwd = env.tmpdir() })
 	test.equal(code, 0, err)
-	return output or ""
+	return ((output or ""):gsub("\r\n", "\n"))
 end
 
 test.it("has each module under all of its names, and nothing else", function()

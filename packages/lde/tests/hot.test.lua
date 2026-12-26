@@ -3,6 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const project = require("tests.lib.project")
 const session = require("tests.lib.session")
+const sleep = require("util.system").sleep
 
 --- Appends to log.txt what `main` makes of the module `part`, and how often it ran in this Lua state.
 const MAIN = [[
@@ -17,7 +18,12 @@ const MAIN = [[
 ---@param content string
 local function replace(file, content)
 	fs.write(file .. ".new", content)
-	fs.move(file .. ".new", file)
+	-- Windows moves nothing over a file which somebody reads right now.
+	for _ = 1, 100 do
+		if fs.move(file .. ".new", file) then return end
+		sleep(10)
+	end
+	error("cannot replace " .. file)
 end
 
 ---@param name string
@@ -77,7 +83,7 @@ test.it("--hot goes on after an error in the program, with a new state", functio
 		waitFor(log, "one run 1\none run 2\none run 1")
 	end)
 	test.includes(output, "broken")
-	test.includes(output, "src/init.lua:5")
+	test.includes(output, path.join("src", "init.lua:5"))
 end)
 
 test.it("--hot keeps the program while the build is broken", function()
@@ -94,11 +100,29 @@ test.it("--hot keeps the program while the build is broken", function()
 	test.includes(output, "The reload failed")
 end)
 
+const LOOSE = "local log = assert(io.open('log.txt', 'a')) log:write('%s\\n') log:close() %s"
+
+test.it("a program does not start itself again by what it writes", function()
+	const dir = project.write("writing", { ["main.lua"] = LOOSE:format("one", "error('broken')") })
+	const log = path.join(dir, "log.txt")
+	for _, mode in ipairs({ "--hot", "--watch" }) do
+		fs.delete(log)
+		replace(path.join(dir, "main.lua"), LOOSE:format("one", "error('broken')"))
+		session({ "main.lua", mode }, dir, function(waitFor)
+			waitFor(log, "one")
+			sleep(300)
+			replace(path.join(dir, "main.lua"), LOOSE:format("two", ""))
+			waitFor(log, "two")
+		end)
+		test.equal((assert(fs.read(log)):gsub("\r", "")), "one\ntwo\n", mode)
+	end
+end)
+
 test.it("--hot and --watch run a file outside of a package", function()
-	const dir = project.write("loose", { ["main.lua"] = "io.open('log.txt', 'a'):write('one\\n'):close()" })
+	const dir = project.write("loose", { ["main.lua"] = LOOSE:format("one", "") })
 	session({ "main.lua", "--hot" }, dir, function(waitFor)
 		waitFor(path.join(dir, "log.txt"), "one")
-		replace(path.join(dir, "main.lua"), "io.open('log.txt', 'a'):write('two\\n'):close()")
+		replace(path.join(dir, "main.lua"), LOOSE:format("two", ""))
 		waitFor(path.join(dir, "log.txt"), "two")
 	end)
 end)
