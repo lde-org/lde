@@ -1,5 +1,6 @@
 --- An archive, which is a package or a .src.rock.
 const archive = require("lde-core.fetch.archive")
+const provenance = require("lde-core.fetch.provenance")
 const srcRock = require("lde-core.fetch.src-rock")
 const Package = require("lde-core.package")
 
@@ -57,6 +58,8 @@ function ArchiveSource:fetch(activity) return self.artifact:fetch(activity) end
 ---@return lde.Package?
 ---@return string? err
 function ArchiveSource:open()
+	const artifact = self.artifact
+	provenance.note(artifact.dir, { archive = artifact.url, sha256 = self.entry.sha256, file = artifact.file })
 	const rockspec = self.entry.rockspec
 	if not self.artifact.url:match("%.src%.rock$") then return Package.open(self:directory(), rockspec) end
 	if rockspec then return Package.open(self.artifact.dir, rockspec) end

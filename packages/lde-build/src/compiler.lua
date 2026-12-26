@@ -1,8 +1,8 @@
 --- `build:cc`: runs the C compiler with whatever the build script gives it.
 const path = require("path")
-const process = require("process")
 
 const arguments = require("lde-build.arguments")
+const launch = require("lde-build.launch")
 const library = require("lde-build.library")
 
 const compiler = {}
@@ -131,6 +131,7 @@ local function startLibrary(options, sorted, output, processOptions, webLinker)
 		compiler = options.compiler,
 		linker = webLinker,
 		process = processOptions,
+		wrap = options.wrap,
 		compile = compile,
 		sources = sorted.sources,
 		objects = given,
@@ -146,7 +147,7 @@ end
 ---@return string stdout
 ---@return string stderr
 local function runAsGiven(options, args, processOptions)
-	const code, stdout, stderr = process.exec(options.compiler, args, processOptions)
+	const code, stdout, stderr = launch.exec(options, options.compiler, args, processOptions)
 	const output, messages = stdout or "", stderr or ""
 	if code == 0 then return true, output, messages end
 	-- A compiler which ran says why it failed. If it could not start, only Windows gives a reason.

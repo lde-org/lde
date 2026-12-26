@@ -18,6 +18,7 @@ const update = require("lde-core.install.update")
 -- To compile takes the LuaJIT of this machine, but nothing else of it.
 const luajitDir = assert(require("lde-core.native.builder").get():getLuajitPath())
 env.set("LDE_HOME", path.join(env.tmpdir(), "home"))
+require("lde-core.base.consent").isTrustingAll = true
 
 ---@param dir string
 ---@param name string
@@ -268,15 +269,22 @@ test.it("what was downloaded is built once for all projects, and again if someth
 		["native/lde.json"] = json.encode({ name = "native", version = "0.1.0", features = { extra = {} } }),
 		["native/src/init.lua"] = "return 'native'",
 		["native/build.lua"] = [[
-			local build, runs = require("lde-build"), os.getenv("NATIVE_RUNS")
-			local log = assert(io.open(runs, "a")) log:write("x") log:close()
+			local build = require("lde-build")
+			local runs = build.cacheDir .. "/runs"
+			build:write(runs, (build:exists(runs) and build:read(runs) or "") .. "x")
 			build:write("made.lua", "return '" .. (build:feature("extra") and "extra" or "plain") .. "'")
-			if os.getenv("NATIVE_FAILS") == "1" then error("no") end
+			if build:env("NATIVE_FAILS") == "1" then error("no") end
 		]],
 	})
-	const runs = path.join(env.tmpdir(), "native-runs")
-	env.set("NATIVE_RUNS", runs)
-	const countRuns = || -> #(fs.read(runs) or "")
+	const caches = path.join(dirs.getCacheDir(), "builds", ".lde-cache")
+	---@return integer # Of all variants.
+	local function countRuns()
+		local count = 0
+		for entry in fs.readdir(caches) or || -> nil do
+			if entry.name:find("^native%-") then count += #(fs.read(path.join(caches, entry.name, "runs")) or "") end
+		end
+		return count
+	end
 	---@param name string
 	---@param features string[]?
 	---@return string

@@ -2,6 +2,7 @@
 const fs = require("fs")
 
 const git = require("lde-core.fetch.git")
+const provenance = require("lde-core.fetch.provenance")
 const repository = require("lde-core.fetch.git-repository")
 const cache = require("lde-core.fetch.cache")
 const gitUrl = require("lde-core.fetch.git-url")
@@ -92,7 +93,10 @@ end
 
 ---@return lde.Package?
 ---@return string? err
-function GitSource:open() return findPackage(self:directory(), self.name, self.entry.rockspec) end
+function GitSource:open()
+	provenance.note(self:directory(), { git = self.url, commit = self:getCommit() })
+	return findPackage(self:directory(), self.name, self.entry.rockspec)
+end
 
 ---@return lde.Dependency
 function GitSource:lock()

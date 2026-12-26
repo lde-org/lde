@@ -85,6 +85,27 @@ test.it("update moves to the newest version of the range", function()
 	test.includes(output, "Unknown dependency: unknown")
 end)
 
+test.it("update moves what a dependency depends on, too", function()
+	const source, commits = publish("deep", { "1.0.0" })
+	publish("middle", { "1.0.0" }, { dependencies = { deep = { version = "^1.0.0" } } })
+	const dir = project.create("top", { dependencies = { middle = { version = "^1.0.0" } } })
+	const readCommit = || -> (project.read(dir, "lde.lock").dependencies --[[@as table<string, { commit: string }>]]).deep?.commit
+	lde(dir, { "sync" })
+	fs.write(path.join(source, "src", "init.lua"), "return 'new'")
+	const newest = registry.commit(source)
+	registry.publish("deep", source, { ["1.0.0"] = assert(commits[1]), ["1.2.0"] = newest })
+	lde(dir, { "update", "middle" })
+	lde(dir, { "sync" })
+	test.equal(readCommit(), commits[1], "only what was named")
+	for _, args in ipairs({ { "update", "deep" }, { "update" } }) do
+		const lock = fs.read(path.join(dir, "lde.lock")) or ""
+		lde(dir, args)
+		lde(dir, { "sync" })
+		test.equal(readCommit(), newest)
+		fs.write(path.join(dir, "lde.lock"), (lock:gsub(newest, assert(commits[1]))))
+	end
+end)
+
 test.it("adds packages from paths and git, and keeps what is written in lde.json", function()
 	const repository = project.create("versioned")
 	const commit = registry.commit(repository)

@@ -99,18 +99,15 @@ end)
 
 test.it("--hot keeps the program while the build is broken", function()
 	const dir, log = create("refusing", { ["build.lua"] = [[
-		local file = assert(io.open("src/part.lua")) local part = file:read("*a") file:close()
-		require("lde-build"):write("part.lua", part)
-		require("lde-build"):write("init.lua", assert(io.open("src/init.lua")):read("*a"))
-		if part:find("bad") then
-			local log = assert(io.open("log.txt", "a")) log:write("refused\n") log:close()
-			error("a bad word")
-		end
+		local build = require("lde-build")
+		local part = build:read("part.lua")
+		build:write(build.cacheDir .. "/seen.txt", part)
+		if part:find("bad") then error("a bad word") end
 	]] })
 	const output = session({ "run", "--hot" }, dir, function(waitFor)
 		waitFor(log, "one run 1")
 		replace(path.join(dir, "src", "part.lua"), "return 'bad'")
-		waitFor(log, "refused")
+		waitFor(path.join(dir, "target", ".lde-cache", "refusing", "seen.txt"), "bad")
 		replace(path.join(dir, "src", "part.lua"), "return 'three'")
 		waitFor(log, "three run 2")
 	end)

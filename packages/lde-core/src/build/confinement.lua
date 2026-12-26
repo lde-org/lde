@@ -1,0 +1,203 @@
+--- What the sandbox of a build may use: its own directories, the system, and the tools.
+const env = require("env")
+const fs = require("fs")
+const path = require("path")
+
+const dirs = require("lde-core.home.dirs")
+const toolchain = require("lde-core.native.toolchain")
+
+const confinement = {}
+
+--- Where a system keeps its programs, headers and settings. Paths which do not exist are left out.
+const SYSTEM = {
+	"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/opt", "/etc", "/nix/store", "/gnu/store",
+	"/run/current-system", "/home/linuxbrew/.linuxbrew", "/dev/urandom", "/dev/random", "/sys/devices/system/cpu",
+	"/proc/cpuinfo", "/proc/meminfo", "/proc/version", "/proc/filesystems",
+}
+const DEVICES = { "/dev/null", "/dev/zero", "/dev/full" }
+
+--- To look up a name in the network.
+const NETWORK = { "/run", "/var/run", "/var/lib/sss" }
+
+--- Tools which may be installed below the home directory, and need more than the directory they are in.
+const TOOLS = {
+	"cmake", "ninja", "make", "meson", "pkg-config", "perl", "python3", "ar", "ld", "ld.lld", "strip", "glslc",
+	"glslangValidator", "glslang", "rustc", "cargo", "go", "zig",
+}
+
+--- What a build sees of the environment. All else may be a secret.
+const VARIABLES = {
+	"PATH", "CXX", "CFLAGS", "CPPFLAGS", "CXXFLAGS", "LDFLAGS", "PKG_CONFIG_PATH", "CMAKE_PREFIX_PATH", "CMAKE_GENERATOR",
+	"LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "CI", "NO_COLOR", "SOURCE_DATE_EPOCH", "SDKROOT", "DEVELOPER_DIR",
+	"MACOSX_DEPLOYMENT_TARGET", "IPHONEOS_DEPLOYMENT_TARGET", "JAVA_HOME", "VULKAN_SDK", "NIX_CFLAGS_COMPILE", "NIX_LDFLAGS",
+	"LDE_ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "LDE_ANDROID_SDK", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+	"SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+	"ProgramFiles", "ProgramFiles(x86)", "ProgramData", "CommonProgramFiles", "INCLUDE", "LIB", "LIBPATH",
+	"VCINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir", "WindowsSDKVersion", "UniversalCRTSdkDir", "UCRTVersion",
+}
+
+--- Variables which name a directory that is needed as well.
+const DIRECTORIES = {
+	"SDKROOT", "DEVELOPER_DIR", "JAVA_HOME", "VULKAN_SDK", "LDE_ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT",
+	"LDE_ANDROID_SDK", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+}
+
+const isHarmless = {} ---@type table<string, true>
+for _, name in ipairs(VARIABLES) do isHarmless[name] = true end
+
+--- Whether any build may see it.
+---@param name string
+---@return boolean
+function confinement.isHarmless(name) return isHarmless[name] == true or name == "CC" end
+
+---@return string?
+local function getHome()
+	const home = env.var("HOME") or env.var("USERPROFILE")
+	return home and home ~= "" and fs.realpath(home) or nil
+end
+
+--- A directory which has the home of the user in it, or is it, is never opened as a whole. Neither is that of lde: it has
+--- the token for GitHub, and may be in PATH.
+---@param dir string
+---@param home string?
+---@return boolean
+local function isTooMuch(dir, home)
+	if dir == path.dirname(dir) then return true end
+	const privates = {} ---@type string[]
+	privates[#privates + 1] = home
+	privates[#privates + 1] = fs.realpath(dirs.getUserDir())
+	-- LDE_HOME may be another one.
+	privates[#privates + 1] = home and path.join(home, ".lde") or nil
+	for _, private in ipairs(privates) do
+		if (private .. path.separator):sub(1, #dir + 1) == dir .. path.separator then return true end
+	end
+	return false
+end
+
+--- What an installation consists of.
+const PARTS = { "bin", "include", "lib", "lib64", "libexec", "share" }
+
+--- Adds a program, with the installation it belongs to: `prefix/bin/cmake` needs `prefix/share`. A hidden directory of the
+--- user, like ~/.cargo or ~/.local, has more than programs: tokens, and what applications keep.
+---@param into string[]
+---@param program string
+---@param home string?
+local function addProgram(into, program, home)
+	const real = fs.realpath(program)
+	if not real then return end
+	const dir = path.dirname(real)
+	const prefix = path.basename(dir) == "bin" and path.dirname(dir) or dir
+	if path.dirname(prefix) == home and path.basename(prefix):sub(1, 1) == "." then
+		for _, part in ipairs(PARTS) do
+			const isData = part == "share" and path.basename(prefix) == ".local"
+			if not isData and fs.isdir(path.join(prefix, part)) then into[#into + 1] = path.join(prefix, part) end
+		end
+		return
+	end
+	into[#into + 1] = not isTooMuch(prefix, home) and prefix or not isTooMuch(dir, home) and dir or real
+end
+
+---@return string[]
+local function getToolPaths()
+	const found, home = {}, getHome() ---@type string[], string?
+	const places = {} ---@type string[]
+	for dir in (env.var("PATH") or ""):gmatch(jit.os == "Windows" and "[^;]+" or "[^:]+") do
+		const real = path.isAbsolute(dir) and fs.realpath(dir)
+		if real and not isTooMuch(real, home) then
+			found[#found + 1] = real
+			places[#places + 1] = dir
+		end
+	end
+	const programs = { toolchain.getCCBin(), unpack(TOOLS) } ---@type string[]
+	for _, program in ipairs(programs) do
+		if path.isAbsolute(program) then
+			addProgram(found, program, home)
+		else
+			for _, dir in ipairs(places) do
+				const file = path.join(dir, program)
+				if fs.exists(file) then
+					addProgram(found, file, home)
+					break
+				end
+			end
+		end
+	end
+	for _, name in ipairs(DIRECTORIES) do
+		const dir = env.var(name)
+		if dir and path.isAbsolute(dir) and not isTooMuch(fs.realpath(dir) or dir, home) then found[#found + 1] = dir end
+	end
+	return found
+end
+
+---@class lde.build.Confined
+---@field packageDir string
+---@field outDir string
+---@field cacheDir string
+---@field temporaryDir string
+---@field executable string # The lde which locks in, and runs `build:lua`.
+---@field readable string[] # Of other packages.
+
+--- For the compilers and commands of a build.
+---@param confined lde.build.Confined
+---@param variables table<string, string> # Set by lde.
+---@return lde.sandbox.Policy
+function confinement.forTools(confined, variables)
+	const write, read = { confined.outDir, confined.cacheDir, confined.temporaryDir }, {} ---@type string[], string[]
+	for _, file in ipairs(DEVICES) do write[#write + 1] = file end
+	const userDir = dirs.getUserDir()
+	const shared = getToolPaths()
+	for _, dir in ipairs({ path.join(userDir, "luajit"), dirs.getMingwDir(), dirs.getWasmDir() }) do shared[#shared + 1] = dir end
+	for _, list in ipairs({ { confined.packageDir, confined.executable }, confined.readable, SYSTEM, shared }) do
+		for _, file in ipairs(list) do read[#read + 1] = file end
+	end
+
+	const visible = {} ---@type table<string, string>
+	for _, name in ipairs(VARIABLES) do visible[name] = env.var(name) end
+	for name, value in pairs(variables) do visible[name] = value end
+	-- Programs keep what they want there, and find nothing of the user.
+	for _, name in ipairs({ "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP" }) do
+		visible[name] = confined.temporaryDir
+	end
+	return { write = write, read = read, shared = shared, hasNetwork = false, variables = visible }
+end
+
+--- A link in the output which leads to something else. It would be read later by lde, which is not locked in, and could
+--- become a part of a program.
+---@param dir string
+---@param tools lde.sandbox.Policy
+---@return string?
+function confinement.findEscape(dir, tools)
+	for entry in fs.readdir(dir) or || -> nil do
+		const file = path.join(dir, entry.name)
+		if fs.islink(file) then
+			const real = fs.realpath(file)
+			local isFine = real == nil
+			for _, list in ipairs({ tools.write, tools.read }) do
+				for _, root in ipairs(list) do
+					const place = fs.realpath(root)
+					isFine = isFine or place ~= nil and (real == place or real:sub(1, #place + 1) == place .. path.separator)
+				end
+			end
+			if not isFine then return file end
+		elseif entry.type == "dir" then
+			const found = confinement.findEscape(file, tools)
+			if found then return found end
+		end
+	end
+	return nil
+end
+
+--- For the worker itself. It downloads files, and starts lde again for each tool.
+---@param tools lde.sandbox.Policy
+---@param executable string
+---@param logFile string
+---@return lde.sandbox.Policy
+function confinement.forWorker(tools, executable, logFile)
+	const read, write = { executable }, { logFile } ---@type string[], string[]
+	for _, file in ipairs(tools.read) do read[#read + 1] = file end
+	for _, file in ipairs(NETWORK) do read[#read + 1] = file end
+	for _, file in ipairs(tools.write) do write[#write + 1] = file end
+	return { write = write, read = read, hasNetwork = true }
+end
+
+return confinement

@@ -96,6 +96,23 @@ test.it("finds the objects in the files of CMake, also of a library with a versi
 	test.deepEqual(found.libs, { "-Wl,-framework,Foo", "-Wl,-weak_framework,Bar", "-lm" })
 end)
 
+test.it("finds the objects in a CMake project for make, where Windows has them in files of their own", function()
+	const package = create("made", "one.dll", {
+		["build/CMakeCache.txt"] = "CMAKE_BUILD_TYPE:STRING=Release\n",
+		["build/lib/one.o"] = OWN_OBJECT, ["build/util/two.o"] = OWN_OBJECT, ["build/example/example.o"] = OWN_OBJECT,
+		["build/lib/CMakeFiles/one.dir/objects.a"] = "",
+		["build/example/CMakeFiles/example.dir/link.txt"] = "cc example.o -o example.exe ../libone.dll.a\n",
+		["build/lib/CMakeFiles/one.dir/objects1.rsp"] = "one.o ../util/two.o\n",
+		["build/lib/CMakeFiles/one.dir/linkLibs.rsp"] = " -lws2_32 -lcrypt32 \n",
+		["build/lib/CMakeFiles/one.dir/link.txt"] = "ar qc CMakeFiles\\one.dir/objects.a @CMakeFiles\\one.dir\\objects1.rsp\n"
+			.. "cc -shared -o ..\\libone.dll -Wl,--whole-archive CMakeFiles\\one.dir/objects.a @CMakeFiles\\one.dir\\linkLibs.rsp\n",
+	})
+	const found = collect(package, "dll")
+	test.equal(found.fellBack[1]?.reason, nil)
+	test.equal(#found.objects, 2)
+	test.deepEqual(found.libs, { "-lws2_32", "-lcrypt32" })
+end)
+
 test.it("an app for iOS must not have a library which cannot be linked", function()
 	const package = create("prebuilt", "one.so", {})
 	target.set(assert(sea.getTarget("ios-aarch64-app")))

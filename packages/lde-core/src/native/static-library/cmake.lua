@@ -7,6 +7,7 @@ const path = require("path")
 const NEEDED_OPTIONS = { "^%-l", "^%-L", "^%-pthread$", "^%-static$", "^%-Wl,%-framework,", "^%-Wl,%-weak_framework," }
 const LIBRARY_FILES = { "%.a$", "%.lib$", "%.dylib$", "%.so%.?%d*$" }
 const OBJECT_FILES = { "%.o$", "%.obj$" }
+const ALL_OBJECTS = "[/\\]objects%.a$" -- Made on the way for MinGW, of the objects which are named as well.
 
 ---@param text string
 ---@param patterns string[]
@@ -52,7 +53,7 @@ local function addArguments(info, buildDir, line)
 			if matchesAny(token, NEEDED_OPTIONS) then info.libs[#info.libs + 1] = token end
 		elseif matchesAny(token, OBJECT_FILES) then
 			if fs.exists(file) then info.objects[#info.objects + 1] = file end
-		elseif matchesAny(token, LIBRARY_FILES) then
+		elseif matchesAny(token, LIBRARY_FILES) and not token:find(ALL_OBJECTS) then
 			-- One that is not there is of the system, as kernel32.lib.
 			info.libs[#info.libs + 1] = fs.exists(file) and file or token
 		end
@@ -99,17 +100,28 @@ local function readNinja(buildDir, library)
 	return found
 end
 
---- For make, CMake writes the command that links a target to a file.
+--- The arguments which a command has in files of their own, as `@name`, because it would get too long.
+---@param command string
+---@param dir string
+---@return string
+local function insertFiles(command, dir)
+	return (command:gsub("@(%S+)", |name| -> fs.read(path.join(dir, (name:gsub("\\", "/")))) or ""))
+end
+
+--- For make, CMake writes the commands that link a target to a file. The paths in there start at the directory that
+--- `CMakeFiles` is in.
 ---@param buildDir string
 ---@param library string
 ---@return lde.staticlib.Info?
 local function readLinkCommands(buildDir, library)
-	const stem = library:gsub("%.so%.?%d*$", ""):gsub("%.dylib$", ""):gsub("%.dll$", "")
 	for file in fs.scan(buildDir, "**/link.txt") do
-		const command = fs.read(path.join(buildDir, file)) or ""
-		if command:find(library, 1, true) or command:find(stem .. ".", 1, true) then
+		const place = path.join(buildDir, file)
+		const command = fs.read(place) or ""
+		const output = command:match("%s%-o%s+(%S+)")
+		if output and isSameLibrary(library, output:match("[^/\\]+$") or "") then
+			const dir = path.dirname(path.dirname(path.dirname(place)))
 			const info = { objects = {}, libs = {} } ---@type lde.staticlib.Info
-			addArguments(info, buildDir, command)
+			addArguments(info, dir, insertFiles(command, dir))
 			if #info.objects > 0 then return info end
 		end
 	end

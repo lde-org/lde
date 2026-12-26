@@ -15,7 +15,7 @@ const toolchain = require("lde-core.native.toolchain")
 const shared = {}
 
 --- To be increased when a build.lua makes something else of the same inputs than before.
-const VERSION = "1"
+const VERSION = "2"
 
 --- What compilers and build tools read by themselves.
 const VARIABLES = {

@@ -40,5 +40,6 @@
 		"lua-sys": {
 			"version": "^0.1.7"
 		}
-	}
+	},
+	"trusted": ["curl-sys", "deflate-sys", "git2-sys", "json", "lua-sys", "mbedtls-sys", "rapidhash"]
 }

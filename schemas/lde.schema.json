@@ -177,6 +177,12 @@
 				"description": "Shell command to execute"
 			}
 		},
+		"trusted": {
+			"type": "array",
+			"description": "Dependencies whose build.lua may run compilers and commands without a question, by their name in the registry. Only counts in your own project",
+			"items": { "type": "string" },
+			"uniqueItems": true
+		},
 		"engine": {
 			"type": "string",
 			"enum": ["lua", "luajit", "lde"],

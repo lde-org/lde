@@ -7,8 +7,12 @@ const util = require("util")
 
 const log = {}
 
+--- A script which prints without an end shall not fill the memory.
+const MAX_BYTES = 16 * 1024 * 1024
+
 ---@class lde.buildLog.Capture: lde.build.Capture
 ---@field private parts string[]
+---@field private size integer
 const Capture = {}
 Capture.__index = Capture
 
@@ -16,7 +20,10 @@ Capture.__index = Capture
 function Capture:append(...)
 	for index = 1, select("#", ...) do
 		const text = (select(index, ...)) ---@type string?
-		if text and text ~= "" then self.parts[#self.parts + 1] = text end
+		if text and text ~= "" and self.size < MAX_BYTES then
+			self.parts[#self.parts + 1] = text
+			self.size += #text
+		end
 	end
 end
 
@@ -36,7 +43,7 @@ end
 
 ---@return lde.buildLog.Capture
 function log.newCapture()
-	return setmetatable({ parts = {} }, Capture)
+	return setmetatable({ parts = {}, size = 0 }, Capture)
 end
 
 ---@param outputDir string

@@ -59,6 +59,8 @@ local function start(package, dest, isAsync, run)
 	if isDone then return nil end
 
 	const reason = "Build script failed for package '" .. name .. "': " .. tostring(err)
+	-- A worker has written the log, and it is in the error.
+	if deferred then errors.raise(reason) end
 	errors.raise(capture and getLog().describe(reason, capture:write(dest), capture:getText()) or reason)
 end
 
@@ -83,9 +85,22 @@ end
 ---@return lde.build.Deferred?
 local function runScript(package, dest, current, isAsync, modulesDir)
 	const dependencies = getScript().getDependencyDirs(package, modulesDir)
-	const executable = isAsync and getWorker().find()
-	if executable then return getWorker().start(executable, package, dest, dependencies, modulesDir, current) end
-	start(package, dest, isAsync, capture -> getScript().run(package, dest, dependencies, modulesDir, capture))
+	const executable = getWorker().find()
+	if executable then
+		const job = getWorker().start(executable, package, dest, dependencies, modulesDir, current)
+		if isAsync then return job end
+		start(package, dest, false, function() return nil, nil, job end)
+		return nil
+	end
+
+	-- An older lde runs this one from its source, and cannot start a worker of this kind. So nothing is locked in, but
+	-- the user is asked all the same.
+	const permission = require("lde-core.build.permission")
+	permission.require(package, getScript().findActions(package))
+	start(package, dest, false, capture -> getScript().run(package, {
+		outDir = dest, dependencies = dependencies, modulesDir = modulesDir, readable = {}, capture = capture, isAllowed = || -> true,
+		onForbidden = action -> error(action .. " is not allowed", 0),
+	}))
 	stamp.write(current)
 	return nil
 end

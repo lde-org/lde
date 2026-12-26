@@ -13,6 +13,7 @@
 ---@field dependencies table<string, lde.Dependency>?
 ---@field devDependencies table<string, lde.Dependency>?
 ---@field features lde.FeatureDeclarations?
+---@field trusted string[]? # Dependencies whose build.lua may run compilers and commands.
 ---@field android lde.AndroidConfig?
 ---@field ios lde.IosConfig?
 ---@field web lde.webapp.Config?

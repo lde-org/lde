@@ -23,6 +23,7 @@ From the lowest to the highest:
 | --- | --- |
 | `base` | Output, errors, JSON, timings, versions, targets |
 | `home` | The directory of lde, `~/.lde`, and its settings |
+| `sandbox` | Locks a process in, with what the system has for that |
 | `fetch` | Downloads into `~/.lde`: git, archives, rocks, the registry |
 | `package` | What a package says about itself: `lde.json`, `lde.lock`, rockspecs, features |
 | `native` | C compilers, toolchains, static libraries |
@@ -52,6 +53,14 @@ runPackage.file(package)
 Each file in `commands` describes itself: its options, its help, and what it runs. A new command is a new file there and
 its name in `cli/list.lua`.
 
+## Build scripts
+
+Code of strangers, so there are three walls, each for what gets through the one before:
+
+1. `lde-build/guest.lua`: a Lua state without `os`, `io`, `ffi` and `load`. `places.lua` checks where each path really leads.
+2. `build/permission.lua`: the process that installs asks the user before `:cc` and `:sh`. What an answer is for comes from `build/origin.lua`, never from the package. A worker that needs more ends with an exit code of its own, and is started again after the answer.
+3. `sandbox`: the worker locks itself in, and starts each tool as `lde __sandbox`, which has no network and a clean environment. `build/confinement.lua` says what they may use.
+
 ## Things with kinds
 
 What exists in several kinds has one interface, and a table with one file for each kind. To add a kind, add a file:
@@ -60,6 +69,7 @@ What exists in several kinds has one interface, and a table with one file for ea
 | --- | --- |
 | `lde.install.Source` | `install/source/`: a directory, git, an archive, a rock, the registry |
 | `lde.compile.Kind` | `compile/kinds/`: executable, shared library, Android, iOS, web |
+| `lde.sandbox.Backend` | `sandbox/`: Linux, macOS, Windows |
 | Build types of rocks | `build/rock/backend/` |
 | Test runners | `testing/external/` |
 

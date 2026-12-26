@@ -6,5 +6,6 @@
 		"fs": { "version": "^0.3.7" },
 		"semver": { "version": "^0.1.0" },
 		"util": { "path": "../util" }
-	}
+	},
+	"trusted": ["json", "rapidhash"]
 }

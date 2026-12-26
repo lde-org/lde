@@ -10,6 +10,7 @@ options.everywhere = {
 	{ name = "--cwd", value = "dir", kind = "directory", text = "Change working directory before running" },
 	{ name = "-C", value = "dir", kind = "directory", text = "Change working directory (alias for --cwd)" },
 	{ name = "--tree", value = "dir", kind = "directory", text = "Use <dir> as the global lde directory" },
+	{ name = "--trust", text = "Let all build scripts run compilers and commands, without asking" },
 	{ name = "--verbose", text = "Stream full build/install output (default: compact progress + summary)" },
 }
 
@@ -28,6 +29,7 @@ options.withoutCommand = {
 ---@field tree string?
 ---@field code string? # Of -e.
 ---@field isVerbose boolean
+---@field isTrusting boolean
 ---@field wantsVersion boolean
 ---@field wantsHelp boolean
 ---@field wantsSetup boolean
@@ -42,6 +44,7 @@ function options.take(args)
 	const taken = {
 		luaArgs = luaArgs,
 		isVerbose = args:flag("verbose"),
+		isTrusting = args:flag("trust"),
 		cwd = args:option("cwd") or args:short("C"),
 		tree = args:option("tree"),
 	}
@@ -84,6 +87,7 @@ function options.apply(taken)
 		dirs.setDir(taken.tree)
 		dirs.createAll()
 	end
+	if taken.isTrusting then require("lde-core.base.consent").isTrustingAll = true end
 	-- The environment variable is how a build worker knows.
 	if taken.isVerbose or os.getenv("LDE_VERBOSE") == "1" then require("lde-core.base.verbosity").isVerbose = true end
 end

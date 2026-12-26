@@ -8,7 +8,7 @@ const path = require("path")
 --- The lowest layer first.
 const LAYERS = {
 	["lde-core"] = {
-		"base", "home", "fetch", "package", "native", "language", "run", "build", "install", "bundle", "compile",
+		"base", "home", "sandbox", "fetch", "package", "native", "language", "run", "build", "install", "bundle", "compile",
 		"testing", "watch", "scaffold",
 	},
 	["lde"] = { "util", "github", "testing", "web", "cli", "commands", "init" },

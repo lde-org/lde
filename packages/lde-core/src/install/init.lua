@@ -7,7 +7,9 @@ const Graph = require("lde-core.install.graph")
 const Lockfile = require("lde-core.package.lockfile")
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
+const dirs = require("lde-core.home.dirs")
 const features = require("lde-core.package.features")
+const permission = require("lde-core.build.permission")
 const progress = require("lde-core.base.progress")
 const target = require("lde-core.install.target")
 const timings = require("lde-core.base.timings")
@@ -87,6 +89,8 @@ end
 ---@return lde.install.Result
 local function run(package, dependencies, enabled, options, isAddition)
 	const startedAt = progress.now()
+	-- What was downloaded, like a tool, does not say whom the user trusts.
+	permission.setTrusted(not dirs.isShared(package:getDir()) and package:readConfig().trusted or {})
 	const lockfile = openLockfile(package, options?.isLocked)
 	fs.mkdirAll(package:getModulesDir())
 

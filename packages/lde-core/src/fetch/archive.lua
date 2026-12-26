@@ -4,6 +4,7 @@ const path = require("path")
 
 const errors = require("lde-core.base.error")
 const progress = require("lde-core.base.progress")
+const provenance = require("lde-core.fetch.provenance")
 const dirs = require("lde-core.home.dirs")
 const Artifact = require("lde-core.fetch.artifact")
 
@@ -62,6 +63,7 @@ end
 ---@return string sourceDir
 function archive.getOrInitArchive(url, isOffline, source, sha256)
 	const artifact = archive.artifact(url, { md5 = source?.md5, sha256 = sha256 })
+	provenance.note(artifact.dir, { archive = url, sha256 = sha256, file = artifact.file })
 	if not artifact:isFetched() then
 		if isOffline and not artifact:isDownloaded() then
 			errors.raise("offline: archive is not cached locally (run once online to cache it): " .. url)

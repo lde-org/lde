@@ -11,6 +11,7 @@ const dirs = require("lde-core.home.dirs")
 const Artifact = require("lde-core.fetch.artifact")
 const cache = require("lde-core.fetch.cache")
 const gitUrl = require("lde-core.fetch.git-url")
+const provenance = require("lde-core.fetch.provenance")
 const repository = require("lde-core.fetch.git-repository")
 
 const git = {}
@@ -111,6 +112,7 @@ function git.getOrInitGitRepo(repoName, url, branch, commit, isOffline, sha256)
 	end
 
 	const dir = git.getGitRepoDir(repoName, commit)
+	provenance.note(dir, { git = url, commit = commit })
 	if cache.isComplete(dir) then return dir, commit end
 	if isOffline then
 		errors.raise("offline: '" .. repoName .. "' is not cached locally (run once online to cache it)")

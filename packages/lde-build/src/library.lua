@@ -5,6 +5,8 @@ const fs = require("fs")
 const path = require("path")
 const process = require("process")
 
+const launch = require("lde-build.launch")
+
 --- Compilers at the same time, for one library.
 const MAX_RUNNING = 4
 
@@ -15,6 +17,7 @@ const library = {}
 ---@field compiler string
 ---@field linker string? # If it is not the compiler.
 ---@field process process.Options
+---@field wrap lde.build.wrap? # Locks in the compiler.
 ---@field compile string[] # Flags to compile a source with.
 ---@field sources string[]
 ---@field getLinkArguments fun(objects: string[], output: string): string[]
@@ -86,7 +89,7 @@ end
 ---@param args string[]
 ---@param place integer
 function Job:run(program, args, place)
-	const child, err = process.spawn(program, args, self.options.process)
+	const child, err = process.spawn(launch.prepare(self.options, program, args, self.options.process))
 	if child then
 		self.running[#self.running + 1] = { place = place, child = child }
 	else

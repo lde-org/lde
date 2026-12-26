@@ -1,4 +1,5 @@
---- What a build script does with files. All paths are relative to the output directory.
+--- What a build script does with files. Paths are relative to the output directory. It cannot leave that, except to its
+--- cache, and to read its package and its dependencies.
 const archive = require("archive")
 const fetch = require("fetch")
 const fs = require("fs")
@@ -9,22 +10,26 @@ const FETCH_SECONDS = 120
 
 ---@class lde.build.Files
 ---@field outDir string
+---@field places lde.build.Places
 const Files = {}
 Files.__index = Files
 
 ---@param url string
 ---@return string
 function Files:fetch(url)
+	-- Anything else could be changed on the way, or is on this machine.
+	if type(url) ~= "string" or not url:find("^https://") then error("build:fetch only takes https URLs: " .. tostring(url), 0) end
 	const response, err = fetch(url, { timeout = FETCH_SECONDS })
 	if not response then error("failed to fetch " .. url .. ": " .. (err or "unknown error")) end
 	if not response.ok then error("failed to fetch " .. url .. ": HTTP " .. response.status) end
+	if not response.url:find("^https://") then error("failed to fetch " .. url .. ": it leads to " .. response.url, 0) end
 	return response.body
 end
 
 ---@param rel string
 ---@param content string
 function Files:write(rel, content)
-	const file = path.join(self.outDir, rel)
+	const file = self.places:toWrite(rel)
 	fs.mkdirAll(path.dirname(file))
 	assert(fs.write(file, content), "failed to write " .. file)
 end
@@ -32,23 +37,32 @@ end
 ---@param rel string
 ---@return string
 function Files:read(rel)
-	const file = path.join(self.outDir, rel)
+	const file = self.places:toRead(rel)
 	return (assert(fs.read(file), "failed to read " .. file))
 end
 
 ---@param rel string
 ---@param dest string
 function Files:extract(rel, dest)
-	const file = path.join(self.outDir, rel)
-	const isDone, err = archive.new(file):extract(path.join(self.outDir, dest))
-	if not isDone then error("failed to extract " .. file .. ": " .. (err or "unknown error")) end
+	const file, dir = self.places:toRead(rel), self.places:toWrite(dest)
+	fs.mkdirAll(dir)
+	const entries, err = archive.new(assert(fs.read(file), "failed to read " .. file)):_decode()
+	if not entries then error("failed to extract " .. file .. ": " .. (err or "unknown error")) end
+	-- Each on its own, as an archive may name any place.
+	for name, entry in pairs(entries) do
+		const target = self.places:toWrite(path.join(dir, name))
+		fs.mkdirAll(entry.dir and target or path.dirname(target))
+		if not entry.dir then assert(fs.write(target, entry.content or ""), "failed to write " .. target) end
+		const permissions = (tonumber(entry.mode) or 0) % 512
+		if not entry.dir and jit.os ~= "Windows" and permissions > 0 then fs.chmod(target, permissions) end
+	end
 end
 
 --- A file is replaced at once, as a program may have loaded the library which is there now.
 ---@param rel string
 ---@param dest string
 function Files:copy(rel, dest)
-	const from, to = path.join(self.outDir, rel), path.join(self.outDir, dest)
+	const from, to = self.places:toRead(rel), self.places:toWrite(dest)
 	fs.mkdirAll(path.dirname(to))
 	const isDone = fs.isfile(from) ? fs.copyAtomic(from, to) : fs.copy(from, to)
 	if not isDone then error("failed to copy " .. from .. ": copy failed") end
@@ -56,7 +70,7 @@ end
 
 ---@param rel string
 function Files:delete(rel)
-	const file = path.join(self.outDir, rel)
+	const file = self.places:toRemove(rel)
 	const isDone, err = fs.delete(file)
 	if not isDone then error("failed to remove " .. file .. ": " .. (err or "unknown error")) end
 end
@@ -64,7 +78,7 @@ end
 ---@param rel string
 ---@param dest string
 function Files:move(rel, dest)
-	const from, to = path.join(self.outDir, rel), path.join(self.outDir, dest)
+	const from, to = self.places:toRemove(rel), self.places:toRemove(dest)
 	fs.mkdirAll(path.dirname(to))
 	const isDone, err = fs.move(from, to)
 	if not isDone then error("failed to move " .. from .. ": " .. (err or "unknown error")) end
@@ -73,7 +87,7 @@ end
 ---@param rel string
 ---@return boolean
 function Files:exists(rel)
-	return fs.exists(path.join(self.outDir, rel))
+	return fs.exists(self.places:toRead(rel))
 end
 
 --- All files below a directory. `*` and `?` stop at a separator, `**` does not.
@@ -82,7 +96,7 @@ end
 ---@return string[] files # Relative to the output directory, in no order.
 function Files:scan(rel, glob)
 	const root = path.normalize(rel)
-	const dir = path.join(self.outDir, root)
+	const dir = self.places:toRead(root)
 	if not fs.isdir(dir) then return {} end
 
 	const pattern = fs.globToPattern(glob or "**")

@@ -19,5 +19,6 @@
 	},
 	"features": {
 		"windows": ["winapi"]
-	}
+	},
+	"trusted": ["curl-sys", "deflate-sys", "git2-sys", "json", "lua-sys", "mbedtls-sys", "rapidhash"]
 }

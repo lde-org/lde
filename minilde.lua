@@ -390,17 +390,24 @@ local function runBuildScript(packagePath, outputDir)
 		function build:fetch(url)
 			return assert(httpGet(url), "failed to fetch " .. url)
 		end
-		function build:write(rel, content) write(join(outputDir, rel), content) end
-		function build:read(rel) return read(join(outputDir, rel)) end
+		--- lde takes absolute paths as well.
+		---@param file string
+		local function at(file)
+			return (file:find("^[/\\]") or file:find("^%a:")) and file or join(outputDir, file)
+		end
+		function build:write(rel, content) write(at(rel), content) end
+		function build:read(rel) return read(at(rel)) end
 		function build:extract(rel, dest)
-			mkdir(join(outputDir, dest))
+			mkdir(at(dest))
 			-- cd first: tar misparses drive-letter paths as remote hosts
 			sh('cd "' .. outputDir .. '" && tar -xzf "' .. rel .. '" -C "' .. dest .. '"')
 		end
-		function build:copy(rel, dest) copy(join(outputDir, rel), join(outputDir, dest)) end
-		function build:delete(rel) rm(join(outputDir, rel)) end
-		function build:move(rel, dest) os.rename(join(outputDir, rel), join(outputDir, dest)) end
-		function build:exists(rel) return exists(join(outputDir, rel)) end
+		function build:copy(rel, dest) copy(at(rel), at(dest)) end
+		function build:delete(rel) rm(at(rel)) end
+		function build:move(rel, dest) os.rename(at(rel), at(dest)) end
+		function build:exists(rel) return exists(at(rel)) end
+		function build:env(name) return os.getenv(name) end
+		function build:commit() return nil end
 		function build:sh(cmd)
 			local res = sh(cmd)
 			assert(res == 0 or res == true, "failed to execute " .. cmd)
@@ -414,7 +421,7 @@ local function runBuildScript(packagePath, outputDir)
 		end
 	end
 
-	package.loaded["lde-build"] = setmetatable({ outDir = outputDir }, build)
+	package.loaded["lde-build"] = setmetatable({ outDir = outputDir, packageDir = packagePath }, build)
 
 	local oldDir = getcwd()
 	chdir(packagePath)

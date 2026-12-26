@@ -5,7 +5,13 @@
 --   0.11.2-dev                without git, e.g. from an archive
 const build = require("lde-build")
 
---- lde up to 0.11 and minilde.lua build this one, too, and do not tell anything about the package.
+--- lde up to 0.11 and minilde.lua build this one, too. They have none of the newer functions, but all of Lua.
+---@class lde.anyBuild
+---@field manifest { version: string }?
+---@field env (fun(self: unknown, name: string): string?)?
+---@field commit (fun(self: unknown): string?)?
+const known = build --[[@as unknown]] --[[@as lde.anyBuild]]
+
 local function readVersion()
 	const file = assert(io.open("lde.json"))
 	const content = file:read("*a")
@@ -13,35 +19,25 @@ local function readVersion()
 	return assert(content:match('"version"%s*:%s*"([^"]+)"'))
 end
 
-const manifest = (build --[[@as unknown]] --[[@as { manifest: { version: string }? }]]).manifest
-const BASE_VERSION = manifest and manifest.version or readVersion()
-
-const releaseEnv = os.getenv("LDE_RELEASE")
-const release = releaseEnv ~= nil and releaseEnv ~= ""
-
--- Use io.popen so this works in both lde-build and minilde contexts without
--- needing the process package. Note popen shells out via cmd.exe on Windows,
--- so the stderr redirect must be platform-appropriate.
-local hash
-if not release then
-	const null = jit.os == "Windows" ? "2>nul" : "2>/dev/null"
-	const handle = io.popen("git rev-parse --short=7 HEAD " .. null)
-	if handle then
-		const out = handle:read("*l")
-		handle:close()
-		if out and out:match("^%x+$") then
-			hash = out
-		end
-	end
+--- popen uses cmd.exe on Windows, which writes to nothing in another way.
+---@return string?
+local function askGit()
+	const handle = io.popen("git rev-parse HEAD " .. (jit.os == "Windows" and "2>nul" or "2>/dev/null"))
+	const out = handle and handle:read("*l")
+	if handle then handle:close() end
+	return out
 end
 
-local version
-if release then
-	version = BASE_VERSION
-elseif hash then
-	version = BASE_VERSION .. "-nightly+" .. hash
-else
-	version = BASE_VERSION .. "-dev"
+---@return string?
+local function getRelease()
+	if known.env then return build:env("LDE_RELEASE") end
+	return os.getenv("LDE_RELEASE")
+end
+
+local version = known.manifest and known.manifest.version or readVersion()
+if (getRelease() or "") == "" then
+	const commit = known.commit and known.commit(build) or not known.commit and askGit() or ""
+	version ..= commit:find("^%x+$") and "-nightly+" .. commit:sub(1, 7) or "-dev"
 end
 
 build:write("version.lua", string.format("return %q\n", version))

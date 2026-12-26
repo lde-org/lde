@@ -11,7 +11,7 @@ const project = require("tests.lib.project")
 const loadlib = package.loadlib
 const EXTENSION = jit.os == "Windows" and "dll" or "so"
 
---- Its build.lua writes how often it ran to runs.txt beside it.
+--- Its build.lua notes how often it ran in its cache directory, which stays.
 ---@param name string
 ---@param code string
 ---@param config {}?
@@ -22,11 +22,12 @@ const EXTENSION = jit.os == "Windows" and "dll" or "so"
 local function createScripted(name, code, config, files)
 	const all = { ["build.lua"] = [[
 		local build = require("lde-build")
-		local runs = assert(io.open(build.outDir .. "/../../runs.txt", "a")) runs:write("x") runs:close()
+		local runs = build.cacheDir .. "/runs.txt"
+		build:write(runs, (build:exists(runs) and build:read(runs) or "") .. "x")
 	]] .. code } ---@type table<string, string>
 	for file, content in pairs(files or {}) do all[file] = content end
 	const package, dir = project.create(name, config, all)
-	return package, dir, || -> #(fs.read(path.join(dir, "runs.txt")) or "")
+	return package, dir, || -> #(fs.read(path.join(dir, "target", ".lde-cache", name, "runs.txt")) or "")
 end
 
 ---@param run fun()
@@ -53,8 +54,8 @@ end)
 
 test.it("a build.lua runs again only if something it depends on has changed", function()
 	const package, dir, countRuns = createScripted("scripted", [[
-		os.getenv("LDE_TEST_INPUT")
-		assert(io.open(build.outDir .. "/extra.lua", "w")):close()
+		build:env("LDE_TEST_INPUT")
+		build:write("extra.lua", "")
 	]])
 	test.truthy(build.run(package))
 	test.falsy(build.run(package))
@@ -80,14 +81,13 @@ end)
 test.it("a build.lua can compile, run commands, handle files, and use its dependencies", function()
 	project.create("helper", {}, { ["src/data.txt"] = "from helper" })
 	const package = createScripted("handy", [[
-		assert(build.outDir == os.getenv("LDE_OUTPUT_DIR"))
-		assert(os.getenv("CC") ~= "" and os.getenv("MAKE") ~= "")
+		assert(build:env("CC") ~= "" and not build:env("LDE_TEST_UNSET"))
 		build:write("made.txt", "world")
 		assert(build:read("made.txt") == "world")
-		build:sh("echo hello > shell.txt")
+		assert(build:sh("echo hello > shell.txt && echo said"):find("said"))
 		assert(build:read("shell.txt"):find("hello"))
 		local helper = build:dependency("helper")
-		assert(io.open(helper .. "/data.txt")):close()
+		assert(build:read(helper .. "/data.txt") == "from helper")
 		assert(not pcall(build.dependency, build, "unknown"))
 		local names = build:scan(".", "*.c")
 		assert(#names == 1 and names[1]:find("fast.c", 1, true), table.concat(names, " "))

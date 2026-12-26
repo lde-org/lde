@@ -23,7 +23,7 @@ function inputs.getKey(package)
 	if not source then return target end
 
 	const values = {} ---@type string[]
-	for name in source:gmatch("getenv%s*%(?%s*[\"']([%w_]+)[\"']") do
+	for name in source:gmatch("env%s*%(?%s*[\"']([%w_]+)[\"']") do
 		if not OWN_VARIABLES[name] then
 			const value = os.getenv(name) ---@type string?
 			values[#values + 1] = value and name .. "=" .. value or name

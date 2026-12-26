@@ -9,8 +9,55 @@ If one is present, instead of symlinking your src directory to your target direc
 
 This allows you to do things like preprocess your files, pull in and compile a C module for use in lua, etc. This is all accomplished using the [lde-build](/docs/package-manager/api/build) API.
 
-> [!WARNING]
-> At the moment, build.lua scripts run without restrictions. This may not be true in the future, so use the `lde-build` API for all build script tasks.
+## What a build script can do
+
+A build script is code of somebody else that runs on your machine, so lde locks it in. It has the `lde-build` API and the plain functions of Lua (`string`, `table`, `math`, `bit`, `require` for modules of the package and its dependencies). There is no `os`, `io`, `ffi`, `debug` or `load`.
+
+- It can write to its output directory and `build.cacheDir`, and read its package and its dependencies. Nothing else, also not through links.
+- It downloads with `build:fetch`, over HTTPS.
+- It has 60 seconds of processor time and 512 MB of memory.
+
+`build:cc`, `build:sh` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them:
+
+```
+native wants to run the C compiler
+  from the registry, https://github.com/someone/native
+  It can only write to its own build directory, has no network, and cannot read your files.
+? Allow it?
+  once     ask again the next time
+  always   for this package, also when it is updated
+  decline  do not build it
+```
+
+What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token, which does not block the network. They see a small set of environment variables, and a home directory of their own. If your system cannot do this, the question says so.
+
+"Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
+
+Your own package and dependencies with a `path` are never asked for, but locked in all the same.
+
+### Without anybody to ask
+
+In CI nobody can answer, and the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
+
+```json lde.json
+{
+	"trusted": ["json", "curl-sys"]
+}
+```
+
+The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`. In GitHub Actions, `lde-org/setup-lde` does that by default.
+
+### Scripts for an older lde
+
+| Before | Now |
+| --- | --- |
+| `os.getenv("NAME")` | `build:env("NAME")` |
+| `os.getenv("LDE_OUTPUT_DIR")` | `build.outDir` |
+| `io.open(file)` | `build:read(file)`, `build:write(file, text)`, `build:exists(file)` |
+| `os.execute(command)`, `io.popen(command)` | `build:sh(command)`, which returns the output |
+| `package.config` | `"/"` works everywhere |
+| `git rev-parse HEAD` | `build:commit()` |
+| Anything with `ffi` | `build:lua("generate.lua")` |
 
 ## Caching
 
@@ -60,7 +107,7 @@ build:write("init.lua", preprocessed)
 
 Your own package, and dependencies with a `path`, are built in your project whenever their files change.
 
-A dependency that was downloaded is only built once. All your projects share the result, which is in `~/.lde/cache/builds`. It is built again if something else would come out: with another version, other features, another target or compiler, or if a variable has changed that the script reads with `os.getenv("NAME")`.
+A dependency that was downloaded is only built once. All your projects share the result, which is in `~/.lde/cache/builds`. It is built again if something else would come out: with another version, other features, another target or compiler, or if a variable has changed that the script reads with `build:env("NAME")`.
 
 > [!TIP]
 > Write the name of the variable right into the call. lde finds it by reading the script.

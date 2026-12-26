@@ -40,8 +40,15 @@ local function start(args)
 end
 
 if jit.os == "Windows" then useUtf8() end
-const args = clap.parse({ ... })
-const isDone, failure = xpcall(|| -> start(args), err -> { value = err, trace = debug.traceback(tostring(err), 2) })
+require("lde-core.base.consent").getAsker = || -> require("lde.util.prompt").isInteractive and require("lde.util.ask-build") or nil
+const words = { ... } ---@type string[]
+-- What follows belongs to a program which is not trusted. Nothing of it may be taken for an option of lde.
+local function run()
+	if words[1] ~= "__sandbox" then return start(clap.parse(words)) end
+	table.remove(words, 1)
+	require("lde-core.sandbox").main(words)
+end
+const isDone, failure = xpcall(run, err -> { value = err, trace = debug.traceback(tostring(err), 2) })
 if not isDone then
 	---@cast failure { value: unknown, trace: string }
 	require("lde-core.base.error").show(failure.value, failure.trace)
