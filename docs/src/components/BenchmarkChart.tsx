@@ -1,31 +1,5 @@
 import { useState, useEffect, useRef } from "preact/hooks";
-
-const benchmarks = [
-	{
-		name: "Busted (Cold)",
-		results: [
-			{ tool: "lde", time: 1.528 },
-			{ tool: "luarocks", time: 6.131 },
-			{ tool: "lx", time: 2.293 },
-		],
-	},
-	{
-		name: "Busted (Warm)",
-		results: [
-			{ tool: "lde", time: 0.009 },
-			{ tool: "luarocks", time: 1.364 },
-			{ tool: "lx", time: 0.007 },
-		],
-	},
-	{
-		name: "LuaFileSystem",
-		results: [
-			{ tool: "lde", time: 0.267 },
-			{ tool: "luarocks", time: 0.824 },
-			{ tool: "lx", time: 1.022 },
-		],
-	},
-];
+import { BENCHMARKS } from "../data/benchmarks";
 
 const COLORS: Record<string, { bar: string; text: string; label: string }> = {
 	lde:      { bar: "bg-blue-600",                     text: "text-blue-500 dark:text-blue-400",   label: "text-white/80" },
@@ -41,7 +15,7 @@ export default function BenchmarkChart() {
 	const [phase, setPhase] = useState<"idle" | "reset" | "playing">("idle");
 	const ref = useRef<HTMLDivElement>(null);
 
-	const bench = benchmarks[current];
+	const bench = BENCHMARKS[current];
 	const sorted = [...bench.results].sort((a, b) => a.time - b.time);
 	const max = sorted[sorted.length - 1].time;
 	const fastest = sorted[0];
@@ -74,7 +48,7 @@ export default function BenchmarkChart() {
 			{/* Header with tabs */}
 			<div class="flex items-center justify-between px-4 sm:px-6 pt-5 pb-0 border-b border-black/8 dark:border-white/8">
 				<div class="flex gap-0.5 sm:gap-1">
-					{benchmarks.map((b, i) => (
+					{BENCHMARKS.map((b, i) => (
 						<button
 							key={i}
 							type="button"

@@ -17,7 +17,7 @@ const { post } = Astro.props;
 const { Content, headings } = await render(post);
 ---
 
-<Layout title={post.data.title} description={`${post.data.title} — lde blog`}>
+<Layout title={post.data.title} description={post.data.description}>
 	<div class="w-full px-4 pt-10 pb-24">
 		<div class="mx-auto flex w-full max-w-7xl md:px-4 justify-between gap-12">
 			<main class="min-w-0 max-w-3xl flex-1">

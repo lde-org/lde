@@ -9,6 +9,7 @@ import CopyPageButton from "../../components/CopyPageButton.tsx";
 import HeadingLinks from "../../components/HeadingLinks.astro";
 import type { TreeItem } from "../../components/SidebarTree.astro";
 import { GITHUB_URL } from "../../data/info";
+import { excerpt, shorten } from "../../lib/excerpt";
 
 export async function getStaticPaths() {
 	const entries = await getCollection("docs");
@@ -113,7 +114,7 @@ const next = pages[index + 1];
 
 <Layout
 	title={entry.data.title}
-	description={`${entry.data.title} — lde documentation`}
+	description={shorten(excerpt(entry.body ?? "") ?? `${entry.data.title}, in the documentation of lde.`, 200)}
 	hasTabs
 >
 	<DocsTabs slot="tabs" tabs={tabs} activeTab={activeTab} />

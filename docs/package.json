@@ -30,6 +30,7 @@
 		"tailwindcss": "^4.2.1"
 	},
 	"devDependencies": {
+		"@fontsource/jetbrains-mono": "5",
 		"@fontsource/rubik": "5"
 	}
 }
