@@ -11,9 +11,14 @@ lde search <query>
 
 This allows you to search both the [lde registry](/registry) and the luarocks registry simultaneously, weighing relevant results, and lde results, higher.
 
-![search](/docs-assets/search.png)
+```
+$ lde search json
+json                    0.1.5      JSON(5) encoding and decoding for lde, backed by yyjson.
+json-logic-lua          0.5.0-1    luarocks
+json-lua                0.1-4      luarocks
+```
 
-The luarocks packages are differentiated by the rock emoji prefix.
+Packages from luarocks have `luarocks` behind their version.
 
 ## Installing
 

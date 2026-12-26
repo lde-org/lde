@@ -17,15 +17,16 @@ This command compiles your project and gives you an interactive TUI showing grap
 lde bloat
 ```
 
-Here's an example of the TUI output, run on lde itself:
+```
+covered  162 B  1 Lua file
 
-![report](/docs-assets/report.avif)
+████████████████████████████████████████████████████████████
 
-Now we can press enter on the curl-sys library to figure out why its so large:
+█ covered          162 B  100%  your code
+    init.lua       162 B  100%
+```
 
-![interact](/docs-assets/interact.avif)
-
-As we can see, the size is from an unavoidable embedded native library being linked in.
+In a terminal, choose a dependency with the arrow keys, and press enter to see its files.
 
 ## JSON report
 
