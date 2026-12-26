@@ -21,6 +21,9 @@ local ljDistTag = "latest"
 -- LuaJIT has no port to WebAssembly: web targets use lunajit, a compatible VM.
 const lunajitDistRepo = "lunajit/lunajit"
 const lunajitDistTag = "nightly"
+-- The packages for the web use what the host has, and the dist is only downloaded once: raise this when they
+-- need a newer one.
+const webDistRevision = 2
 
 local function getPlatformArch()
 	local platform = jit.os == "Linux" and "linux"
@@ -288,7 +291,7 @@ local function getLuajitPath(compiler, target)
 	local distParts = { "libluajit", platform, arch }
 	if libc then distParts[#distParts + 1] = libc end
 	const distName = table.concat(distParts, "-")
-	local targetDir = path.join(cacheDir, distName)
+	local targetDir = path.join(cacheDir, target?.kind == "web" ? distName .. "-" .. webDistRevision : distName)
 
 	if fs.exists(path.join(targetDir, "include", "lua.h")) then
 		return targetDir

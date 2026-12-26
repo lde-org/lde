@@ -511,7 +511,7 @@ test.it("compile: sea targets match the LuaJIT dist release assets", function()
 		["ios-sim-aarch64-app"] = "libluajit-ios-simulator-aarch64",
 		["ios-sim-x86-64"] = "libluajit-ios-simulator-x86-64",
 		["ios-sim-x86-64-app"] = "libluajit-ios-simulator-x86-64",
-		["web"] = "libluajit-web-wasm32",
+		["web"] = "libluajit-web-wasm32-2",
 	}
 
 	for name in pairs(sea.targets) do
