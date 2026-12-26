@@ -166,6 +166,15 @@ test.it("a git dependency stays at its commit until it is updated", function()
 	test.equal(read(), "return 2")
 	test.falsy(update(package, package:getDependencies()).inner?.isUpdated)
 
+	const dependencies = { inner = { git = source, commit = first } } ---@type table<string, lde.Dependency>
+	for _, name in ipairs({ "asks", "begs", "wants" }) do
+		project.create(name, { dependencies = { inner = { git = source } } })
+		dependencies[name] = { path = "../" .. name }
+	end
+	const strict, strictDir = project.create("strict", { dependencies = dependencies })
+	install.dependencies(strict)
+	test.equal(readLock(strictDir).inner?.commit, first, "its own entry counts more than those of its dependencies")
+
 	const pinned = rewrite(dir, { dependencies = { inner = { git = source, commit = first } } })
 	install.dependencies(pinned)
 	test.equal(read(), "return 1", "a commit in lde.json counts more than the lockfile")

@@ -91,6 +91,7 @@ end
 ---@param entry lde.Dependency
 ---@param baseDir string # Of the package which depends on it.
 ---@param isWanted boolean
+---@return lde.install.Node? # If there is more to do for it.
 function Graph:add(alias, entry, baseDir, isWanted)
 	checkAlias(alias)
 	const locked = self.pinned[alias]
@@ -105,20 +106,37 @@ function Graph:add(alias, entry, baseDir, isWanted)
 		const node = { alias = alias, entry = entry, source = source, isWanted = isWanted, state = "loading" } ---@type lde.install.Node
 		self.byAlias[alias] = node
 		table.insert(self.nodes, node)
-		return self:advance(node)
+		return node
 	end
 
 	if known.source.key ~= source.key then
 		errors.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. known.source.key .. "\n  " .. source.key)
 	end
-	if not isWanted then return end
+	if not isWanted then return nil end
 	const hasNewFeatures = addFeatures(known, entry.features)
 	if not known.isWanted then
 		known.isWanted = true
-		self:advance(known)
-	elseif hasNewFeatures and known.dependencies then
-		self:addDependencies(known)
+		return known
 	end
+	if hasNewFeatures and known.dependencies then self:addDependencies(known) end
+	return nil
+end
+
+--- What a package asks for itself counts more than what its dependencies ask for. So all of its own come first, and
+--- only then those of them. They are sorted, so that the result is the same everywhere.
+---@private
+---@param dependencies table<string, lde.Dependency>
+---@param baseDir string
+---@param enabled table<string, true> # Which of the optional ones.
+function Graph:addAll(dependencies, baseDir, enabled)
+	const aliases, added = {}, {} ---@type string[], lde.install.Node[]
+	for alias in pairs(dependencies) do aliases[#aliases + 1] = alias end
+	table.sort(aliases)
+	for _, alias in ipairs(aliases) do
+		const entry = assert(dependencies[alias])
+		added[#added + 1] = self:add(alias, entry, baseDir, not entry.optional or enabled[alias] == true)
+	end
+	for _, node in ipairs(added) do self:advance(node) end
 end
 
 --- Adds what a package depends on. Again, if a feature was turned on which needs more.
@@ -127,10 +145,7 @@ end
 function Graph:addDependencies(node)
 	const package = node.package
 	const enabled = package and features.enabledDependencies((features.of(package)), node.entry.features) or {}
-	const baseDir = package and package.dir or self.baseDir
-	for alias, entry in pairs(node.dependencies or {}) do
-		self:add(alias, entry, baseDir, not entry.optional or enabled[alias] == true)
-	end
+	self:addAll(node.dependencies or {}, package and package.dir or self.baseDir, enabled)
 end
 
 --- The others are still installed, so that all failures are reported at once.
@@ -198,9 +213,7 @@ end
 ---@param dependencies table<string, lde.Dependency>
 ---@param enabled table<string, true> # Which of the optional ones.
 function Graph:load(dependencies, enabled)
-	for alias, entry in pairs(dependencies) do
-		self:add(alias, entry, self.baseDir, not entry.optional or enabled[alias] == true)
-	end
+	self:addAll(dependencies, self.baseDir, enabled)
 	const scheduler = self.scheduler
 	local node ---@type lde.install.Node?
 	repeat
