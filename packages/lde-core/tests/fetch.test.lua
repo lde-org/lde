@@ -69,7 +69,7 @@ end)
 
 test.it("refuses what is no archive, or writes outside of its directory", function()
 	server.files["https://x/page"] = "<html>not found</html>"
-	test.includes(errorOf(|| -> archive.getOrInitArchive("https://x/page")), "not a zip or tar.gz")
+	test.includes(errorOf(|| -> archive.getOrInitArchive("https://x/page")), "not an archive")
 	if jit.os == "Windows" then return end
 	const dir = project.write("evil", { ["a"] = "x", ["inner/b"] = "" })
 	const file = path.join(env.tmpdir(), "evil.tar.gz")
@@ -82,7 +82,7 @@ test.it("finds the source in an archive like LuaRocks does", function()
 	const cases = { ---@type { files: string[], dir: string?, file: string?, expected: string }[]
 		{ files = { "pkg/init.lua" }, expected = "pkg" }, { files = { "a/x.lua", "b/y.lua" }, expected = "." },
 		{ files = { "mod.lua" }, expected = "." }, { files = { "a/x.lua", "b/y.lua" }, dir = "b", expected = "b" },
-		{ files = { "a/x.lua" }, dir = "gone", expected = "." }, { files = { "lde.json", "src/init.lua" }, expected = "." },
+		{ files = { "a/x.lua" }, dir = "gone", expected = "a" }, { files = { "lde.json", "src/init.lua" }, expected = "." },
 		{ files = { "one.lua", "doc/x" }, file = "one.lua", expected = "." },
 	}
 	for index, case in ipairs(cases) do
@@ -155,6 +155,30 @@ test.it("a pinned commit is what is there, also if it is not the newest", functi
 	-- Names of packages may have a namespace, and must not leave the cache.
 	test.includes(git.getGitRepoDir("org/pkg", "c"), path.join("git", "org", "pkg-c"))
 	test.falsy(git.getGitRepoDir("../../pkg", "c"):find("..", 1, true))
+end)
+
+test.it("the archive of a commit gets the submodules which are missing there", function()
+	const modules = require("lde-core.fetch.git-repository")
+	const inner = project.write("module-inner", { ["inner.h"] = "inner" })
+	repository(inner)
+	const outer = project.write("module-outer", { ["outer.h"] = "outer" })
+	repository(outer)
+	test.equal(process.exec("git", { "-c", "protocol.file.allow=always", "submodule", "add", inner, "deps/inner" }, { cwd = outer }), 0)
+	const commit = repository(outer)
+	const dir = project.write("module-archive", { ["outer.h"] = "outer", [".gitmodules"] = assert(fs.read(path.join(outer, ".gitmodules"))) })
+	test.equal(modules.addSubmodules(outer, dir, commit), nil)
+	test.equal(fs.read(path.join(dir, "deps", "inner", "inner.h")), "inner")
+	test.falsy(fs.exists(path.join(dir, ".git-submodules")))
+end)
+
+test.skipUnless(process.exec("bzip2", { "--version" }) == 0)("unpacks a tar.bz2", function()
+	const unpack = require("lde-core.fetch.unpack")
+	const dir = project.write("bzipped", { ["pkg/a.lua"] = "a" })
+	const file = path.join(dir, "x.tar.bz2")
+	test.equal(process.exec("tar", { "-cjf", file, "-C", dir, "pkg" }), 0)
+	const into = path.join(dir, "into")
+	test.truthy(unpack(assert(fs.read(file)), into, true))
+	test.equal(fs.read(path.join(into, "a.lua")), "a")
 end)
 
 test.it("a repository of a known host comes as an archive, which is verified", function()

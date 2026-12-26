@@ -36,11 +36,12 @@ end
 
 ---@param dir string
 ---@param rockspec string? # File or URL. By default the one in the directory.
+---@param isSrcRock boolean? # Whether the source came with the rockspec.
 ---@return lde.Package?
 ---@return string? err
-function packages.openRock(dir, rockspec)
-	const rock, err = Rock().open(dir, rockspec)
-	return rock and Package.new(dir, rock), err
+function packages.openRock(dir, rockspec, isSrcRock)
+	const rock, err = Rock().open(dir, rockspec, isSrcRock)
+	return rock and Package.new(rock.dir, rock), err
 end
 
 return packages

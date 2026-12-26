@@ -64,7 +64,7 @@ export default function BenchmarkChart() {
 					))}
 				</div>
 				<a
-					href="https://github.com/lde-org/lde/tree/master/benchmarks"
+					href="https://github.com/lde-org/lde/tree/master/tools/benchmarks"
 					class="hidden sm:flex text-xs text-black/30 dark:text-white/60 hover:text-black/60 dark:hover:text-white/70 transition-colors pb-3 items-center gap-1"
 					target="_blank" rel="noopener noreferrer"
 				>
@@ -141,7 +141,7 @@ export default function BenchmarkChart() {
 					Linux x86-64 · AMD EPYC 7763 · 4 cores · avg of 5 runs · latest versions
 				</div>
 				<a
-					href="https://github.com/lde-org/lde/tree/master/benchmarks"
+					href="https://github.com/lde-org/lde/tree/master/tools/benchmarks"
 					class="sm:hidden flex items-center gap-1 hover:text-black/60 dark:hover:text-white/70 transition-colors"
 					target="_blank" rel="noopener noreferrer"
 				>

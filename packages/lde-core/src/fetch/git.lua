@@ -70,7 +70,11 @@ function git.rememberCommit(url, tag, commit) cache.write(getCommitFile(url, tag
 ---@return lde.fetch.Artifact? # nil if the host has none, so that it has to be cloned.
 function git.artifact(repoName, url, commit, sha256)
 	const tarballUrl = gitUrl.tarballUrl(url, commit)
-	return tarballUrl and Artifact.new(tarballUrl, git.getGitRepoDir(repoName, commit), true, { sha256 = sha256 })
+	if not tarballUrl then return nil end
+	const artifact = Artifact.new(tarballUrl, git.getGitRepoDir(repoName, commit), true, { sha256 = sha256 })
+	-- No host puts the submodules into it.
+	artifact.complete = function(dir) return repository.addSubmodules(url, dir, commit) end
+	return artifact
 end
 
 ---@param repoName string

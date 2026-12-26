@@ -4,6 +4,7 @@ const path = require("path")
 const rocked = require("rocked")
 
 const environment = require("lde-core.build.environment")
+const getEnvironment = require("lde-core.build.rock.context").getEnvironment
 
 ---@param dir string
 ---@param ... string
@@ -20,15 +21,13 @@ return {
 	run = function(context)
 		const spec, modulesDir = context.rock.spec, context.modulesDir
 		local reason ---@type string?
-		const isDone, result = environment.run({}, context.dir, function()
-			const isBuilt, err = rocked.runBackend(context.rock.buildType, {
-				name = spec.package,
-				version = spec.version,
-				build = spec.build,
-				variables = context.variables,
-			}, {
+		const isDone, result = environment.run(getEnvironment(context), context.dir, function()
+			-- What LuaRocks adds when it reads one.
+			const rockspec = { name = spec.package, variables = context.variables } ---@type table<string, unknown>
+			for name, value in pairs(spec --[[@as unknown]] --[[@as table<string, unknown>]]) do rockspec[name] = value end
+			const isBuilt, err = rocked.runBackend(context.rock.buildType, rockspec, {
 				cwd = context.dir,
-				libDir = modulesDir,
+				libDir = context.variables.LIBDIR,
 				packagePath = getSearchPath(modulesDir, "?.lua", path.join("?", "init.lua")),
 				cpath = getSearchPath(modulesDir, "?.so", "?.dll", "?.dylib"),
 			})

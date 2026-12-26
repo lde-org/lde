@@ -21,6 +21,7 @@ const rock = require("lde-core.install.source.rock")
 ---@field fetch fun(self: Self, activity: lde.Activity?): boolean?, string? # Unpacks or clones it.
 ---@field open fun(self: Self): lde.Package?, string?
 ---@field lock fun(self: Self): lde.Dependency # What a lockfile says about it.
+---@field satisfies (fun(self: Self, entry: lde.Dependency): boolean)? # Whether it is also good for another entry, which asks for less.
 
 ---@alias lde.install.createSource fun(alias: string, entry: lde.Dependency, baseDir: string): lde.install.Source
 

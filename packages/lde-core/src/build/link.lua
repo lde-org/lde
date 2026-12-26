@@ -56,6 +56,10 @@ end
 --- Windows cannot delete a library which is loaded, but it can rename it. The next build deletes it then.
 ---@param dir string
 function link.clear(dir)
+	if not fs.isdir(dir) then
+		fs.delete(dir)
+		return
+	end
 	fs.rmdir(dir)
 	if not fs.isdir(dir) then return end
 	for name in fs.scan(dir, "**") do
@@ -88,6 +92,8 @@ function link.update(source, place)
 			fs.copy(source, place)
 			return
 		end
+		-- It may also be a file.
+		fs.delete(place)
 		fs.mkdirAll(path.dirname(place))
 		fs.mklink(source, place)
 		return

@@ -5,6 +5,7 @@ const path = require("path")
 const sea = require("sea")
 
 const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
 const progress = require("lde-core.base.progress")
 const dirs = require("lde-core.home.dirs")
 const ownCompiler = require("lde-core.native.own-compiler")
@@ -166,6 +167,16 @@ function M.get()
 		current, currentKey = create(cacheDir, set), settings
 	end
 	return current
+end
+
+--- LuaJIT for a target. It is downloaded if it is not there yet.
+---@param target sea.Target?
+---@param compiler string?
+---@return string
+function M.getLuajitDir(target, compiler)
+	const dir, err = M.get():getLuajitPath(target, compiler)
+	if not dir then errors.raise(err) end
+	return dir
 end
 
 return M

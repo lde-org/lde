@@ -32,9 +32,9 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/lye"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Layers
-        run: lde -C tools run
+        run: lde -C tools/layers run
       # lye reads the types of dependencies from target/.
       - name: Install dependencies
-        run: for package in packages/*/ tools/; do lde -C "$package" sync; done
+        run: for package in packages/*/ tools/{benchmarks,crater,fuzz,harness,layers}/; do lde -C "$package" sync; done
       - name: Types
         run: lye check packages tools

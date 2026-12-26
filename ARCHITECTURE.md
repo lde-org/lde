@@ -1,7 +1,7 @@
 # Architecture
 
 The code is a hierarchy. Every folder is a layer, which may use itself and the layers below it, never one above. Files
-do not use each other in circles, and none is longer than 300 lines. `lde -C tools run` checks all of this, and runs
+do not use each other in circles, and none is longer than 300 lines. `lde -C tools/layers run` checks all of this, and runs
 for each pull request together with `lye check packages tools`.
 
 ## Packages

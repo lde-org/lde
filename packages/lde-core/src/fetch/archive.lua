@@ -36,14 +36,16 @@ end
 function archive.sourceDirFor(dir, declaredDir, declaredFile)
 	if declaredDir and declaredDir ~= "" then
 		const declared = path.join(dir, declaredDir)
-		return fs.isdir(declared) and declared or dir
+		if fs.isdir(declared) then return declared end
 	end
 	const isSingleFile = declaredFile and (declaredFile:match("%.lua$") or declaredFile:match("%.c$"))
 	if isSingleFile and fs.isfile(path.join(dir, declaredFile)) then return dir end
 
 	local onlyDir ---@type string?
 	for entry in fs.readdir(dir) or function() end do
-		if entry.type == "dir" then
+		if entry.name == "__MACOSX" then
+			-- What Finder adds to a zip.
+		elseif entry.type == "dir" then
 			if onlyDir then return dir end
 			onlyDir = entry.name
 		elseif entry.name == "lde.json" or entry.name == "lpm.json" or entry.name:match("%.rockspec$") then

@@ -95,3 +95,17 @@ test.it("a lockfile of an older lde keeps its versions", function()
 	test.falsy(old:isStale({ dependencies = { two = { version = "1" }, one = { features = { "x" }, path = "../one" } } }))
 	test.truthy(old:isStale({ dependencies = { one = { path = "../one" }, two = { version = "1" } } }))
 end)
+
+test.it("a field of lde.json with a wrong type is named", function()
+	const manifest = require("lde-core.package.manifest")
+	const cases = {
+		{ '"bin": true', "'bin'" }, { '"scripts": { "a": 1 }', "'scripts'" }, { '"trusted": "all"', "'trusted'" },
+		{ '"dependencies": { "x": { "path": {} } }', "x.path" }, { '"devDependencies": { "x": { "features": [1] } }', "x.features" },
+	} ---@type string[][]
+	for _, case in ipairs(cases) do
+		const config, err = manifest.decode('{ "name": "a", ' .. assert(case[1]) .. " }", "lde.json")
+		test.equal(config, nil)
+		test.includes(err or "", assert(case[2]))
+	end
+	test.truthy(manifest.decode('{ "name": "a", "bin": "a.lua", "authors": ["me"], "features": { "x": ["y"] }, "dependencies": { "x": "1" } }', "lde.json"))
+end)

@@ -153,7 +153,7 @@ local function getBuildOptions(package, job, compiler)
 		features = package:getFeatures(),
 		dependencies = job.dependencies,
 		-- This may download LuaJIT, which a build script without C code does not need.
-		getLuajitDir = once(|| -> assert(require("lde-core.native.builder").get():getLuajitPath(target, compiler))),
+		getLuajitDir = once(|| -> require("lde-core.native.builder").getLuajitDir(target, compiler)),
 		ensureWasm = target?.kind == "web" and once(|| -> require("lde-core.native.wasmcc").ensure()) or nil,
 		request = function(action)
 			if not job.isAllowed(action) then job.onForbidden(action) end

@@ -21,6 +21,17 @@ ldx triangle --git https://github.com/bycruz/hood
 
 This clones the hood repository, resolves the triangle package, and then instantly runs the package. You can do this with --path dependencies as well.
 
+### Arguments
+
+Everything after the name goes to the program, also what looks like an option of lde:
+
+```bash
+lde x rocks:luacheck --help       # asks luacheck
+lde x --help                      # asks lde
+```
+
+Only `--git`, `--path`, `--offline` and `--tree` may still follow directly after the name. If the program itself has one of them as its first argument, put `--` in front: `lde x rocks:busted -- --path x`.
+
 ### Git shorthands
 
 Instead of `--git <url>`, the common git hosts have shorthands that take the `owner/repo` form directly:

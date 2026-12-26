@@ -43,7 +43,9 @@ function dirs.getCacheDir() return path.join(dirs.getDir(), "cache") end
 
 function dirs.getGitCacheDir() return path.join(dirs.getDir(), "git") end
 
-function dirs.getTarCacheDir() return path.join(dirs.getDir(), "tar") end
+--- Not `tar` as before 0.12: rocks were built in there, and what was left of that would be used again. The archives are
+--- still there, so nothing is downloaded twice.
+function dirs.getTarCacheDir() return path.join(dirs.getDir(), "sources") end
 
 function dirs.getRockspecCacheDir() return path.join(dirs.getDir(), "rockspecs") end
 

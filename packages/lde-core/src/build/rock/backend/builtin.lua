@@ -10,6 +10,7 @@ return {
 	run = function(context)
 		const err = files.installModules(context)
 		if err then return nil, err end
+		if context.rock.buildType ~= "none" then files.installLuaDirectory(context) end
 		files.copyDirectories(context)
 		if next(context.rock.files.nativeModules) == nil then return true end
 

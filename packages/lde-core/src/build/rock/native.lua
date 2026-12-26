@@ -108,7 +108,9 @@ function native.start(rockContext)
 	const sourceDir = next(rockContext.rock.spec.external_dependencies or {}) == nil and rockContext.dir or nil
 	const jobs = {} ---@type table<string, lde.build.Pending>
 	for name, module in pairs(rockContext.rock.files.nativeModules) do
-		const output = path.join(rockContext.modulesDir, (name:gsub("%.", path.separator)) .. extension)
+		const place = name:gsub("%.", path.separator) .. extension
+		const output = path.join(rockContext.modulesDir, place)
+		rockContext.installed[#rockContext.installed + 1] = place
 		fs.mkdirAll(path.dirname(output))
 		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name)
 	end

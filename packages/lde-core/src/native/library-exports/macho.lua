@@ -60,6 +60,7 @@ const SEGMENT, SYMBOL_TABLE = 0x19, 0x2
 const KIND_MASK = 0x7fffffff
 --- A symbol for debuggers, a private one, what it is, and whether others may use it.
 const TYPE_MASK, EXPORTED = 0xe0 | 0x10 | 0x0e | 0x01, 0x0e | 0x01
+const PRIVATE, WEAK_DEFINITION = 0x10, 0x80
 const HAS_CODE = 0x80000000 | 0x400
 
 ---@param view lde.library.View
@@ -78,8 +79,9 @@ end
 ---@param view lde.library.View
 ---@param table lde_macho_symbol_table
 ---@param kinds lde.library.Kind[]
+---@param isObject boolean # Then it is about names which no other object file may have, also private ones.
 ---@return lde.library.Exports
-local function readSymbols(view, table, kinds)
+local function readSymbols(view, table, kinds, isObject)
 	const symbols = view:array(Symbol, table.symbolsOffset, table.symbolCount, "Mach-O symbol table")
 	const namesEnd = table.namesOffset + table.namesSize
 	if namesEnd > view.size then errors.raise("Mach-O string table out of bounds") end
@@ -87,7 +89,9 @@ local function readSymbols(view, table, kinds)
 	const exports = {} ---@type lde.library.Exports
 	for index = 0, table.symbolCount - 1 do
 		const symbol = symbols[index]
-		const isExported = symbol.type & TYPE_MASK == EXPORTED
+		const kind = symbol.type & TYPE_MASK
+		const isExported = kind == EXPORTED and not isObject
+			or isObject and kind & ~PRIVATE == EXPORTED and symbol.description & WEAK_DEFINITION == 0
 		const name = isExported and view:name(table.namesOffset + symbol.name, namesEnd)
 		-- Names in C have an underscore in front of them here.
 		if name and name ~= "_" then exports[(name:gsub("^_", ""))] = kinds[symbol.section] end
@@ -96,8 +100,9 @@ local function readSymbols(view, table, kinds)
 end
 
 ---@param view lde.library.View
+---@param isObject boolean
 ---@return lde.library.Exports
-local function read(view)
+local function read(view, isObject)
 	const kinds = {} ---@type lde.library.Kind[]
 	local table ---@type lde_macho_symbol_table?
 	local offset = assert(ffi.sizeof(Header))
@@ -112,8 +117,14 @@ local function read(view)
 		end
 		offset += command.size
 	end
-	return table and readSymbols(view, table, kinds) or {}
+	return table and readSymbols(view, table, kinds, isObject) or {}
 end
 
 ---@type lde.library.Format
-return { magic = "\xcf\xfa\xed\xfe", read = read }
+return {
+	magic = "\xcf\xfa\xed\xfe",
+	---@param view lde.library.View
+	read = function(view) return read(view, false) end,
+	---@param view lde.library.View
+	readObject = function(view) return read(view, true) end,
+}

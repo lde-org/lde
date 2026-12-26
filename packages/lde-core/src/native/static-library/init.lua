@@ -8,6 +8,7 @@ const target = require("lde-core.base.target")
 const builder = require("lde-core.native.builder")
 const libraryExports = require("lde-core.native.library-exports")
 const architecture = require("lde-core.native.static-library.architecture")
+const Conflicts = require("lde-core.native.static-library.conflicts")
 const readCMake = require("lde-core.native.static-library.cmake")
 const metadata = require("lde-core.native.static-library.metadata")
 const toolchain = require("lde-core.native.toolchain")
@@ -122,11 +123,13 @@ end
 function staticlib.collect(package, files)
 	const collected = { objects = {}, libs = {}, artifacts = {}, shared = {}, fellBack = {} } ---@type lde.staticlib.Collected
 	const isListed = {} ---@type table<string, boolean>
+	const conflicts = Conflicts.new()
 	const wanted = #files > 0 and getWantedArchitecture() or ""
 
 	for _, file in ipairs(files) do
 		const info, exports = readLibrary(file.path, wanted)
-		if info and type(exports) == "table" then
+		const conflict = info and conflicts:add(file.name, info.objects)
+		if info and not conflict and type(exports) == "table" then
 			addMissing(collected.objects, isListed, info.objects)
 			for _, lib in ipairs(info.libs) do
 				if path.basename(lib) ~= STUB then addMissing(collected.libs, isListed, { lib }) end
@@ -134,7 +137,7 @@ function staticlib.collect(package, files)
 			collected.artifacts[#collected.artifacts + 1] = describe(file, exports)
 		else
 			collected.shared[#collected.shared + 1] = { name = file.name, path = file.path }
-			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = exports --[[@as string]] }
+			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = conflict or exports --[[@as string]] }
 		end
 	end
 

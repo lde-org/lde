@@ -85,7 +85,7 @@ const web = {
 	find = || -> wasmcc.getClang(),
 	-- LuaJIT for the web comes with the C library, and with a file that says how to use it.
 	getFlag = function(target)
-		return "--config=" .. path.join(assert(getBuilder().get():getLuajitPath(target)), "clang.cfg")
+		return "--config=" .. path.join(getBuilder().getLuajitDir(target), "clang.cfg")
 	end,
 }
 

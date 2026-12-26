@@ -14,7 +14,7 @@ local function addRockspecDependencies(deps, depStrs)
 		else
 			local name, version = rocked.parseDependency(depStr)
 			if name and name ~= "lua" and name ~= "luajit" then
-				deps[name] = { luarocks = name, version = version }
+				deps[name:match("[^/]+$") or name] = { luarocks = name, version = version }
 			end
 		end
 	end

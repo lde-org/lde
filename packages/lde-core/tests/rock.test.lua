@@ -60,7 +60,7 @@ test.it("what is said for this platform comes on top", function()
 	test.deepEqual(rock.files.modules, { base = "base.lua", extra = "extra.lua" })
 	test.deepEqual(rock.files.scripts, { "bin/tool" })
 	test.deepEqual(rock.files.luaFiles, { x = "x.lua" })
-	test.equal((rock.spec.build --[[@as lde.RockBuild]]).build_command, "own")
+	test.equal(rock.spec.build?.build_command, "own")
 	test.equal(rock:findProgram(), "tool")
 end)
 
@@ -72,6 +72,27 @@ test.it("without a list, every file below src/ is a module", function()
 		detected = "src/detected/init.lua", ["detected.part"] = "src/detected/part.lua",
 	})
 	test.deepEqual(rock.files.nativeModules["detected.fast"]?.sources, { "src/detected/fast.c" })
+end)
+
+test.it("without a list, there are the programs of bin/, and both x.lua and x/init.lua", function()
+	const rock = open("several", '{ type = "builtin" }', {
+		["src/bin/other"] = "", ["src/bin/several"] = "", ["src/x.lua"] = "", ["src/x/init.lua"] = "", ["src/y/init.lua"] = "",
+	})
+	test.deepEqual(rock.files.modules, { x = "src/x.lua", ["x.init"] = "src/x/init.lua", y = "src/y/init.lua" })
+	test.equal(rock:findProgram(), "several")
+end)
+
+test.it("dependencies may be other ones on this platform, or of a certain user", function()
+	const applyPlatforms = require("lde-core.package.rock.platforms")
+	const addDependencies = require("lde-core.package.rock-dependencies")
+	const name = jit.os == "Windows" and "windows" or "unix"
+	const spec = { dependencies = { "one", "two", platforms = { [name] = { "three" }, amiga = { "four" } } } }
+	applyPlatforms(spec --[[@as unknown]] --[[@as rocked.raw.Output]])
+	const found = {} ---@type table<string, lde.Dependency>
+	addDependencies(found, spec.dependencies --[[@as unknown]] --[[@as string[] ]])
+	test.truthy(found.three and found.two and not found.one and not found.four)
+	addDependencies(found, { "kikito/md5 >= 1.1" })
+	test.deepEqual(found.md5, { luarocks = "kikito/md5", version = ">= 1.1" })
 end)
 
 test.it("a broken rockspec says so", function()

@@ -5,7 +5,7 @@
 --   0.11.2-dev                without git, e.g. from an archive
 const build = require("lde-build")
 
---- lde up to 0.11 and minilde.lua build this one, too. They have none of the newer functions, but all of Lua.
+--- lde up to 0.11 builds this one, too. It has none of the newer functions, but all of Lua.
 ---@class lde.anyBuild
 ---@field manifest { version: string }?
 ---@field env (fun(self: unknown, name: string): string?)?

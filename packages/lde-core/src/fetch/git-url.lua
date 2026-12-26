@@ -27,7 +27,8 @@ end
 ---@param url string
 ---@return string
 function gitUrl.normalizeGitUrl(url)
-	const normalized = url:gsub("^git%+", ""):gsub("^git://", "https://")
+	-- LuaRocks lets git handle it, which finds the repository in "…/name/.git" as well.
+	const normalized = url:gsub("^git%+", ""):gsub("^git://", "https://"):gsub("/+%.git$", ""):gsub("/+$", "")
 	return normalized:match("%.git$") and normalized or normalized .. ".git"
 end
 

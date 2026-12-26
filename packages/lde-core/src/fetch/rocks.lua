@@ -10,6 +10,7 @@ const progress = require("lde-core.base.progress")
 const dirs = require("lde-core.home.dirs")
 const cache = require("lde-core.fetch.cache")
 const freshness = require("lde-core.fetch.freshness")
+const http = require("lde-core.fetch.http")
 const collectNames = require("lde-core.fetch.rock-names")
 
 const Archive = util.lazy(|| -> require("archive"))
@@ -84,6 +85,32 @@ function client.getManifest(isNewestNeeded)
 	return loadedManifest
 end
 
+local userManifests = {} ---@type table<string, rocked.Manifest>
+
+--- "user/name" is a rock of that user, which need not be the one that everybody else gets for the name. It is not in the
+--- list of all rocks then.
+---@param user string
+---@param name string
+---@param constraint string?
+---@return { version: string, rockspecUrl: string?, srcUrl: string? }?
+---@return string? err
+local function findOfUser(user, name, constraint)
+	const base = "https://luarocks.org/manifests/" .. user
+	local manifest = userManifests[user]
+	if not manifest then
+		const response, err = http.get(base .. "/manifest-5.1")
+		if not response then return nil, "Failed to fetch the rocks of " .. user .. ": " .. (err or "") end
+		manifest = manifests.Manifest.new(response.body)
+		userManifests[user] = manifest
+	end
+	const best = manifests.listBest(manifest, name, constraint)[1]
+	if not best then return nil, "No version of '" .. user .. "/" .. name .. "'" .. (constraint and " satisfies: " .. constraint or " found") end
+	---@param url string?
+	---@return string?
+	local function move(url) return url and base .. "/" .. path.basename(url) end
+	return { version = best.version, rockspecUrl = move(best.rockspecUrl), srcUrl = move(best.srcUrl) }
+end
+
 --- What a manifest says about a rock. If it does not know it, there may be a newer one that does.
 ---@param name string
 ---@param constraint string?
@@ -91,6 +118,8 @@ end
 ---@return { version: string, rockspecUrl: string?, srcUrl: string? }?
 ---@return string? err
 local function findBest(name, constraint, isNewestNeeded)
+	const user, rock = name:match("^([^/]+)/([^/]+)$")
+	if user and rock then return findOfUser(user, rock, constraint) end
 	const manifest, err = client.getManifest(isNewestNeeded)
 	if not manifest then return nil, err end
 	const best = manifests.listBest(manifest, name, constraint)[1]
@@ -169,6 +198,7 @@ end
 ---@return string?
 local function versionOf(name, known)
 	const file = path.basename(known.url)
+	name = path.basename(name)
 	if file:sub(1, #name + 1) ~= name .. "-" then return nil end
 	return file:sub(#name + 2):match(known.arch == "src" and "^(.+)%.src%.rock$" or "^(.+)%.rockspec$")
 end

@@ -45,7 +45,7 @@ const Section = ffi.typeof("lde_elf64_section")
 const Symbol = ffi.typeof("lde_elf64_symbol")
 
 const BITS_64, LITTLE_ENDIAN = 2, 1
-const STRING_TABLE, DYNAMIC_SYMBOLS = 3, 11
+const ALL_SYMBOLS, STRING_TABLE, DYNAMIC_SYMBOLS = 2, 3, 11
 const GLOBAL, WEAK = 1, 2
 const DEFAULT, PROTECTED = 0, 3
 
@@ -78,11 +78,17 @@ local function isExported(symbol)
 		and (visibility == DEFAULT or visibility == PROTECTED)
 end
 
+--- Whether no other object file may have the same name. Of weak ones, there may be many.
+---@param symbol lde_elf64_symbol
+---@return boolean
+local function isOnlyOne(symbol) return symbol.section ~= 0 and symbol.info >> 4 == GLOBAL end
+
 ---@param view lde.library.View
 ---@param table lde_elf64_section
 ---@param names lde_elf64_section
+---@param isWanted fun(symbol: lde_elf64_symbol): boolean
 ---@return lde.library.Exports
-local function readSymbols(view, table, names)
+local function readSymbols(view, table, names, isWanted)
 	const count = math.floor(tonumber(table.size) / assert(ffi.sizeof(Symbol)))
 	const symbols = view:array(Symbol, tonumber(table.offset), count, "ELF symbol table")
 	const namesOffset = tonumber(names.offset)
@@ -93,25 +99,33 @@ local function readSymbols(view, table, names)
 	for index = 0, count - 1 do
 		const symbol = symbols[index]
 		const kind = KINDS[symbol.info & 15]
-		const name = kind and isExported(symbol) and view:name(namesOffset + symbol.name, namesEnd)
+		const name = kind and isWanted(symbol) and view:name(namesOffset + symbol.name, namesEnd)
 		if name then exports[name] = kind end
 	end
 	return exports
 end
 
 ---@param view lde.library.View
+---@param wanted integer # Which table.
+---@param isWanted fun(symbol: lde_elf64_symbol): boolean
 ---@return lde.library.Exports
-local function read(view)
+local function readTable(view, wanted, isWanted)
 	const sections, count = readSections(view)
 	if not sections then return {} end
 	for index = 0, count - 1 do
 		const section = sections[index]
-		if section.type == DYNAMIC_SYMBOLS and section.link < count and sections[section.link].type == STRING_TABLE then
-			return readSymbols(view, section, sections[section.link])
+		if section.type == wanted and section.link < count and sections[section.link].type == STRING_TABLE then
+			return readSymbols(view, section, sections[section.link], isWanted)
 		end
 	end
 	return {}
 end
 
 ---@type lde.library.Format
-return { magic = "\127ELF", read = read }
+return {
+	magic = "\127ELF",
+	---@param view lde.library.View
+	read = function(view) return readTable(view, DYNAMIC_SYMBOLS, isExported) end,
+	---@param view lde.library.View
+	readObject = function(view) return readTable(view, ALL_SYMBOLS, isOnlyOne) end,
+}

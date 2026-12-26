@@ -54,6 +54,9 @@ test.it("x runs a program without installing it", function()
 	test.equal((output or ""):gsub("\r", ""), "inner\ta\tb\n")
 	test.equal(code, 3)
 
+	const _first, foreign = process.exec(assert(env.execPath()), { "x", "--path", monorepo, "inner", "--help", "-v", "-C", "x", "--path", "y", "--version" })
+	test.equal((foreign or ""):gsub("\r", ""), "inner\t--help\t-v\t-C\tx\t--path\ty\t--version\n", "what follows the name is for the program")
+
 	registry.publish("inner", monorepo, { ["0.1.0"] = registry.commit(monorepo) })
 	for _ = 1, 2 do
 		const _code, stdout = process.exec(assert(env.execPath()), { "--tree", registry.path(), "x", "inner@0.1.0", "c" })

@@ -1,5 +1,6 @@
 --- What needs git itself: refs of a server, clones, and the repository a package is in.
 const fs = require("fs")
+const path = require("path")
 const util = require("util")
 
 const git2 = util.lazy(|| -> require("git2-sys"))
@@ -80,6 +81,7 @@ function repository.clone(url, dir, commit, branch, activity)
 		if repo then
 			local isDone
 			isDone, err = repo:checkout(commit)
+			if isDone and fs.exists(path.join(dir, ".gitmodules")) then isDone, err = repo:updateSubmodules() end
 			-- Windows can not rename a directory with open files.
 			repo:free()
 			if isDone then return true end
@@ -88,6 +90,29 @@ function repository.clone(url, dir, commit, branch, activity)
 		end
 	end
 	return nil, err
+end
+
+--- Gets the submodules for the archive of a commit. Only the repository knows which commits of them are meant.
+---@param url string
+---@param dir string
+---@param commit string
+---@return string? err
+function repository.addSubmodules(url, dir, commit)
+	const listed = fs.read(path.join(dir, ".gitmodules"))
+	if not listed then return nil end
+	const cloned = path.join(dir, ".git-submodules")
+	const isDone, err = repository.clone(url, cloned, commit)
+	if not isDone then return "Failed to get the submodules of " .. url .. ": " .. (err or "unknown error") end
+	for place in listed:gmatch("%f[^\n%z]%s*path%s*=%s*([^\r\n]+)") do
+		const target = path.normalize(path.join(dir, place))
+		if target:sub(1, #dir + 1) == dir .. path.separator and fs.isdir(path.join(cloned, place)) then
+			fs.rmdir(target)
+			fs.mkdirAll(path.dirname(target))
+			fs.move(path.join(cloned, place), target)
+		end
+	end
+	fs.rmdir(cloned)
+	return nil
 end
 
 --- The repository around a directory, which may be a package in a monorepo.

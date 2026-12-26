@@ -7,11 +7,9 @@ lde
 !lde/*
 lde.lock
 /.direnv
-crater/.shotgun
-fuzzer/.fuzz
+tools/crater/.crater
+tools/fuzz/.fuzz
 .lls
 .scratch
 .check*
-/minilde.sh
-/minilde.cmd
 .lye

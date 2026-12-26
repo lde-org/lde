@@ -6,7 +6,7 @@ You can read full documentation on the official website [lde.sh](https://lde.sh/
 
 ## DO NOT USE LuaJIT
 
-**Always use `lde`, never `luajit` directly** (unless you're bootstrapping, in which case, use `minilde.lua`)
+**Always use `lde`, never `luajit` directly**
 
 Everything you'd need from luajit you can do with lde. And lde does it while properly including dependencies.
 
@@ -37,16 +37,6 @@ cp lde ~/.lde/lde # install globally
 ### Type Checking
 
 Run `just check` to run lye's type checks on the codebase.
-
-## minilde.lua
-
-`minilde.lua` is a minimal bootstrap script for platforms that don't yet have an `lde` binary.
-
-It is to be used only when creating a new platform build from scratch. You shouldn't ever have to use it, outside of using it to edit bootstrap.yml to use.
-
-```sh
-luajit minilde.lua run [-- extra-args]   # passes args after '--'
-```
 
 ## Style
 

@@ -35,6 +35,35 @@ options.withoutCommand = {
 ---@field wantsSetup boolean
 ---@field wantsMingw boolean
 
+const HAS_VALUE = { ["--cwd"] = true, ["-C"] = true, ["--tree"] = true, ["--git"] = true, ["--path"] = true } ---@type table<string, true>
+
+--- What `lde x` also takes after the name, as long as nothing else was there: the programs which older versions have
+--- installed are started like that.
+const AFTER_NAME = { ["--tree"] = true, ["--git"] = true, ["--path"] = true, ["--offline"] = true } ---@type table<string, true>
+
+--- `lde x <name>` runs a program, and what comes after the name is for that: `lde x luacheck --help` asks luacheck.
+---@param words string[]
+---@return string[] own
+---@return string[] foreign
+function options.split(words)
+	local index, hasCommand = 1, false
+	while index <= #words do
+		const word = assert(words[index])
+		if word:sub(1, 1) == "-" then
+			if HAS_VALUE[word] then index += 1 end
+		elseif hasCommand then
+			while AFTER_NAME[words[index + 1] or ""] do index += HAS_VALUE[words[index + 1] or ""] and 2 or 1 end
+			return { unpack(words, 1, index) }, { unpack(words, index + 1) }
+		elseif word == "x" then
+			hasCommand = true
+		else
+			break
+		end
+		index += 1
+	end
+	return words, {}
+end
+
 --- Takes them out of the arguments. The rest is a command and what belongs to it.
 ---@param args clap.Args
 ---@return lde.GlobalOptions

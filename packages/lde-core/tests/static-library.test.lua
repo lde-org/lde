@@ -59,6 +59,37 @@ test.it("links the objects build.lua told about, and embeds a library it knows n
 	test.equal(known.artifacts[1]?.symbols[1]?.name, "lde_one")
 end)
 
+test.it("of two libraries with a function of the same name, only one is linked", function()
+	const package, outputDir = create("conflicting", "one." .. EXTENSION, {})
+	---@param name string
+	---@param code string
+	local function add(name, code)
+		const source = path.join(outputDir, name .. ".c")
+		fs.write(source, code)
+		const object, library = path.join(outputDir, name .. ".o"), path.join(outputDir, name .. "." .. EXTENSION)
+		const pic = jit.os == "Windows" and "-O1" or "-fPIC"
+		test.equal(process.exec(toolchain.getCCBin(), { "-c", pic, source, "-o", object }), 0)
+		test.equal(process.exec(toolchain.getCCBin(), { "-shared", object, "-o", library }), 0)
+		staticLibrary.writeMeta(outputDir, name .. "." .. EXTENSION, { objects = { name .. ".o" }, libs = {}, libdirs = {} })
+	end
+	fs.delete(path.join(outputDir, "one." .. EXTENSION))
+	add("a", "int lde_same(void) { return 1; } static int lde_own(void) { return 1; } int lde_a(void) { return lde_own(); }")
+	add("b", "int lde_same(void) { return 2; }")
+	add("c", "static int lde_own(void) { return 3; } int lde_c(void) { return lde_own(); }")
+	add("d", "int luaL_setfuncs(void) { return 4; }")
+	if jit.os ~= "Windows" then add("e", "int dladdr(void *, void *); int lde_e(void) { return dladdr(0, 0); }") end
+
+	const collected = collect(package)
+	const reasons = {} ---@type table<string, string>
+	for _, library in ipairs(collected.fellBack) do reasons[library.name:match("%w+$") or ""] = library.reason end
+	test.includes((reasons.a or "") .. (reasons.b or ""), "it defines lde_same, and so does '")
+	test.falsy(reasons.a and reasons.b, "one of them is linked")
+	test.equal(reasons.c, nil, "what is static belongs to one file")
+	test.includes(reasons.d or "", "so does LuaJIT")
+	if jit.os ~= "Windows" then test.includes(reasons.e or "", "the file it is in") end
+	test.equal(#collected.shared, #collected.fellBack)
+end)
+
 test.it("refuses objects of another architecture", function()
 	const package, outputDir = create("foreign", "one." .. EXTENSION, {})
 	staticLibrary.writeMeta(outputDir, "one." .. EXTENSION, { objects = { "one.o" }, libs = {}, libdirs = {} })

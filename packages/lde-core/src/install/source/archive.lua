@@ -66,7 +66,7 @@ function ArchiveSource:open()
 
 	const dir, spec, err = srcRock.materialize(self.artifact.dir)
 	if not dir then return nil, err end
-	return Package.openRock(dir, spec)
+	return Package.openRock(dir, spec, true)
 end
 
 ---@return lde.Dependency

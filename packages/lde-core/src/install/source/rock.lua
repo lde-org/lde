@@ -2,11 +2,14 @@
 --- time as the rock. The rock itself is a .src.rock, or else what the rockspec names as its source.
 const fs = require("fs")
 const rocked = require("rocked")
+const versions = require("rocked.version")
 
 const errors = require("lde-core.base.error")
 const gitUrl = require("lde-core.fetch.git-url")
 const rocks = require("lde-core.fetch.rocks")
 const Package = require("lde-core.package")
+const applyPlatforms = require("lde-core.package.rock.platforms")
+const addBackend = require("lde-core.package.rock.backend")
 const addRockspecDependencies = require("lde-core.package.rock-dependencies")
 const ArchiveSource = require("lde-core.install.source.archive")
 const GitSource = require("lde-core.install.source.git")
@@ -20,6 +23,7 @@ const WITHOUT_COMPILER = { builtin = true, module = true, none = true } ---@type
 ---@class lde.install.RockSource
 ---@field key string
 ---@field private name string
+---@field private version string? # If it was chosen here.
 ---@field private rockspecUrl string?
 ---@field private srcRock lde.install.ArchiveSource?
 ---@field private locked lde.Dependency? # Which commit or archive the lockfile says.
@@ -50,6 +54,7 @@ function RockSource.create(alias, entry)
 	if not version then errors.raise("Failed to resolve luarocks dep '" .. alias .. "': " .. (err or "")) end
 	const source = RockSource.new(name, rockspecUrl, srcUrl)
 	source.key ..= "@" .. version
+	source.version = version
 	return source
 end
 
@@ -61,6 +66,14 @@ function RockSource.createLocked(alias, entry)
 	source.locked = entry
 	source.key = (entry.git and GitSource.create(alias, entry) or ArchiveSource.new(entry)).key
 	return source
+end
+
+---@param entry lde.Dependency
+---@return boolean
+function RockSource:satisfies(entry)
+	const version, wanted = self.version, entry.name or entry.luarocks or ""
+	-- "user/name" is the same rock as "name", as far as anybody can tell from here.
+	return version ~= nil and wanted:match("[^/]+$") == self.name:match("[^/]+$") and versions.satisfies(version, entry.version or "")
 end
 
 ---@return lde.install.File?
@@ -88,6 +101,7 @@ function RockSource:readSpec()
 		errors.raise("Failed to parse rockspec '" .. url .. "': " .. tostring(spec))
 	end
 	self.spec = spec --[[@as rocked.raw.Output]]
+	applyPlatforms(self.spec)
 	return self.spec
 end
 
@@ -98,6 +112,7 @@ function RockSource:dependencies()
 	const dependencies = {} ---@type table<string, lde.Dependency>
 	addRockspecDependencies(dependencies, spec.dependencies or {})
 	addRockspecDependencies(dependencies, spec.build_dependencies or {})
+	addBackend(dependencies, spec)
 	return dependencies
 end
 

@@ -5,9 +5,6 @@ inputs:
   command:
     description: Command to run in the container; /workspace is the working directory.
     required: true
-  provide_lde:
-    description: Make the workspace writable and copy the installed lde to /workspace/lde.
-    default: "true"
   release:
     description: Set LDE_RELEASE=1 inside the container.
     default: "false"
@@ -26,7 +23,7 @@ runs:
       if: steps.cache-android-image.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        docker build --platform linux/arm64 -f docker/termux.Dockerfile -t termux-android:latest .
+        docker build --platform linux/arm64 -f tools/docker/termux.Dockerfile -t termux-android:latest .
         docker save termux-android:latest -o /tmp/termux-android.tar
 
     - name: Load Android image
@@ -38,7 +35,6 @@ runs:
       run: chmod -R a+rw "$GITHUB_WORKSPACE"
 
     - name: Provide lde
-      if: inputs.provide_lde == 'true'
       shell: bash
       run: cp ~/.lde/lde "$GITHUB_WORKSPACE/lde"
 

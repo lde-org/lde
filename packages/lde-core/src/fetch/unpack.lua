@@ -1,5 +1,6 @@
 const fs = require("fs")
 const path = require("path")
+const process = require("process")
 const util = require("util")
 
 const Archive = util.lazy(|| -> require("archive"))
@@ -20,6 +21,25 @@ local function isArchive(content)
 	return start == "PK" or start == "\31\139" or content:sub(258, 262) == "ustar"
 end
 
+const OTHERS = { "^BZh%d", "^\2537zXZ%z", "^\40\181\47\253" } ---@type string[]
+
+--- For bzip2, xz and zstd, of which only old rocks have some. Every system has a `tar`, and it stays in the directory, too.
+---@param content string
+---@param dir string
+---@param isStripped boolean
+---@return boolean? isDone
+---@return string? err
+local function unpackWithTar(content, dir, isStripped)
+	const file = path.join(dir, ".lde-archive")
+	fs.mkdirAll(dir)
+	if not fs.write(file, content) then return nil, "failed to write " .. file end
+	const args = { "-xf", file, "-C", dir }
+	if isStripped then args[#args + 1] = "--strip-components=1" end
+	const code, _, err = process.exec("tar", args)
+	fs.delete(file)
+	return code == 0 or nil, code ~= 0 and "tar cannot unpack it: " .. (err or "") or nil
+end
+
 ---@param dir string
 ---@param name string
 ---@param entry Archive.Entry
@@ -38,14 +58,17 @@ local function write(dir, name, entry)
 	return true
 end
 
---- Unpacks a zip, tar or tar.gz file. Links in it are left out.
+--- Unpacks an archive. Links in a zip, tar or tar.gz are left out.
 ---@param content string
 ---@param dir string
 ---@param isStripped boolean # Without the directory that everything in the archive is in.
 ---@return boolean? isDone
 ---@return string? err
 local function unpack(content, dir, isStripped)
-	if not isArchive(content) then return nil, "it is not a zip or tar.gz file" end
+	for _, start in ipairs(OTHERS) do
+		if content:find(start) then return unpackWithTar(content, dir, isStripped) end
+	end
+	if not isArchive(content) then return nil, "it is not an archive" end
 	const entries, err = Archive().new(content):_decode()
 	if not entries then return nil, err end
 	if next(entries) == nil then return nil, "it is empty" end

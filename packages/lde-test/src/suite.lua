@@ -18,11 +18,18 @@ return function(assertions, onStart, onEnd, onSkip)
 	const suite = assertions
 
 	---@param name string
-	---@param run fun()
-	function suite.it(name, run) cases[#cases + 1] = { name = name, run = run } end
+	---@param run fun()?
+	local function add(name, run)
+		if type(name) ~= "string" then error("a test needs a name, and this is " .. type(name), 3) end
+		cases[#cases + 1] = { name = name, run = run }
+	end
 
 	---@param name string
-	function suite.skip(name) cases[#cases + 1] = { name = name } end
+	---@param run fun()
+	function suite.it(name, run) add(name, run) end
+
+	---@param name string
+	function suite.skip(name) add(name) end
 
 	---@param condition unknown
 	function suite.skipIf(condition) return condition and suite.skip or suite.it end

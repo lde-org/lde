@@ -1,0 +1,80 @@
+--- Compilers for the build systems of others. The program that runs a module of Lua gives it the functions of Lua by a
+--- small library which has to be linked in, and no makefile knows about that. So what is called `gcc` in there is a script
+--- which adds it whenever a library is linked.
+const env = require("env")
+const fs = require("fs")
+const path = require("path")
+const util = require("util")
+const uniqueSuffix = require("util.system").uniqueSuffix
+
+const dirs = require("lde-core.home.dirs")
+const errors = require("lde-core.base.error")
+const cache = require("lde-core.fetch.cache")
+const toolchain = require("lde-core.native.toolchain")
+
+const NAMES = { "cc", "gcc", "clang", "c++", "g++", "clang++" }
+
+const COMPILER = [[#!/bin/sh
+for argument in "$@"; do
+	case "$argument" in
+		-shared|-bundle|-dynamiclib) exec "%s" "$@" "%s"%s ;;
+	esac
+done
+exec "%s" "$@"
+]]
+
+const INTERPRETER = [[#!/bin/sh
+exec "%s" --lua "$@"
+]]
+
+---@class lde.Shims
+---@field dir string
+---@field compiler string # As a command, with its flag. It has no path, as LuaRocks gives none: `dir` has to be in PATH.
+---@field interpreter string
+
+const shims = {}
+
+---@param name string
+---@return string?
+local function find(name)
+	if path.isAbsolute(name) then return fs.isfile(name) and name or nil end
+	for dir in (env.var("PATH") or ""):gmatch("[^:]+") do
+		const file = path.join(dir, name)
+		if fs.isfile(file) then return file end
+	end
+	return nil
+end
+
+--- Not for Windows: there is no such shell, and the rockspecs name the library themselves.
+---@param luajitDir string
+---@return lde.Shims?
+function shims.get(luajitDir)
+	if jit.os == "Windows" or luajitDir == "" then return nil end
+	const stub = path.join(luajitDir, "lib", "liblde_stub.a")
+	-- A rock may bring a function of a newer Lua itself. The first one is taken.
+	const flags = jit.os == "OSX" and "" or " -Wl,--allow-multiple-definition"
+	const chosen = toolchain.getCCBin()
+	const files = { lua = INTERPRETER:format(env.execPath() or "lde") } ---@type table<string, string>
+	files.luajit = files.lua
+	for _, name in ipairs({ chosen, unpack(NAMES) }) do
+		const program = find(name)
+		if program then files[path.basename(name)] = COMPILER:format(program, stub, flags, program) end
+	end
+
+	const all = {} ---@type string[]
+	for name, text in pairs(files) do all[#all + 1] = name .. "\n" .. text end
+	table.sort(all)
+	const dir = path.join(dirs.getCacheDir(), "shims-" .. util.hash(table.concat(all, "\n")))
+	if not cache.isComplete(dir) then
+		const staged = dir .. ".tmp" .. uniqueSuffix()
+		for name, text in pairs(files) do
+			cache.write(path.join(staged, name), text)
+			fs.chmod(path.join(staged, name), tonumber("755", 8) or 0)
+		end
+		if not cache.publish(staged, dir) then errors.raise("Failed to write " .. dir) end
+	end
+	const flag = toolchain.getTargetFlag()
+	return { dir = dir, compiler = path.basename(chosen) .. (flag and " " .. flag or ""), interpreter = path.join(dir, "lua") }
+end
+
+return shims

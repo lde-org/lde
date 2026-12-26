@@ -67,7 +67,7 @@ jobs:
             -e "s|@SOURCE_URL@|https://github.com/lde-org/lde/archive/refs/tags/v$version.tar.gz|g" \
             -e "s|@SOURCE_DIR@|lde-$version|g" \
             -e "s|@INSTALL_ARGS@|--version $version|g" \
-            luarocks/rockspec.template > "lde-$version-1.rockspec"
+            tools/luarocks/rockspec.template > "lde-$version-1.rockspec"
           echo "file=lde-$version-1.rockspec" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

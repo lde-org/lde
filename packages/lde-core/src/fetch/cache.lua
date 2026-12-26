@@ -21,6 +21,13 @@ function cache.isComplete(dir)
 	return version == VERSION or version ~= nil and not fs.exists(path.join(dir, ".git"))
 end
 
+--- When the last file of it was written. None if it is no directory of the cache.
+---@param dir string
+---@return number?
+function cache.getTime(dir)
+	return fs.stat(path.join(dir, MARKER))?.modifyTime
+end
+
 --- The lock is there for a directory which is not complete: only one process may replace it.
 ---@param staged string
 ---@param dir string

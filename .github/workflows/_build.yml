@@ -19,10 +19,6 @@ on:
         description: "Where the binaries go: none, artifact, nightly, or release."
         type: string
         default: "none"
-      bootstrap:
-        description: Build with minilde.lua and a downloaded LuaJIT instead of a nightly lde.
-        type: boolean
-        default: false
 
 jobs:
   build:
@@ -33,7 +29,6 @@ jobs:
           - os: ubuntu-22.04
             outfile: lde-linux-x86-64
             zipfile: lde-linux-x86-64.zip
-            luajit_tarball: luajit-linux-x86-64-gnu.tar.gz
           - os: ubuntu-22.04
             outfile: lde-linux-x86-64-musl
             zipfile: lde-linux-x86-64-musl.zip
@@ -42,7 +37,6 @@ jobs:
           - os: ubuntu-22.04-arm
             outfile: lde-linux-aarch64
             zipfile: lde-linux-aarch64.zip
-            luajit_tarball: luajit-linux-aarch64-gnu.tar.gz
           - os: ubuntu-22.04-arm
             outfile: lde-linux-aarch64-musl
             zipfile: lde-linux-aarch64-musl.zip
@@ -51,33 +45,27 @@ jobs:
           - os: windows-latest
             outfile: lde-windows-x86-64.exe
             zipfile: lde-windows-x86-64.zip
-            luajit_tarball: luajit-windows-x86-64-gnu.tar.gz
             mingw_arch: x86_64
             mingw_dir: llvm-mingw-20260311-ucrt-x86_64
           - os: windows-11-arm
             outfile: lde-windows-aarch64.exe
             zipfile: lde-windows-aarch64.zip
-            luajit_tarball: luajit-windows-aarch64-gnu.tar.gz
             mingw_arch: aarch64
             mingw_dir: llvm-mingw-20260311-ucrt-aarch64
           - os: macos-15-intel
             outfile: lde-macos-x86-64
             zipfile: lde-macos-x86-64.zip
-            luajit_tarball: luajit-macos-x86-64.tar.gz
           - os: macos-15
             outfile: lde-macos-aarch64
             zipfile: lde-macos-aarch64.zip
-            luajit_tarball: luajit-macos-aarch64.tar.gz
           - os: ubuntu-22.04-arm
             outfile: lde-android-aarch64
             zipfile: lde-android-aarch64.zip
-            # Bionic build of LuaJIT; runs inside the termux container.
-            luajit_tarball: luajit-linux-aarch64-android.tar.gz
+            # Runs inside the termux container.
             android: true
           - os: ubuntu-24.04
             outfile: lde-freebsd-x86-64
             zipfile: lde-freebsd-x86-64.zip
-            luajit_tarball: luajit-freebsd-x86-64.tar.gz
             freebsd: true
             vm_arch: x86_64
 
@@ -86,7 +74,6 @@ jobs:
     env:
       OUTFILE: ${{ matrix.outfile }}
       RUN_TESTS: ${{ inputs.run_tests }}
-      BOOTSTRAP: ${{ inputs.bootstrap }}
       # The release binary carries its version; empty is safe everywhere else.
       LDE_RELEASE: ${{ inputs.publish == 'release' && '1' || '' }}
 
@@ -121,35 +108,11 @@ jobs:
           echo "CC=${{ matrix.mingw_arch }}-w64-mingw32-clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           echo "SEA_CC=${{ matrix.mingw_arch }}-w64-mingw32-clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Cache LuaJIT
-        if: inputs.bootstrap && !matrix.musl
-        id: cache-luajit
-        uses: actions/cache@v5
-        with:
-          path: luajit-dist
-          key: ${{ matrix.luajit_tarball }}
-
-      - name: Install LuaJIT
-        if: inputs.bootstrap && !matrix.musl && steps.cache-luajit.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          curl -fL -o luajit.tar.gz \
-            "https://github.com/lde-org/luajit/releases/download/latest/${{ matrix.luajit_tarball }}"
-          mkdir luajit-dist
-          tar -xzf luajit.tar.gz -C luajit-dist --strip-components=1
-          rm luajit.tar.gz
-
-      - name: Add LuaJIT to PATH
-        if: inputs.bootstrap && !matrix.musl && !matrix.freebsd
-        shell: bash
-        run: echo "$GITHUB_WORKSPACE/luajit-dist" >> "$GITHUB_PATH"
-
       # Every row installs the nightly, musl included — `libc` picks the musl
       # build. For musl, `platform` is also set so the action skips its --setup
       # step: a musl binary cannot run on the glibc runner it is installed on.
       # The Alpine container below is where it runs.
       - uses: lde-org/setup-lde@master
-        if: "!inputs.bootstrap"
         with:
           version: nightly
           libc: ${{ matrix.musl && 'musl' || '' }}
@@ -170,9 +133,7 @@ jobs:
         if: "!matrix.android && !matrix.musl && !matrix.freebsd"
         shell: bash
         run: |
-          if [ "$BOOTSTRAP" = "true" ]; then
-            luajit minilde.lua -C packages/lde run -- compile --outfile "$OUTFILE"
-          elif [ "$LDE_RELEASE" = "1" ]; then
+          if [ "$LDE_RELEASE" = "1" ]; then
             lde -C ./packages/lde compile --outfile "$OUTFILE"
           else
             lde -C ./packages/lde run -- compile --outfile "$OUTFILE"
@@ -186,23 +147,18 @@ jobs:
       # musl build: inside an Alpine container, the one environment here that can
       # execute a musl binary (and therefore build a musl artifact). The musl
       # nightly installed by the setup-lde step is mounted in, so the build runs
-      # on a real lde release instead of a minilde bootstrap.
+      # on a real lde release.
       - name: Build and test lde (musl alpine)
         if: matrix.musl
         run: |
           docker run --rm -w /workspace \
             -v "${{ github.workspace }}":/workspace \
             -v "$HOME/.lde/lde":/usr/local/bin/lde:ro \
-            -e OUTFILE -e RUN_TESTS -e BOOTSTRAP -e LDE_RELEASE \
+            -e OUTFILE -e RUN_TESTS -e LDE_RELEASE \
             alpine:3.20 \
             sh -c '
               apk add --no-cache gcc clang musl-dev make cmake ninja curl tar git openssl-dev linux-headers libgcc &&
-              if [ "$BOOTSTRAP" = "true" ]; then
-                case "$(uname -m)" in x86_64) A=x86-64;; aarch64) A=aarch64;; esac &&
-                curl -fsSLo /tmp/lj.tar.gz https://github.com/lde-org/luajit/releases/download/latest/luajit-linux-$A-musl.tar.gz &&
-                mkdir -p /tmp/lj && tar -xzf /tmp/lj.tar.gz -C /tmp/lj --strip-components=1 &&
-                PATH=/tmp/lj:$PATH luajit minilde.lua -C packages/lde run -- compile --outfile "$OUTFILE";
-              elif [ "$LDE_RELEASE" = "1" ]; then
+              if [ "$LDE_RELEASE" = "1" ]; then
                 lde -C packages/lde compile --outfile "$OUTFILE";
               else
                 lde -C packages/lde run -- compile --outfile "$OUTFILE";
@@ -215,8 +171,7 @@ jobs:
         if: matrix.android
         uses: ./.github/actions/android-env
         with:
-          command: ${{ inputs.bootstrap && format('export PATH=/workspace/luajit-dist:$PATH && luajit /workspace/minilde.lua -C /workspace/packages/lde run -- compile --outfile /workspace/packages/lde/{0}', matrix.outfile) || format('/workspace/lde --setup && /workspace/lde -C /workspace/packages/lde run -- compile --outfile /workspace/packages/lde/{0}', matrix.outfile) }}${{ inputs.run_tests && format(' && cd /workspace && /workspace/packages/lde/{0} test', matrix.outfile) || '' }}
-          provide_lde: ${{ !inputs.bootstrap }}
+          command: ${{ format('/workspace/lde --setup && /workspace/lde -C /workspace/packages/lde run -- compile --outfile /workspace/packages/lde/{0}', matrix.outfile) }}${{ inputs.run_tests && format(' && cd /workspace && /workspace/packages/lde/{0} test', matrix.outfile) || '' }}
           release: ${{ inputs.publish == 'release' }}
 
       - name: Build and test lde (FreeBSD)
@@ -230,10 +185,7 @@ jobs:
           prepare: pkg install -y curl cmake ninja gcc git
           run: |
             set -e
-            if [ "${{ inputs.bootstrap }}" = "true" ]; then
-              export PATH="$PWD/luajit-dist:$PATH"
-              luajit minilde.lua -C packages/lde run -- compile --outfile ${{ matrix.outfile }}
-            elif [ "${{ inputs.publish }}" = "release" ]; then
+            if [ "${{ inputs.publish }}" = "release" ]; then
               export LDE_RELEASE=1
               chmod +x lde
               ./lde -C packages/lde compile --outfile ${{ matrix.outfile }}

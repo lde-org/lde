@@ -77,7 +77,7 @@ end
 ---@return lde.nativeext.File[]
 function nativeext.scan(modulesDir, options)
 	const files = {} ---@type lde.nativeext.File[]
-	for entry in fs.readdir(modulesDir) do
+	for entry in fs.readdir(modulesDir) or function() end do
 		const name, file = entry.name, path.join(modulesDir, entry.name)
 		-- Tests are no part of a program. Names with a dot are caches of builds, and marks of lde.
 		if name:sub(1, 1) == "." or name == "tests" and options.rootName ~= "tests" then continue end

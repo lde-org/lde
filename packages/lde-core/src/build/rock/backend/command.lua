@@ -1,10 +1,8 @@
 --- The backend `command`: the rockspec has the commands to run.
-const env = require("env")
 const path = require("path")
 
 const context = require("lde-core.build.rock.context")
 const execute = require("lde-core.build.rock.execute")
-const toolchain = require("lde-core.native.toolchain")
 
 --- Splits at spaces which are not in double quotes.
 ---@param command string
@@ -28,31 +26,26 @@ local function split(command)
 	return words
 end
 
---- Commands get all variables in their environment too, as with LuaRocks. The paths are those of the system, as it is
---- not make that reads them.
+--- The paths are those of the system, as it is not make that reads them.
 ---@param rockContext lde.build.RockContext
+---@param into table<string, string>
 ---@return table<string, string>
-local function getVariables(rockContext)
-	const variables = context.getEnvironment()
-	for name, value in pairs(rockContext.variables) do variables[name] = value end
-	variables.LUA = env.execPath() or "lua"
-	variables.LUA_INCDIR = path.join(rockContext.luajitDir, "include")
-	variables.LUA_LIBDIR = path.join(rockContext.luajitDir, "lib")
-	for _, name in ipairs({ "LIBDIR", "LUADIR", "PREFIX" }) do variables[name] = rockContext.modulesDir end
-	variables.CC, variables.LD = toolchain.getCCCommand(), toolchain.getCCCommand()
-	variables.MAKE = toolchain.getMakeBin()
-	variables.LIB_EXTENSION = jit.os == "Windows" and "dll" or "so"
-	variables.OBJ_EXTENSION = "o"
-	return variables
+local function withSystemPaths(rockContext, into)
+	into.LUA_INCDIR = path.join(rockContext.luajitDir, "include")
+	into.LUA_LIBDIR = path.join(rockContext.luajitDir, "lib")
+	return into
 end
 
+--- LuaRocks gives the command to a shell. On Windows, that would be cmd.exe, which hardly any of them is written for.
 ---@param rockContext lde.build.RockContext
 ---@param command string?
----@param variables table<string, string>
 ---@return string? err
-local function run(rockContext, command, variables)
+local function run(rockContext, command)
 	if not command or command == "" then return nil end
-	const args = split(context.expand(command, variables))
+	const variables = withSystemPaths(rockContext, context.getBuildEnvironment(rockContext))
+	const expanded = context.expand(command, setmetatable(withSystemPaths(rockContext, {}), { __index = rockContext.variables }))
+	if jit.os ~= "Windows" then return execute(rockContext.dir, "sh", { "-c", expanded }, variables) end
+	const args = split(expanded)
 	const program = table.remove(args, 1)
 	if not program then return "empty command" end
 	-- $(LUA) is lde, which has to behave like Lua here.
@@ -64,11 +57,10 @@ end
 return {
 	---@param rockContext lde.build.RockContext
 	run = function(rockContext)
-		const variables = getVariables(rockContext)
-		local err = run(rockContext, rockContext.build.build_command, variables)
+		const err = run(rockContext, rockContext.build.build_command)
 		if err then return nil, "build_command failed: " .. err end
-		err = run(rockContext, rockContext.build.install_command, variables)
-		if err then return nil, "install_command failed: " .. err end
+		const installError = run(rockContext, rockContext.build.install_command)
+		if installError then return nil, "install_command failed: " .. installError end
 		return true
 	end,
 }

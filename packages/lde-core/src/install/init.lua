@@ -122,9 +122,7 @@ function install.dependencies(package, options)
 	package:setFeatures(features.enabledFlags(definitions, defaults))
 	const enabled = features.enabledDependencies(definitions, defaults)
 	const declared = package:readConfig().dependencies or {}
-	-- While lde is built for the first time, minilde.lua has installed everything.
-	const isBootstrap = fs.exists(path.join(package:getModulesDir(), ".skip"))
-	if isBootstrap or not options?.isLocked and target.isCurrent(package, declared, enabled) then
+	if not options?.isLocked and target.isCurrent(package, declared, enabled) then
 		return { count = count(declared), hasChanged = false, isCached = true }
 	end
 	return run(package, package:getDependencies(), enabled, options, false)

@@ -20,6 +20,7 @@ const unpack = require("lde-core.fetch.unpack")
 ---@field file string # Where it is downloaded to. This is kept, as all trees of a user share it.
 ---@field dir string
 ---@field private isStripped boolean
+---@field complete (fun(dir: string): string?)? # Adds what is not in the archive, before the directory is used. Returns an error.
 ---@field private checksums lde.fetch.Checksums
 const Artifact = {}
 Artifact.__index = Artifact
@@ -68,7 +69,12 @@ function Artifact:unpack()
 	if not err then
 		const isStripped = self.isStripped
 		local isDone
-		isDone, err = cache.create(self.dir, |staged| -> unpack(content, staged, isStripped))
+		isDone, err = cache.create(self.dir, function(staged)
+			const isUnpacked, unpackError = unpack(content, staged, isStripped)
+			if not isUnpacked then return nil, unpackError end
+			const failure = self.complete and self.complete(staged)
+			return failure == nil, failure
+		end)
 		if isDone then return nil end
 		err = "Failed to extract " .. self.url .. ": " .. (err or "unknown error")
 	end

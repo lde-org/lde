@@ -3,6 +3,8 @@ const buffer = require("string.buffer")
 const fs = require("fs")
 const json = require("json")
 
+const errors = require("lde-core.base.error")
+
 const M = {}
 
 --- The fields of objects which have an order. All others are written sorted, so that the same values are always the
@@ -15,7 +17,7 @@ const orders = setmetatable({}, { __mode = "k" }) ---@type table<{}, string[]>
 ---@return string? err
 function M.decode(content)
 	const isDone, decoded = pcall(|| -> json.decode(content):unpack())
-	if not isDone then return nil, "invalid JSON: " .. tostring(decoded):gsub("^json: ", "") end
+	if not isDone then return nil, "invalid JSON: " .. tostring(decoded):gsub("^%[string .-%]:%d+: ", ""):gsub("^.-%.lua:%d+: ", ""):gsub("^json: ", "") end
 	if type(decoded) ~= "table" or decoded == json.null then return nil, "expected a JSON object" end
 	return decoded
 end
@@ -65,12 +67,21 @@ local function getNames(object)
 	return names
 end
 
+---@param value json.Scalar
+---@return string
+local function encodeScalar(value)
+	const isDone, text = pcall(json.encode, value)
+	-- What the user wrote may be no text at all.
+	if not isDone then errors.raise(("%q cannot be saved, as it is no valid UTF-8"):format(tostring(value))) end
+	return text
+end
+
 ---@param out string.buffer
 ---@param value unknown
 ---@param indent string # Of the line it starts in.
 local function write(out, value, indent)
 	if type(value) ~= "table" or value == json.null then
-		out:put(json.encode(value --[[@as json.Scalar]]))
+		out:put(encodeScalar(value --[[@as json.Scalar]]))
 		return
 	end
 	const isObject = orders[value] ~= nil or next(value) ~= nil and value[1] == nil
@@ -80,7 +91,7 @@ local function write(out, value, indent)
 	---@param item unknown
 	local function add(name, item)
 		out:put(isFirst and "\n" or ",\n", inner)
-		if name then out:put(json.encode(name), ": ") end
+		if name then out:put(encodeScalar(name), ": ") end
 		write(out, item, inner)
 		isFirst = false
 	end

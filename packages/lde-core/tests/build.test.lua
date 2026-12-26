@@ -173,30 +173,105 @@ end)
 
 test.skipIf(jit.os == "Windows")("make gets the variables of the rockspec, and keeps those of the Makefile", function()
 	const package, read = createRock("made", [[{
-		type = "make", variables = { FROM_BUILD = "$(LUA_INCDIR)" }, install_variables = { DEST = "$(LUADIR)" },
+		type = "make", variables = { FROM_BUILD = "$(LUA_INCDIR)" }, install_variables = { DEST = "$(LUADIR)", BIN = "$(BINDIR)", HEADERS = "$(PREFIX)/include" },
 		install = { lib = { "prebuilt.so" } },
 	}]], { ["prebuilt.so"] = "so", ["Makefile"] = "CFLAGS += -DOWN\n"
 		.. "build:\n\techo \"$(FROM_BUILD) $(CFLAGS)\" > built.txt\n"
-		.. "install:\n\tmkdir -p $(DEST)/bin\n\techo \"$(FROM_BUILD)\" > $(DEST)/installed.txt\n\tcp built.txt $(DEST)/\n\ttouch $(DEST)/bin/prog\n" })
+		.. "install:\n\tmkdir -p $(HEADERS)\n\ttouch $(HEADERS)/made.h\n\techo \"$(FROM_BUILD)\" > $(DEST)/installed.txt\n\tcp built.txt $(DEST)/\n\ttouch $(BIN)/prog\n" })
 	build.run(package)
 	test.includes(read("built.txt") or "", "include -O2 -fPIC -DOWN")
 	test.includes(read("installed.txt") or "", "include")
 	test.equal(read("prebuilt.so"), "so")
 	test.equal(package:readConfig().bin, "prog", "make installed it to bin/")
+	test.equal(read(".tree/lib/luarocks/rocks-5.1/made/1.0-1/include/made.h"), "", "other rocks look for headers there")
+	test.falsy(fs.exists(path.join(package:getDir(), "built.txt")), "all projects share the source")
+end)
+
+test.skipIf(jit.os == "Windows")("what a makefile links gets the functions of Lua from lde", function()
+	const package = createRock("linked-by-make", [[{
+		type = "make", install_pass = false, build_target = "all", install = { lib = { "bymake.so" } },
+		variables = { CC = "$(CC)", CFLAGS = "$(CFLAGS)", LIBFLAG = "$(LIBFLAG)", INCDIR = "$(LUA_INCDIR)" },
+	}]], {
+		["made.c"] = "#include <lua.h>\nint luaopen_bymake(lua_State *L) { lua_pushinteger(L, 7); return 1; }",
+		["Makefile"] = "all:\n\t$(CC) $(CFLAGS) -I$(INCDIR) -c made.c -o made.o\n\t$(CC) $(LIBFLAG) -o bymake.so made.o\n",
+	})
+	build.run(package)
+	const open = assert(loadlib(path.join(package:getModulesDir(), "bymake.so"), "luaopen_bymake"))
+	test.equal((open --[[@as fun(): integer]])(), 7)
+end)
+
+test.it("a rock is removed without the modules which others have put into its directory", function()
+	const rocks = require("lde-core.build.rock")
+	const package, read = createRock("shared", '{ type = "builtin", modules = { shared = "a.lua", ["shared.own"] = "b.lua" } }',
+		{ ["a.lua"] = "a", ["b.lua"] = "b" })
+	build.run(package)
+	fs.write(path.join(package:getModulesDir(), "shared", "foreign.lua"), "foreign")
+	fs.write(path.join(package:getDir(), "b.lua"), "new")
+	build.run(package)
+	test.equal(read("shared/own.lua"), "new")
+	test.equal(read("shared/foreign.lua"), "foreign")
+	fs.delete(path.join(package:getModulesDir(), "shared", "own.lua"))
+	build.run(package)
+	test.equal(read("shared/own.lua"), "new", "a missing file is built again")
+	rocks.remove(path.join(package:getModulesDir(), "shared"))
+	test.falsy(read("shared.lua"))
+	test.falsy(read("shared/own.lua"))
+	test.equal(read("shared/foreign.lua"), "foreign")
+end)
+
+test.it("a rock may patch its source, and has all that is in lua/", function()
+	const package, read = createRock("patched", [==[{
+		type = "builtin", modules = { patched = "a.lua" }, extra_files = { ["lua/more/added.lua"] = "added" },
+		patches = { ["1.diff"] = [[
+--- old/a.lua
++++ new/a.lua
+@@ -2,3 +2,3 @@
+ two
+-three
++THREE
+ four
+--- /dev/null
++++ new/lua/fresh.lua
+@@ -0,0 +1 @@
++fresh
+]] },
+	}]==], { ["a.lua"] = "zero\none\ntwo\nthree\nfour\nfive\n", ["lua/part.lua"] = "part" })
+	build.run(package)
+	test.equal(read("patched.lua"), "zero\none\ntwo\nTHREE\nfour\nfive\n", "one line further down than the patch says")
+	test.equal(read("fresh.lua"), "fresh\n")
+	test.equal(read("more/added.lua"), "added")
+	test.equal(read("part.lua"), "part")
+	test.includes(fs.read(path.join(package:getDir(), "a.lua")) or "", "three")
+
+	const outside = createRock("escaping", [==[{ type = "builtin", modules = {}, patches = { ["1.diff"] = [[
+--- a/x
++++ b/../../out
+@@ -0,0 +1 @@
++x
+]] } }]==], {})
+	test.includes(errorOf(|| -> build.run(outside)), "not in the rock")
+	const wrong = createRock("unfitting", [==[{ type = "builtin", modules = { x = "x.lua" }, patches = { ["1.diff"] = [[
+--- a/x.lua
++++ b/x.lua
+@@ -1 +1 @@
+-something else
++x
+]] } }]==], { ["x.lua"] = "y" })
+	test.includes(errorOf(|| -> build.run(wrong)), "does not fit")
 end)
 
 test.it("the commands of a rock find Lua and the compiler", function()
-	const package = createRock("commanded", [[{
+	const package, read = createRock("commanded", [[{
 		type = "command",
 		build_command = '$(LUA) check.lua',
 		install_command = '$(LUA) -e "assert(os.getenv([=[CC]=]))"',
 	}]], { ["check.lua"] = [[
-		local file = assert(io.open("seen.txt", "w"))
+		local file = assert(io.open(os.getenv("LUADIR") .. "/seen.txt", "w"))
 		for _, name in ipairs({ "CC", "LUA_INCDIR" }) do file:write(assert(os.getenv(name)), " ") end
 		file:close()
 	]] })
 	build.run(package)
-	test.includes(fs.read(path.join(package:getDir(), "seen.txt")) or "", "include")
+	test.includes(read("seen.txt") or "", "include")
 end)
 
 test.skipUnless(require("process").exec("cmake", { "--version" }) == 0)("cmake builds where rockspecs expect it", function()

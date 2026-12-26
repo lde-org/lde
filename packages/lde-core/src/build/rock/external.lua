@@ -32,13 +32,22 @@ const LIBRARY_FILES = { ---@type table<string, string[]>
 }
 const OTHER_LIBRARY_FILES = { "lib%s.a", "lib%s.so" }
 
+--- A rockspec may also write "libfoo.so", or only the end of a name that has a version in it.
+---@param name string
+---@return string
+local function getStem(name)
+	return (name:gsub("^lib(.+)%.%a+$", "%1"))
+end
+
 ---@param names string|string[]
 ---@param patterns string[]
 ---@return string[]
 local function getFiles(names, patterns)
 	const files = {} ---@type string[]
 	for _, name in ipairs(type(names) == "string" and { names } or names --[[@as string[] ]]) do
-		for _, pattern in ipairs(patterns) do files[#files + 1] = pattern:format(name) end
+		const isLibrary = patterns[1] ~= "%s"
+		for _, pattern in ipairs(patterns) do files[#files + 1] = pattern:format(isLibrary and getStem(name) or name) end
+		if isLibrary and name:find(".", 1, true) then files[#files + 1] = name end
 	end
 	return files
 end

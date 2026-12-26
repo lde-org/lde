@@ -23,7 +23,7 @@ local function openUnpacked(name)
 		-- "cjson" is not "lua-cjson".
 		if start and start > 1 and not entry.name:sub(start - 1, start - 1):find("[%w%-]") then
 			const dir, rockspec = srcRock.materialize(path.join(dirs.getTarCacheDir(), entry.name))
-			if dir then return packages.openRock(dir, rockspec) end
+			if dir then return packages.openRock(dir, rockspec, true) end
 		end
 	end
 	return nil, "offline: '" .. name .. "' is not cached (run once online to cache it)"

@@ -4,6 +4,7 @@ const path = require("path")
 const util = require("util")
 
 const files = require("lde-core.build.rock.files")
+const patches = require("lde-core.build.rock.patches")
 const newContext = require("lde-core.build.rock.context").new
 const toolchain = require("lde-core.native.toolchain")
 
@@ -11,12 +12,16 @@ const rocks = {}
 
 const STAMP_FILE = ".lde-built"
 
+--- Its files are among those of others, so only a list can say which they are.
+const LIST_FILE = ".lde-files"
+
 --- To be increased when rocks are built in another way. The version of lde would not do: several of them share a
 --- rock, and would build it again and again.
-const STAMP_VERSION = "4"
+const STAMP_VERSION = "5"
 
 const BACKENDS = { ---@type table<string, string>
 	builtin = "builtin", module = "builtin", none = "builtin", make = "make", cmake = "cmake", command = "command",
+	hooks = "luarocks",
 }
 
 --- Adds the hash of a file, or of each file in a directory.
@@ -40,7 +45,7 @@ end
 function rocks.getStamp(rock)
 	const hashes = {} ---@type string[]
 	for _, sources in ipairs({ rock.files.modules, rock.files.scripts, rock.files.luaFiles, rock.files.libraries,
-		rock.spec.build and rock.spec.build.copy_directories or {} }) do
+		rock.spec.build and rock.spec.build.copy_directories or {}, rock:isBuiltin() and { "lua" } or {} }) do
 		for _, source in pairs(sources) do addHashes(hashes, rock.dir, source) end
 	end
 	for _, module in pairs(rock.files.nativeModules) do
@@ -55,10 +60,61 @@ function rocks.getStamp(rock)
 end
 
 ---@param outputDir string
+---@return string[] # Relative to the modules.
+local function readList(outputDir)
+	const list = {} ---@type string[]
+	for file in (fs.read(path.join(outputDir, LIST_FILE)) or ""):gmatch("[^\n]+") do list[#list + 1] = file end
+	return list
+end
+
+---@param outputDir string
 ---@param stamp string
 ---@return boolean
 function rocks.isBuilt(outputDir, stamp)
-	return fs.read(path.join(outputDir, STAMP_FILE)) == stamp
+	if fs.read(path.join(outputDir, STAMP_FILE)) ~= stamp then return false end
+	for _, file in ipairs(readList(outputDir)) do
+		if not fs.exists(path.join(path.dirname(outputDir), file)) then return false end
+	end
+	return true
+end
+
+---@param outputDir string
+---@return boolean
+function rocks.isRock(outputDir) return fs.exists(path.join(outputDir, STAMP_FILE)) end
+
+--- Removes what a rock has installed. Its directory may also have modules of others: `luacov/reporter/x.lua` is not of
+--- luacov.
+---@param outputDir string
+function rocks.remove(outputDir)
+	const modulesDir = path.dirname(outputDir)
+	fs.rmdir(path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir)))
+	const directories = { outputDir } ---@type string[]
+	for _, file in ipairs(readList(outputDir)) do
+		const place = path.normalize(path.join(modulesDir, file))
+		if place:sub(1, #modulesDir) == modulesDir then
+			if fs.isdir(place) and not fs.islink(place) then fs.rmdir(place) else fs.delete(place) end
+			local dir = path.dirname(place)
+			while #dir > #modulesDir do
+				directories[#directories + 1] = dir
+				dir = path.dirname(dir)
+			end
+		end
+	end
+	const entries = fs.isdir(outputDir) and fs.readdir(outputDir)
+	if entries then
+		-- Its programs, which have no extension that a module could have.
+		for entry in entries do
+			const extension = path.extension(entry.name)
+			if entry.type == "file" and extension ~= "lua" and extension ~= "so" and extension ~= "dll" and extension ~= "tl" then
+				fs.delete(path.join(outputDir, entry.name))
+			end
+		end
+	end
+	table.sort(directories, |one, other| -> #one > #other)
+	for _, dir in ipairs(directories) do
+		const left = fs.isdir(dir) and fs.readdir(dir)
+		if left and not left() then fs.rmdir(dir) end
+	end
 end
 
 --- For the web, only a rock with something to compile needs the compiler.
@@ -77,18 +133,32 @@ end
 ---@return string? err
 ---@return lde.build.Deferred? deferred # If compilers are still running.
 function rocks.build(rock, outputDir, stamp)
-	fs.rmdir(outputDir)
+	rocks.remove(outputDir)
 	fs.mkdirAll(outputDir)
 	const compilerError = prepareCompiler(rock)
 	if compilerError then return nil, compilerError end
 	const context, contextError = newContext(rock, outputDir)
 	if not context then return nil, contextError end
+	const hasStage = not rock:isBuiltin()
+	if hasStage then files.createStage(context) end
+	const build = context.build
+	const hasCopy = hasStage or build.patches ~= nil or build.extra_files ~= nil
+	if hasCopy then
+		-- All projects share the source. What a makefile leaves there would be used by the next one.
+		context.dir = path.join(outputDir, ".source")
+		if not files.copySource(rock.dir, context.dir) then return nil, "Cannot copy the source to " .. context.dir end
+		const patchError = patches.prepare(context.dir, build)
+		if patchError then return nil, patchError end
+	end
 
 	---@return boolean?
 	---@return string? err
 	local function finish()
+		if hasStage then files.installStage(context) end
 		const err = files.installDeclared(context)
 		if err then return nil, err end
+		fs.write(path.join(outputDir, LIST_FILE), table.concat(context.installed, "\n") .. "\n")
+		if hasCopy then fs.rmdir(context.dir) end
 		fs.write(path.join(outputDir, STAMP_FILE), stamp)
 		return true
 	end

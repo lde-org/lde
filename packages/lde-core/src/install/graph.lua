@@ -111,7 +111,7 @@ function Graph:add(alias, entry, baseDir, isWanted)
 		return node
 	end
 
-	if known.source.key ~= source.key then
+	if known.source.key ~= source.key and not (known.source.satisfies and known.source:satisfies(entry)) then
 		errors.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. known.source.key .. "\n  " .. source.key)
 	end
 	if not isWanted then return nil end

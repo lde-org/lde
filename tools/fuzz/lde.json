@@ -1,0 +1,12 @@
+{
+	"name": "fuzz",
+	"version": "0.1.0",
+	"dependencies": {
+		"env": { "version": "0.1" },
+		"fs": { "version": "^0.3.7" },
+		"harness": { "path": "../harness" },
+		"json": { "version": "^0.1.6" },
+		"path": { "version": "^0.1.1" }
+	},
+	"trusted": ["json", "rapidhash"]
+}

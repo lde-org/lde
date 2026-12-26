@@ -19,7 +19,8 @@ local function run(args)
 	const source = { isOffline = args:flag("offline"), git = args:option("git"), path = args:option("path") } ---@type lde.PackageSource
 	const pkg, err, hint = fetchPackage(args, source)
 	if not pkg then errors.raise(err, { hint = hint }) end ---@cast pkg -nil
-	args:flag("") -- `--`
+	-- A later one is for the program.
+	if args:peek() == "--" then args:pop() end
 
 	const programArgs, cwd = args:drain(), env.cwd()
 	compiled.run(pkg, programArgs, cwd)

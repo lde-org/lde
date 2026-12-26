@@ -14,8 +14,10 @@ local function useUtf8()
 	if isFound then winapi.kernel32.setConsoleOutputCP(winapi.kernel32.ConsoleCP.UTF8) end
 end
 
----@param args clap.Args
-local function start(args)
+---@param words string[]
+local function start(words)
+	const own, foreign = options.split(words)
+	local args = clap.parse(own)
 	-- The words after it may be anything, as they are not complete.
 	if args:peek() == "__complete" then
 		args:pop()
@@ -24,6 +26,13 @@ local function start(args)
 
 	const chosen = options.take(args)
 	options.apply(chosen)
+	if #foreign > 0 then
+		const all = args:drain()
+		-- Nothing behind this is taken for an option.
+		if foreign[1] ~= "--" then all[#all + 1] = "--" end
+		for _, word in ipairs(foreign) do all[#all + 1] = word end
+		args = clap.parse(all)
+	end
 	if chosen.wantsVersion then return print(require("lde-core.base.version")) end
 
 	const isCode = chosen.luaArgs ~= nil or chosen.code ~= nil
@@ -44,7 +53,7 @@ require("lde-core.base.consent").getAsker = || -> require("lde.util.prompt").isI
 const words = { ... } ---@type string[]
 -- What follows belongs to a program which is not trusted. Nothing of it may be taken for an option of lde.
 local function run()
-	if words[1] ~= "__sandbox" then return start(clap.parse(words)) end
+	if words[1] ~= "__sandbox" then return start(words) end
 	table.remove(words, 1)
 	require("lde-core.sandbox").main(words)
 end

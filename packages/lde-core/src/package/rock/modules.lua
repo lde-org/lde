@@ -1,4 +1,4 @@
---- Which files a rockspec wants to have where: "build" with what it changes for this platform.
+--- Which files a rockspec wants to have where.
 const fs = require("fs")
 const path = require("path")
 
@@ -23,18 +23,10 @@ const path = require("path")
 ---@class lde.RockBuild
 ---@field modules table<string, string | string[] | { sources: lde.RockList, libraries: lde.RockList, libdirs: lde.RockList, incdirs: lde.RockList, defines: lde.RockList }>?
 ---@field install { bin: table<string|integer, string>?, lua: table<string|integer, string>?, lib: table<string|integer, string>? }?
----@field platforms table<string, lde.RockBuild>?
----@field build_command string?
----@field install_command string?
 ---@field libraries lde.RockList
 ---@field libdirs lde.RockList
 ---@field incdirs lde.RockList
 ---@field defines lde.RockList
-
-const PLATFORMS = {
-	Windows = { "win32", "mingw32", "windows" },
-	OSX = { "macosx", "unix" },
-} ---@type table<string, string[]>
 
 const modules = {}
 
@@ -73,44 +65,41 @@ local function merge(into, from)
 	for name, file in pairs(from or {}) do into[name] = file end
 end
 
---- What the rockspec says for this platform only.
----@param build lde.RockBuild
----@return lde.RockBuild?
-local function forPlatform(build)
-	for _, name in ipairs(PLATFORMS[jit.os] or { "linux", "unix" }) do
-		const found = build.platforms?.[name]
-		if found then return found end
-	end
-	return nil
-end
-
 ---@param build lde.RockBuild?
 ---@return lde.RockFiles
 function modules.collect(build)
 	const files = { modules = {}, nativeModules = {}, scripts = {}, luaFiles = {}, libraries = {} } ---@type lde.RockFiles
 	if not build then return files end
-	const own = forPlatform(build)
-	-- The backend for commands reads them from the rockspec itself.
-	build.build_command = own?.build_command or build.build_command
-	build.install_command = own?.install_command or build.install_command
-
 	addModules(files, build)
-	if own then addModules(files, own) end
-	for _, part in ipairs({ build.install or {}, own?.install or {} }) do
-		merge(files.scripts, part.bin)
-		merge(files.luaFiles, part.lua)
-		merge(files.libraries, part.lib)
-	end
+	const install = build.install or {}
+	merge(files.scripts, install.bin)
+	merge(files.luaFiles, install.lua)
+	merge(files.libraries, install.lib)
 	return files
 end
 
 const NOT_SOURCES = { target = true, [".git"] = true, ["build.luarocks"] = true, ["install.lde"] = true } ---@type table<string, true>
+
+---@param files lde.RockFiles
+---@param dir string
+local function addPrograms(files, dir)
+	for _, place in ipairs({ "src/bin", "bin" }) do
+		const entries = fs.isdir(path.join(dir, place)) and fs.readdir(path.join(dir, place))
+		if entries then
+			for entry in entries do
+				if entry.type == "file" then files.scripts[#files.scripts + 1] = place .. "/" .. entry.name end
+			end
+			return
+		end
+	end
+end
 
 --- For a rockspec which lists none: every .lua and .c file is a module, as LuaRocks has it since format 3.0.
 ---@param files lde.RockFiles
 ---@param dir string
 ---@param packageName string
 function modules.detect(files, dir, packageName)
+	if next(files.scripts) == nil then addPrograms(files, dir) end
 	local prefix = ""
 	for _, name in ipairs({ "src", "lua", "lib" }) do
 		if fs.isdir(path.join(dir, name)) then
@@ -121,12 +110,13 @@ function modules.detect(files, dir, packageName)
 	for file in fs.scan(path.join(dir, prefix), "**") do
 		file = file:gsub("\\", "/")
 		const extension = path.extension(file)
-		if NOT_SOURCES[file:match("^[^/]+") or ""] or extension ~= "lua" and extension ~= "c" then continue end
+		if file:find("^bin/") or NOT_SOURCES[file:match("^[^/]+") or ""] or extension ~= "lua" and extension ~= "c" then continue end
 		local name = file:gsub("%.%w+$", ""):gsub("/", "."):gsub("%.?init$", "")
 		if name == "" then name = packageName end
-		-- x.lua wins over x/init.lua, as with `require`.
 		const isInit = file:match("%f[%w]init%.%w+$") ~= nil
-		if extension == "lua" and not (isInit and files.modules[name]) then
+		if extension == "lua" then
+			-- x.lua wins over x/init.lua, as with `require`. That one is still there as x.init.
+			if isInit and fs.exists(path.join(dir, prefix, (file:gsub("/?init%.lua$", ".lua")))) then name ..= ".init" end
 			files.modules[name] = prefix .. file
 		elseif extension == "c" and not (isInit and files.nativeModules[name]) then
 			files.nativeModules[name] = { sources = { prefix .. file }, libraries = {}, libdirs = {}, incdirs = {}, defines = {} }
