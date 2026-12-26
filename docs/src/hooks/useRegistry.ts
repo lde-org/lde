@@ -35,6 +35,16 @@ export function timeOf(date: string | null | undefined): number {
 	return Number.isNaN(time) ? 0 : time;
 }
 
+/** How long ago, in short: "3d", "5mo", "2y". */
+export function formatAge(iso: string): string {
+	const days = Math.floor((Date.now() - timeOf(iso)) / 86_400_000);
+	if (days <= 0) return "today";
+	if (days < 7) return `${days}d`;
+	if (days < 31) return `${Math.floor(days / 7)}w`;
+	if (days < 365) return `${Math.floor(days / 30)}mo`;
+	return `${Math.floor(days / 365)}y`;
+}
+
 export function byName(a: RegistryPackage, b: RegistryPackage) {
 	return a.name.localeCompare(b.name);
 }

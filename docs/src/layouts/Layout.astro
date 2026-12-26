@@ -9,6 +9,8 @@ import "../styles/global.css";
 interface Props {
 	title?: string;
 	description?: string;
+	/** The preview image under /og, for a page that has none at its own address. */
+	ogSlug?: string;
 	hideFooter?: boolean;
 	/** The page draws behind the navigation. */
 	overlayNav?: boolean;
@@ -24,9 +26,9 @@ const {
 	hideFooter = false,
 	overlayNav = false,
 	hasTabs = false,
+	ogSlug = Astro.url.pathname.replace(/^\/|\/$/g, "") || "index",
 } = Astro.props;
 const pageTitle = title ? `${title} - lde` : "lde: Lua Done Easy";
-const ogSlug = Astro.url.pathname.replace(/^\/|\/$/g, "") || "index";
 const ogImage = `${SITE_URL}/og/${ogSlug}.png`;
 // The canonical URL of this page: pages build as directories, but the served
 // URL has no trailing slash (see trailingSlash in astro.config.mjs).

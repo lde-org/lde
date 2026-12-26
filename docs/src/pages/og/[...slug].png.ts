@@ -61,6 +61,17 @@ export const getStaticPaths: GetStaticPaths = async () => {
 		};
 	});
 
+	// Packages published after this have the image of the registry until the next build.
+	const index = await fetch("https://raw.githubusercontent.com/lde-org/registry/refs/heads/dist/index.json", {
+		signal: AbortSignal.timeout(10_000),
+	})
+		.then((response) => (response.ok ? response.json() : []))
+		.catch(() => []) as { name: string; description: string | null }[];
+	const packages = index.map((pkg) => ({
+		params: { slug: `registry/${pkg.name}` },
+		props: { title: pkg.name, description: pkg.description ?? "", date: "", index: false },
+	}));
+
 	const pages = [
 		{
 			params: { slug: "index" },
@@ -117,7 +128,7 @@ export const getStaticPaths: GetStaticPaths = async () => {
 		},
 	];
 
-	return [...blog, ...docs, ...pages];
+	return [...blog, ...docs, ...packages, ...pages];
 };
 
 export const GET: APIRoute = async ({ props }) => {

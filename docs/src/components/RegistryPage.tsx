@@ -1,12 +1,5 @@
-import { useState, useEffect } from "preact/hooks";
 import Registry from "./Registry.tsx";
 import PackageDetail from "./PackageDetail.tsx";
-
-function getPackageName(): string | null {
-	const match = window.location.pathname.match(/^\/registry\/([^/]+)\/?$/);
-	const name = match ? match[1] : null;
-	return name && name !== "publish" ? name : null;
-}
 
 const DOC_LINKS = [
 	{
@@ -31,17 +24,7 @@ const COMPARISON = [
 ];
 
 export default function RegistryPage({ name }: { name?: string }) {
-	// The Astro route resolves the slug, so the server-rendered view already
-	// matches the URL — no list→detail layout swap when the page hydrates.
-	const [packageName, setPackageName] = useState<string | null>(name ?? null);
-
-	useEffect(() => {
-		if (!name) {
-			setPackageName(getPackageName());
-		}
-	}, [name]);
-
-	if (packageName) {
+	if (name) {
 		return (
 			<div class="px-4 md:px-8 pt-10 pb-24 max-w-7xl mx-auto w-full">
 				<a
@@ -62,7 +45,7 @@ export default function RegistryPage({ name }: { name?: string }) {
 					</svg>
 					Registry
 				</a>
-				<PackageDetail name={packageName} />
+				<PackageDetail name={name} />
 			</div>
 		);
 	}

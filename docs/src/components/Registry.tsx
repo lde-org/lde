@@ -7,27 +7,27 @@ import {
 } from "preact/hooks";
 import {
 	byName,
+	formatAge,
 	sortByDate,
-	timeOf,
 	type RegistryPackage,
 	useRegistry,
 } from "../hooks/useRegistry";
 
-// Curated order for the "Featured" column. Packages not listed here follow alphabetically.
-const FEATURED = ["hood", "cowsay", "dotenv"];
+// Where the packages of the lde project and its author live.
+const FEATURED_OWNERS = /^https:\/\/github\.com\/(?:lde-org|bycruz|wfl-org|beat-player)\//;
+
+// The registry counts no downloads, so nothing says which packages matter most. Each day shows others of the
+// project instead. Bindings (-sys) are left out: they are there for other packages.
+function featuredToday(packages: RegistryPackage[]): RegistryPackage[] {
+	const all = packages
+		.filter((p) => FEATURED_OWNERS.test(p.git ?? "") && !p.name.endsWith("-sys"))
+		.sort(byName);
+	const start = (Math.floor(Date.now() / 86_400_000) * COLUMN_SLOTS) % (all.length || 1);
+	return [...all.slice(start), ...all.slice(0, start)].slice(0, COLUMN_SLOTS).sort(byName);
+}
 
 // Rows of a column, filled with placeholders while it loads.
 const COLUMN_SLOTS = 10;
-
-// Short relative age ("3d", "5mo", "2y") for a registry date.
-function formatAge(iso: string): string {
-	const days = Math.floor((Date.now() - timeOf(iso)) / 86_400_000);
-	if (days <= 0) return "today";
-	if (days < 7) return `${days}d`;
-	if (days < 31) return `${Math.floor(days / 7)}w`;
-	if (days < 365) return `${Math.floor(days / 30)}mo`;
-	return `${Math.floor(days / 365)}y`;
-}
 
 function CompactCard({
 	pkg,
@@ -129,7 +129,7 @@ function Column({
 	return (
 		<div class="flex flex-col min-w-0">
 			<h2 class="text-xl font-semibold mb-3">{title}</h2>
-			<div class="flex flex-col gap-px">
+			<div class="flex flex-col gap-px max-md:[&>:nth-child(n+6)]:hidden">
 				{loading
 					? Array.from({ length: COLUMN_SLOTS }, (_, i) => <SkeletonRow key={i} />)
 					: packages.map((pkg) => <CompactCard key={pkg.name} pkg={pkg} date={date ? date(pkg) : null} />)}
@@ -173,6 +173,15 @@ export default function Registry() {
 		return () => document.removeEventListener("mousedown", handler);
 	}, []);
 
+	// /registry?q=audio is what the tags of a package link to.
+	useEffect(() => {
+		const q = new URLSearchParams(window.location.search).get("q");
+		if (q) {
+			setQuery(q);
+			searchRef.current?.focus();
+		}
+	}, []);
+
 	const searching = query.trim() !== "";
 
 	const filtered = useMemo(() => {
@@ -188,16 +197,8 @@ export default function Registry() {
 			.sort(byName);
 	}, [packages, query]);
 
-	const featured = useMemo(() => {
-		const byNameMap = new Map(packages.map((p) => [p.name, p]));
-		const ordered = FEATURED.map((n) => byNameMap.get(n)).filter(
-			Boolean,
-		) as RegistryPackage[];
-		const rest = packages
-			.filter((p) => !FEATURED.includes(p.name))
-			.sort(byName);
-		return [...ordered, ...rest];
-	}, [packages]);
+	const featured = useMemo(() => featuredToday(packages), [packages]);
+	const alphabetical = useMemo(() => [...packages].sort(byName), [packages]);
 
 	// Re-sorting on every keystroke would repeat this work while the list does
 	// not change, so the time-ordered columns stay memoized.
@@ -308,7 +309,7 @@ export default function Registry() {
 			{/* Publish CTA + namespace request */}
 			<div class="flex flex-wrap items-center gap-3 mt-4 mb-16">
 				<a
-					href="/registry/manage?intent=publish"
+					href="/registry/publish"
 					class="inline-flex items-center gap-2 px-5 py-3 font-medium bg-blue-600 text-white hover:bg-blue-700 transition"
 				>
 					<svg
@@ -327,23 +328,10 @@ export default function Registry() {
 					Publish a package
 				</a>
 				<a
-					href="/registry/manage?intent=claim"
-					class="inline-flex items-center gap-2 px-5 py-3 font-medium border border-gray-600 text-white hover:border-white transition"
+					href="/registry/manage"
+					class="inline-flex items-center px-5 py-3 font-medium border border-gray-600 text-white hover:border-white transition"
 				>
-					<svg
-						aria-hidden="true"
-						xmlns="http://www.w3.org/2000/svg"
-						class="size-4"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-					</svg>
-					Claim a namespace
+					Manage your packages
 				</a>
 			</div>
 
@@ -369,7 +357,7 @@ export default function Registry() {
 				<div class="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8 items-start">
 					<Column
 						title="Featured"
-						packages={featured.slice(0, COLUMN_SLOTS)}
+						packages={featured}
 					/>
 					<Column
 						title="Updated"
@@ -382,6 +370,15 @@ export default function Registry() {
 						date={(pkg) => pkg.firstPublished}
 					/>
 				</div>
+			)}
+
+			{!loading && !error && (
+				<section class="mt-14">
+					<h2 id="all" class="text-3xl font-semibold tracking-tight mb-5">All {packages.length} packages</h2>
+					<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-px">
+						{alphabetical.map((pkg) => <CompactCard key={pkg.name} pkg={pkg} />)}
+					</div>
+				</section>
 			)}
 		</div>
 	);
