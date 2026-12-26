@@ -1,6 +1,6 @@
+const progress = require("lde-core.progress")
 const fs = require("fs")
 const path = require("path")
-const ansi = require("ansi")
 const json = require("json")
 const process = require("process")
 local env = require("env")
@@ -323,7 +323,8 @@ local function buildPackage(package, destinationPath, opts)
 			-- Key by target too: a cross compile after a native build in the same process must not skip the rebuild.
 			const buildKey = dest .. "\n" .. toolchain.getTargetKey()
 			const alreadyDone = alreadyBuilt[buildKey] or fs.exists(path.join(dest, ".lde-built"))
-			const p = (verbosity.isVerbose and not alreadyDone) ? ansi.progress("Building " .. package:getName()) : nil
+			-- Installing shows its own line for each package.
+			const activity = not opts?.async and not alreadyDone and progress.start(package:getName(), { info = "building" }) or nil
 			-- Compact mode: build.lua output is hidden by default and only dumped to a temp file if the build fails (see util/build-log).
 			const capture = (not verbosity.isVerbose) ? buildLog.newCapture() : nil
 
@@ -370,7 +371,7 @@ local function buildPackage(package, destinationPath, opts)
 				if not child then ---@cast child -nil
 				end
 				if not child then
-					if p then p:fail("Building " .. package:getName()) end
+					if activity then activity:finish() end
 					errors.raise("Failed to spawn build worker for '" .. package:getName() .. "': " .. (serr or "spawn failed"))
 				end
 				hasBuilt = true
@@ -398,14 +399,14 @@ local function buildPackage(package, destinationPath, opts)
 							return nil, msg
 						end
 						writeStamp()
-						if p then p:done("Built " .. package:getName()) end
+						if activity then activity:finish("Built " .. package:getName()) end
 						return true
 					end,
 				}
 			else
 				local ok, err, asyncFinalizer = package:runBuildScript(dest, capture, buildDeps)
 				if not ok and not asyncFinalizer then
-					if p then p:fail("Building " .. package:getName()) end
+					if activity then activity:finish() end
 					local msg = "Build script failed for package '" .. package:getName() .. "': " .. errors.message(err)
 					local logPath = capture ? (capture:write(dest)) : nil
 					if logPath then msg ..= "\n  Full build output at " .. logPath end
@@ -413,7 +414,7 @@ local function buildPackage(package, destinationPath, opts)
 					if content and content ~= "" then msg ..= "\n\n" .. content end
 					errors.raise(msg)
 				end
-				if p and not asyncFinalizer then p:done("Built " .. package:getName()) end
+				if activity and not asyncFinalizer then activity:finish("Built " .. package:getName()) end
 				deferred = asyncFinalizer
 				hasBuilt = true
 				alreadyBuilt[buildKey] = true
@@ -457,7 +458,10 @@ local function buildPackage(package, destinationPath, opts)
 		-- Only the install scheduler overlaps builds; every other caller reads the
 		-- tree right after, so it must wait for the linker instead of racing it.
 		if opts?.async then return hasBuilt, deferred end
-		while deferred.poll() == nil do childPool.sleep(20) end
+		while deferred.poll() == nil do
+			childPool.sleep(20)
+			progress.tick()
+		end
 		local built, buildErr = deferred.finalize()
 		if not built then
 			errors.raise("Build failed for '" .. package:getName() .. "': " .. tostring(buildErr))

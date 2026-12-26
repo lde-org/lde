@@ -26,7 +26,7 @@ const bundlePackage = require("lde-core.package.bundle")
 ---@field nativeFiles number
 ---@field nativeBytes number
 
---- Measures what a compiled executable would embed — exactly the content compile.lua hands to sea.compile, so no C toolchain is needed.
+--- Measures what a compiled executable would embed — exactly the content compile.lua hands to sea, so no C toolchain is needed.
 ---@param package lde.Package
 ---@return lde.bloat.Report
 local function analyze(package)

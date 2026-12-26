@@ -1,4 +1,5 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
+const format = require("tui.format")
 const fs = require("fs")
 const path = require("path")
 
@@ -54,7 +55,7 @@ local function bundle(args)
 		end
 		errors.raise("Cannot write the bundle to " .. outFile)
 	end
-	ansi.printf("{green}Bundled to %s", outFile)
+	console.success("Bundled " .. console.path(outFile), format.bytes(tonumber(fs.stat(outFile)?.size) or 0))
 end
 
 return bundle

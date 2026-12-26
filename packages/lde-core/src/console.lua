@@ -7,7 +7,9 @@
 --- Libraries print nothing. They return what went wrong, and hand warnings to a function they are given.
 const ansi = require("ansi")
 const env = require("env")
+const isTerminal = require("ansi.console").isTerminal
 
+const progress = require("lde-core.progress")
 const verbosity = require("lde-core.verbosity")
 
 const console = {}
@@ -18,6 +20,7 @@ const console = {}
 ---@param detail string?
 local function result(mark, color, message, detail)
 	if verbosity.isQuiet then return end
+	progress.clear()
 	io.stdout:write(ansi.colorize(color, mark), " ", message, detail and "  " .. ansi.colorize("gray", detail) or "", "\n")
 end
 
@@ -26,6 +29,16 @@ end
 ---@param detail string? # Less important: a size, a time, a place.
 function console.success(message, detail)
 	result("✓", "green", message, detail)
+end
+
+--- Something lde did on the way to what it was asked for: it installed what `lde run` needs, say. It is
+--- not part of the output.
+---@param message string
+---@param detail string?
+function console.status(message, detail)
+	if verbosity.isQuiet then return end
+	progress.clear()
+	io.stderr:write(ansi.colorize("green", "✓"), " ", message, detail and "  " .. ansi.colorize("gray", detail) or "", "\n")
 end
 
 --- One thing that was added, as one line of several.
@@ -41,6 +54,12 @@ function console.removed(message, detail)
 	result("-", "red", message, detail)
 end
 
+---@param message string
+---@param detail string?
+function console.changed(message, detail)
+	result("~", "yellow", message, detail)
+end
+
 --- What lde is doing now, or that there is nothing to do.
 ---@param message string
 ---@param detail string?
@@ -52,6 +71,7 @@ end
 ---@param color ansi.Color
 ---@param message string
 local function diagnostic(label, color, message)
+	progress.clear()
 	io.stderr:write(ansi.colorize(color, label), ansi.colorize("gray", ": "), message, "\n")
 end
 
@@ -71,6 +91,36 @@ end
 ---@param message string
 function console.hint(message)
 	diagnostic("hint", "cyan", message)
+end
+
+--- Rows with columns below each other. The cells may have styles.
+---@param rows string[][]
+---@param indent string?
+function console.table(rows, indent)
+	const widths = {} ---@type integer[]
+	for _, row in ipairs(rows) do
+		for column, cell in ipairs(row) do widths[column] = math.max(widths[column] or 0, ansi.width(cell)) end
+	end
+	for _, row in ipairs(rows) do
+		const cells = {} ---@type string[]
+		for column, cell in ipairs(row) do
+			cells[column] = column < #row and ansi.pad(cell, assert(widths[column])) or cell
+		end
+		io.stdout:write(indent or "", (table.concat(cells, "  "):gsub("%s+$", "")), "\n")
+	end
+end
+
+--- "1 package", "3 packages"
+---@param count integer
+---@param noun string
+---@return string
+function console.count(count, noun)
+	return ("%d %s%s"):format(count, noun, count == 1 and "" or "s")
+end
+
+--- Empties the terminal. Does nothing if the output goes elsewhere.
+function console.clearScreen()
+	if isTerminal(1) then io.stdout:write("\27[2J\27[3J\27[H") end
 end
 
 --- A path the way one would type it here.

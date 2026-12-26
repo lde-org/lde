@@ -64,7 +64,7 @@ end
 -- the child (even when fn errors, so a failed test can't leak a watcher).
 -- The child's stdout/stderr are discarded by default: the tests observe the
 -- session through log files the app writes, and the watcher's "Watching..." /
--- "Reloaded:" chatter would otherwise pollute the test runner's output.
+-- "Reloaded" chatter would otherwise pollute the test runner's output.
 --
 -- With `capture`, they are piped and returned instead (stdout ++ stderr), read
 -- after the child is killed. A killed process never flushes its stdout buffer,
@@ -258,13 +258,13 @@ end
 			"hot reload did not re-run the changed entry point")
 	end, true))
 
-	test.includes(output, "Reloaded: pkg-hot-banner.utilmod",
+	test.includes(output, "Reloaded pkg-hot-banner.utilmod",
 		"the reload summary must name the patched module: " .. output)
-	-- "Reloaded: pkg-hot-banner (" cannot match the module line above, which
+	-- "Reloaded pkg-hot-banner  " cannot match the module line above, which
 	-- carries the require() path and so reads "pkg-hot-banner.utilmod".
-	test.truthy(output:find("Reloaded: pkg-hot-banner (", 1, true),
+	test.truthy(output:find("Reloaded pkg-hot-banner  ", 1, true),
 		"a reload that only re-runs the entry point must be reported under the package name: " .. output)
-	const elapsed = output:match("Reloaded: pkg%-hot%-banner %(([^%)]+)%)")
+	const elapsed = output:match("Reloaded pkg%-hot%-banner  ([^\n]+)")
 	test.truthy(elapsed and (elapsed:find("µs", 1, true) or elapsed:find("ms", 1, true) or elapsed:find("s", 1, true)),
 		"the reload summary must report how long the reload took, with a unit, got: " .. tostring(elapsed))
 end)

@@ -53,7 +53,7 @@ end
 ---@field modulesDir string
 ---@field enabledOptional table<string, true>
 ---@field build { addNode: fun(node: lde.install.Node), finish: fun() }
----@field progress ansi.InstallProgress? # unified install progress line (compact mode)
+---@field activities table<string, lde.Activity>? # What the display shows now, by alias.
 ---@field order lde.install.Node[]?
 ---@field failures lde.install.Node[]? # nodes whose download/extract failed
 
@@ -177,6 +177,9 @@ end
 ---@param alias string
 ---@param depInfo lde.Package.Config.Dependency
 local function applyLock(ctx, alias, depInfo)
+	-- There is nothing to pin in a directory. The lockfile has the path as the first package wrote it, which
+	-- leads elsewhere from the directory of another one.
+	if depInfo.path then return depInfo end
 	if ctx.rootLockfile then
 		local isLocked = ctx.rootLockfile:getDependency(alias)
 		-- A commit spelled out in lde.json is the user's explicit pin, so a
@@ -205,7 +208,7 @@ local function applyLock(ctx, alias, depInfo)
 	-- --locked installs: the lockfile must already pin every non-path
 	-- dependency. Failing loudly instead of resolving a fresh commit/version
 	-- is what keeps `lde sync --locked` reproducible and offline.
-	if ctx.isLocked and not depInfo.path then
+	if ctx.isLocked then
 		errors.raise("Lockfile is out of date: '" .. alias .. "' is not pinned. Run `lde sync` to update it.")
 	end
 	return depInfo

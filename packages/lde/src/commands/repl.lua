@@ -1,10 +1,11 @@
-const ansi      = require("ansi")
-const readline  = require("readline")
-local highlight = require("ansi.highlight")
+const ansi = require("ansi")
+const tui = require("tui")
 
+const console = require("lde-core.console")
+const highlight = require("lde-core.util.highlight")
 const Package = require("lde-core.package")
 const runtime = require("lde-core.runtime")
-const prompt  = require("lde.util.prompt")
+const prompt = require("lde.util.prompt")
 
 ---@param v any
 ---@return boolean
@@ -17,9 +18,8 @@ end
 ---@param _args clap.Args
 local function repl(_args)
 	-- Piped/redirected stdin behaves like a stdin script: no banner or prompts (those are interactive furniture).
-	if prompt.interactive then
-		ansi.printf("{blue}{bold}lde repl{reset} — LuaJIT interactive shell")
-		ansi.printf("{gray}Type {bold}exit(){reset}{gray} or press Ctrl+C to quit.\n")
+	if prompt.isInteractive then
+		print(ansi.colorize("bold", "lde " .. require("lde-core.version")) .. ansi.colorize("gray", "  exit() or Ctrl+D to leave"))
 	end
 
 	local globals = {
@@ -32,9 +32,9 @@ local function repl(_args)
 		-- Build + install + guest state with the package's target/ on the module paths, same as `lde run`.
 		state, g, cleanup = pkg:createState({ args = { [0] = "repl" }, globals = globals })
 
-		if prompt.interactive then
+		if prompt.isInteractive then
 			const config = pkg:readConfig()
-			ansi.printf("{gray}Project: {green}%s {gray}(%s)", config.name or "unknown", pkg:getDir())
+			console.info("Package " .. (config.name or "?"), console.path(pkg:getDir()))
 		end
 	else
 		state, g, cleanup = runtime.createState({ args = { [0] = "repl" }, globals = globals })
@@ -42,6 +42,7 @@ local function repl(_args)
 	g["_ENV"] = g
 
 	local buffer = ""
+	const history = {} ---@type string[]
 
 	---@param val any
 	---@param indent number?
@@ -53,20 +54,20 @@ local function repl(_args)
 		depth  = depth or 0
 		const t = type(val)
 		if t == "string" then
-			return ansi.format("{green}%s", '"' .. val:gsub('"', '\\"') .. '"')
+			return ansi.colorize("green", '"' .. val:gsub('"', '\\"') .. '"')
 		elseif t ~= "table" then
-			return ansi.format("{yellow}%s", tostring(val))
+			return ansi.colorize("yellow", tostring(val))
 		end
 
 		const guest = isGuestValue(val)
 		if guest and val._type ~= "table" then
-			return ansi.format("{yellow}%s", tostring(val))
+			return ansi.colorize("yellow", tostring(val))
 		end
 		if not guest and seen[val] then
-			return ansi.format("{gray}<circular>")
+			return ansi.colorize("gray", "<circular>")
 		end
 		if depth >= 10 then
-			return ansi.format("{gray}{...}")
+			return ansi.colorize("gray", "{...}")
 		end
 		seen[val] = true
 
@@ -76,8 +77,8 @@ local function repl(_args)
 		const iter  = guest and val.pairs or pairs
 		for k, v in iter(val) do
 			const key = type(k) == "string"
-				and ansi.format("{cyan}%s{reset}", k)
-				or ansi.format("{magenta}[%s]{reset}", tostring(k))
+				and k
+				or "[" .. tostring(k) .. "]"
 			items[#items + 1] = inner .. key .. " = " .. pretty(v, indent + 1, seen, depth + 1)
 		end
 		seen[val] = nil
@@ -93,10 +94,8 @@ local function repl(_args)
 		return (s:gsub("^%s*const%s+([%a_][%w_%s,]-)%s*=", "%1 ="))
 	end
 
-	---@param line string
-	---@param pos number
-	local function complete(line, pos)
-		const before = line:sub(1, pos)
+	---@param before string
+	local function complete(before)
 		const word   = before:match("[%a_][%w_%.]*$")
 		if not word or word == "" then return nil end
 
@@ -150,9 +149,19 @@ local function repl(_args)
 
 	while true do
 		local line
-		if prompt.interactive then
-			local p = ansi.format(buffer ~= "" and "{gray}...{reset} " or "{blue}>{reset} ")
-			line = readline.read(p, highlight, complete)
+		if prompt.isInteractive then
+			local why
+			line, why = tui.edit({
+				terminal = prompt.terminal,
+				prompt = ansi.colorize("cyan", buffer ~= "" and "… " or "> "),
+				history = history,
+				highlight = highlight,
+				complete = complete,
+			})
+			-- Ctrl+C drops what was typed so far. On an empty line it ends the repl.
+			if why == "cancelled" and buffer ~= "" then
+				buffer, line = "", ""
+			end
 		else
 			-- No prompts: they would pollute `echo ... | lde repl` / `lde repl < script.lua` output.
 			line = io.read()
@@ -167,11 +176,11 @@ local function repl(_args)
 		const chunk = state:load(buffer, "repl")
 		const ok, result = chunk:pcall()
 		if ok then
-			if result ~= nil then ansi.printf("{gray}={reset} %s", pretty(result)) end
+			if result ~= nil then print(pretty(result)) end
 			buffer = ""
 		elseif tostring(result):find("<eof>") then
 		else
-			ansi.printf("{red}%s", tostring(result))
+			console.error(tostring(result))
 			buffer = ""
 		end
 	end

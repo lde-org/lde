@@ -22,6 +22,7 @@ local rngLib = require("fuzzer.rng")
 local runner = require("fuzzer.runner")
 local cliFuzz = require("fuzzer.cli")
 local pkgFuzz = require("fuzzer.packages")
+local terminal = require("tui").Terminal.new("stderr")
 
 local rawArgs = { ... }
 
@@ -173,7 +174,7 @@ local function record(case, cwd, res, outcome, ms)
 	table.insert(rows, { seed, #rows + 1, case.kind, case.note, cwd, exit, outcome, ms, args })
 
 	if isTTY then
-		ansi.clearLine()
+		io.write("\r\27[2K")
 		io.write(string.format("case %d/%d: %s (%.0fms)", #rows, totalCases, args, ms))
 		io.flush()
 	elseif #rows % 100 == 0 then
@@ -199,9 +200,9 @@ end
 local function runSection(name, fn)
 	if only and only ~= name then return end
 	ansi.printf("\n{bold}== %s =={reset}", name)
-	local start = ansi.now()
+	local start = terminal:now()
 	fn()
-	ansi.printf("{gray}%s done in %.1fs{reset}", name, ansi.now() - start)
+	ansi.printf("{gray}%s done in %.1fs{reset}", name, terminal:now() - start)
 end
 
 runSection("cli", function()
@@ -245,7 +246,7 @@ end
 fs.write(findingsPath, table.concat(flines, "\n") .. "\n")
 
 -- Summary. Clear the live status line first.
-if isTTY then ansi.clearLine() end
+if isTTY then io.write("\r\27[2K") end
 local counts = {} ---@type table<string, integer>
 for _, row in ipairs(rows) do
 	counts[row[7]] = (counts[row[7]] or 0) + 1

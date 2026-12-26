@@ -113,7 +113,7 @@ local function updateGitDependency(package, name, depInfo)
 	end
 
 	const msg = depInfo.commit
-		and (depInfo.commit:sub(1, 7) .. " -> " .. latestCommit:sub(1, 7))
+		and (depInfo.commit:sub(1, 7) .. " → " .. latestCommit:sub(1, 7))
 		or ("at " .. latestCommit:sub(1, 7))
 
 	return true, msg
@@ -155,7 +155,7 @@ local function updateRegistryDependency(package, name, depInfo)
 		local _, commit, git, branch, archive, sha256 =
 			registry.resolveRegistryVersion(portfile, resolved)
 		if clearStaleLock(package, name, commit, git, branch, archive, sha256) then
-			return true, depInfo.version .. " -> " .. resolved
+			return true, depInfo.version .. " → " .. resolved
 		end
 		return false, "already up to date (" .. resolved .. ")"
 	end
@@ -199,7 +199,7 @@ local function updateRegistryDependency(package, name, depInfo)
 		registry.resolveRegistryVersion(portfile, best)
 	clearStaleLock(package, name, commit, git, branch, archive, sha256)
 
-	return true, depInfo.version .. " -> " .. best
+	return true, depInfo.version .. " → " .. best
 end
 
 ---@param package lde.Package
@@ -235,7 +235,7 @@ local function updateLuarocksDependency(package, name, depInfo)
 	end
 
 	fs.write(configPath, json.encode(config))
-	return true, (current or "?") .. " -> " .. latest
+	return true, (current and current .. " → " or "") .. latest
 end
 
 ---@param package lde.Package

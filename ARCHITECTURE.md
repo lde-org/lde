@@ -13,14 +13,30 @@ current implementation before deciding where a change belongs.
 | `lde-core` | Package model, dependency resolution and installation, builds, runtime, global state, compilation and bundling | `packages/lde-core/src/init.lua`, `packages/lde-core/src/package/` |
 | `lde-build` | API exposed to package `build.lua` scripts (`require("lde-build")`) | `packages/lde-build/src/build.lua` |
 | `lde-registry` | Client and data model for lde's git-backed package registry | `packages/lde-registry/src/` |
-| `rocked` | LuaRocks rockspec parsing and normalized rock data | `packages/rocked/src/` |
-| `luarocks` | LuaRocks manifest and version/source lookup | `packages/luarocks/src/` |
-| `sea` | Native executable bundling, target selection, and launcher generation | `packages/sea/src/` |
-| `lde-test` | Test API and reporter used by repository tests | `packages/lde-test/src/` |
-| `ansi` | Terminal color, output, and progress rendering | `packages/ansi/src/` |
-| `readline` | Terminal line editing with platform-specific backends | `packages/readline/src/` |
-| `semver` | Version parsing and range matching | `packages/semver/src/` |
+| `lde-test` | The API of tests (`require("lde-test")`) and what runs them in their Lua state | `packages/lde-test/src/` |
 | `util` | Shared small helpers, including hashing and lazy loading | `packages/util/src/` |
+
+### Libraries beside this repository
+
+These know nothing about lde: they print nothing, read no settings and no files of lde, and return
+`nil, message` when something fails. They live in repositories of their own.
+
+| Library | What it does | What connects it to lde |
+| --- | --- | --- |
+| `sea` | Turns Lua code into executables, shared libraries, Android, iOS and web apps | `lde-core/src/builder.lua`: settings, warnings, downloads |
+| `luaprof` | CPU, memory and JIT profiles of a Lua state | `lde-core/src/profiling.lua` |
+| `tui` | Keys, prompts, lists and progress in a terminal | `lde-core/src/progress.lua`, `lde/src/util/prompt.lua` |
+| `ansi` | Colors, and the width of text with colors | `lde-core/src/console.lua` |
+| `rocked` | Rockspecs: reading and building them | `lde-core/src/package/rockspec/` |
+| `luarocks` | The list of rocks, and where they are | `lde-core/src/rocks/` |
+| `semver` | Versions and ranges | |
+| `dirlock` | Locks between processes, for a directory | |
+
+### What lde prints
+
+Everything goes through `packages/lde-core/src/console.lua`: `success`, `added`, `removed`, `changed` and `info`
+for results on stdout, `status`, `warning`, `error` and `hint` for stderr, `table` for columns. What takes long is
+shown by `packages/lde-core/src/progress.lua`. A command that fails calls `errors.raise(message, { hint = ... })`.
 
 `packages/*/lde.json` is the source of dependency declarations. The table
 describes intended responsibilities; the dependency manifests and imports are
@@ -75,6 +91,8 @@ the parent build path, before that worker is started.
 - Build stamps and build execution: `packages/lde-core/src/package/build.lua`.
 - Runtime execution and Lua states: `packages/lde-core/src/runtime.lua` and
   `packages/lde-core/src/package/run.lua`.
+- `lde test`: `packages/lde-core/src/package/test/` runs the tests of one package, `packages/lde/src/testing/` shows
+  the results and tests several packages.
 - Tests: the matching `packages/<package>/tests/` directory. CLI behavior is
   generally tested in `packages/lde/tests/`; package/install/build behavior is
   generally tested in `packages/lde-core/tests/`.
@@ -84,9 +102,6 @@ the parent build path, before that worker is started.
 - `lde-core` is a broad coordination package, not a small domain library. It
   integrates registry, LuaRocks, native toolchain, build, runtime, and package
   behavior.
-- `require("lde-core")` exposes a lazy shared table used by many core modules.
-  This makes services convenient to reach, but hides dependencies from module
-  signatures.
 - Build and install code are coupled: `package/build.lua` reads the install
   scheduler's destination helper, while the scheduler invokes package builds.
 - Some execution paths cross the CLI/core boundary: the core launches a hidden

@@ -351,7 +351,7 @@ test.it("dry-run prints the preflight, portfile and pull request title", functio
 
 	local output = table.concat(emitted, "\n")
 	test.includes(output, "First publish of example.")
-	test.includes(output, '"name": "example"')
+	test.equal(result?.portfile.name, "example")
 	test.includes(output, "Pull request: Publish example@1.0.0")
 end)
 
@@ -509,8 +509,9 @@ test.it("dry-runs an archive publish without a git repository", function()
 	test.equal(result.portfile.versions["1.0.0"].sha256, hash)
 
 	local output = table.concat(emitted, "\n")
-	test.includes(output, '"archive": "https://example.com/tarball.tar.gz"')
-	test.includes(output, '"sha256": "' .. hash .. '"')
+	const published = result?.portfile.versions["1.0.0"]
+	test.equal(published?.archive, "https://example.com/tarball.tar.gz")
+	test.equal(published?.sha256, hash)
 	test.includes(output, "Pull request: Publish tarball@1.0.0")
 end)
 

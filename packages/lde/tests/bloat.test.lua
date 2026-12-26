@@ -17,18 +17,6 @@ local tmpBase = path.normalize(path.join(env.tmpdir(), "lde-bloat-tests"))
 fs.rmdir(tmpBase)
 fs.mkdir(tmpBase)
 
--- macOS getcwd resolves the /var -> /private/var symlink, and the command
--- renders the default --binary path from env.cwd(), so it prints the real
--- path while the test's tmpBase keeps the logical /var form. Mirror the
--- resolution so the expected string matches the output.
----@param p string
-local function asCommandPath(p)
-	if jit.os == "OSX" and p:sub(1, 5) == "/var/" then
-		return "/private" .. p
-	end
-	return p
-end
-
 ---Strip ANSI escape sequences so output matches work with or without colors.
 ---@param s string
 local function plain(s)
@@ -70,15 +58,11 @@ test.it("lde bloat renders the header, bar, legend and sized dependency tree", f
 	local ok, out = cli({ "bloat" }, dir)
 	test.truthy(ok, "lde bloat failed: " .. tostring(out))
 	local text = plain(out or "")
-	test.includes(text, "Bloat report: bloat-app")
-	test.includes(text, "Lua: ")
-	test.includes(text, "Native: ")
-	test.includes(text, "Total: ")
-	test.includes(text, "(bytecode)")
-	-- Proportional bar (no brackets) and its vertical legend.
-	test.includes(text, "█")
-	test.includes(text, "██ bloat-big")
-	test.includes(text, "██ bloat-small")
+	test.truthy(text:find("bloat%-app%s+[%d.]+ K?B%s+6 Lua files"), "the total: " .. text)
+	-- The bar, and one color for each package in the list below it.
+	test.includes(text, "██")
+	test.includes(text, "█ bloat-big")
+	test.includes(text, "█ bloat-small")
 	-- Sized tree with per-file breakdown, names relative to their dependency.
 	test.includes(text, "sub.x")
 	test.includes(text, "init.lua")
@@ -117,15 +101,10 @@ test.it("lde bloat percentages sum to 100% of the embedded bundle", function()
 
 	local ok, out = cli({ "bloat" }, dir)
 	test.truthy(ok, "lde bloat failed: " .. tostring(out))
-	-- Dependency rows are `name  size (pct)` (root rows carry a trailing
-	-- `(your code)`). Header/analysis rows contain ":", legend rows start with
-	-- a swatch, and file rows start with the tree char — none of them match.
+	-- The rows of packages start with a color, those of files do not.
 	local sum = 0
 	for line in (plain(out or "")):gmatch("[^\r\n]+") do
-		if not line:find(":", 1, true) then
-			const pct = line:match("^[%w%-_.]+%s+.*%s+%((%d+%.?%d*)%%%)")
-			if pct then sum = sum + tonumber(pct) end
-		end
+		sum += tonumber(line:match("^█ .- (%d+%.?%d*)%%")) or 0
 	end
 	test.truthy(math.abs(sum - 100) < 2, "dependency percentages must sum to ~100, got " .. sum)
 end)
@@ -140,10 +119,8 @@ test.it("lde bloat --binary reports the LuaJIT runtime share", function()
 	local ok, out = cli({ "bloat", "--binary" }, dir)
 	test.truthy(ok, "lde bloat --binary failed: " .. tostring(out))
 	local text = plain(out or "")
-	test.includes(text, "binary: " .. asCommandPath(binPath))
-	test.includes(text, "9.8 KB") -- the 10000-byte binary
-	test.includes(text, "LuaJIT runtime + C glue")
-	test.includes(text, "of binary")
+	test.truthy(text:find("bloat%-bin[%w.]*%s+10%.0 KB"), "the 10000-byte binary: " .. text)
+	test.includes(text, "of it is LuaJIT")
 end)
 
 test.it("lde bloat --binary <path> uses the given binary", function()
@@ -154,9 +131,8 @@ test.it("lde bloat --binary <path> uses the given binary", function()
 	local ok, out = cli({ "bloat", "--binary", binPath }, dir)
 	test.truthy(ok, "lde bloat --binary <path> failed: " .. tostring(out))
 	local text = plain(out or "")
-	test.includes(text, "binary: " .. binPath)
-	test.includes(text, "2.0 KB")
-	test.includes(text, "LuaJIT runtime + C glue")
+	test.truthy(text:find("custom%.out%s+2%.0 KB"), "the given binary: " .. text)
+	test.includes(text, "of it is LuaJIT")
 end)
 
 test.it("lde bloat --binary reports a missing binary", function()

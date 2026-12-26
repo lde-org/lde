@@ -3,7 +3,8 @@
 	"version": "0.1.0",
 	"dependencies": {
 		"process": { "version": "^0.1.1" },
-		"ansi": { "path": "../packages/ansi" },
+		"ansi": { "path": "../../ansi" },
+		"tui": { "path": "../../tui" },
 		"fs": { "version": "0.3" }
 	}
 }

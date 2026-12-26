@@ -1,50 +1,29 @@
 const ansi = require("ansi")
+const tui = require("tui")
 const env = require("env")
 const fs = require("fs")
 const json = require("json")
 const path = require("path")
 
+const console = require("lde-core.console")
 const Package = require("lde-core.package")
 const errors = require("lde-core.error")
 const verbosity = require("lde-core.verbosity")
 const prompt = require("lde.util.prompt")
 
--- Rank-stable colors: the bar, the legend and the list must agree per dependency.
----@param index integer
----@return ansi.Color
-local function barColor(index)
-	if index == 1 then return "red" end
-	if index == 2 then return "green" end
-	if index == 3 then return "yellow" end
-	if index == 4 then return "blue" end
-	if index == 5 then return "magenta" end
-	return "gray"
-end
-const BAR_WIDTH = 40
-const VIEW_HEIGHT = 5
+const format = tui.format
+
+--- The largest packages have a color, in the bar and in the list.
+const COLORS = { "blue", "green", "yellow", "magenta", "cyan" } ---@type ansi.Color[]
+const BAR_WIDTH = 60
+const VIEW_HEIGHT = 15
 
 ---@param bytes number
----@param denominator number
-local function pctStr(bytes, denominator)
-	const pct = bytes / denominator * 100
-	if pct >= 10 then return string.format("%.0f%%", pct) end
-	return string.format("%.1f%%", pct)
-end
-
----@param count number
-local function fileCount(count)
-	return count .. (count == 1 ? " file" : " files")
-end
-
----@param bytes number
-local function sizeStr(bytes)
-	return ansi.colorize("cyan", ansi.formatBytes(bytes))
-end
-
----@param bytes number
----@param denominator number
-local function pctColored(bytes, denominator)
-	return ansi.colorize("cyan", pctStr(bytes, denominator))
+---@param total number
+---@return string
+local function share(bytes, total)
+	const percent = total > 0 and bytes / total * 100 or 0
+	return (percent >= 10 and "%3.0f%%" or "%3.1f%%"):format(percent)
 end
 
 ---@param entry lde.bloat.Entry
@@ -60,283 +39,99 @@ local function displayName(entry, file)
 	return file.name
 end
 
----@param entry lde.bloat.Entry
----@param index number
----@param denominator number
----@param isExpanded boolean? # nil in the static view, which shows no marker
-local function entryRow(entry, index, denominator, isExpanded)
-	local marker = ""
-	if isExpanded ~= nil then
-		marker = isExpanded ? "[+] " : "[ ] "
-	end
-	const rootMarker = entry.isRoot and ansi.colorize("gray", " (your code)") or ""
-	return marker
-		.. ansi.colorize(barColor(index), entry.name) .. "  "
-		.. sizeStr(entry.bytes) .. " (" .. pctColored(entry.bytes, denominator) .. ")"
-		.. rootMarker
-end
-
----@param entry lde.bloat.Entry
----@param file lde.bloat.File
----@param denominator number
-local function fileRow(entry, file, denominator)
-	const suffix = file.kind == "native" and ansi.colorize("gray", " (native)") or ""
-	return "├─ " .. displayName(entry, file) .. suffix .. "  "
-		.. sizeStr(file.bytes) .. " (" .. pctColored(file.bytes, denominator) .. ")"
-end
-
----@class lde.bloat.BarSegment
----@field name string
----@field bytes number
----@field color ansi.Color
-
---- Top-5 entries get a colored run proportional to their share; the rest is gray.
----@param entries lde.bloat.Entry[]
----@param denominator number
----@return string
----@return lde.bloat.BarSegment[]
-local function barAndLegend(entries, denominator)
-	const segments = {}
-	---@type lde.bloat.BarSegment[]
-	local legend = {}
+--- Which part of the whole each package is.
+---@param report lde.bloat.Report
+local function bar(report)
+	const parts = {} ---@type string[]
 	local used = 0
-
-	for i = 1, 5 do
-		local entry = entries[i]
+	for index, color in ipairs(COLORS) do
+		const entry = report.entries[index]
 		if not entry then break end
-		local color = barColor(i)
-		segments[#segments + 1] = {
-			color = color,
-			count = math.floor(entry.bytes / denominator * BAR_WIDTH),
-		}
-		legend[#legend + 1] = { name = entry.name, color = color, bytes = entry.bytes }
-		used += segments[#segments].count
+		-- One character at least, so that each color shows up.
+		const width = math.min(BAR_WIDTH - used, math.max(1, math.floor(entry.bytes / report.totalBytes * BAR_WIDTH)))
+		parts[index] = ansi.colorize(color, ("█"):rep(width))
+		used += width
 	end
-
-	-- Floor rounding leaves small deps zero-width; give each one char so its color shows.
-	for _, segment in ipairs(segments) do
-		if used < BAR_WIDTH and segment.count == 0 then
-			segment.count = 1
-			used += 1
-		end
-	end
-	segments[#segments + 1] = { color = "gray", count = BAR_WIDTH - used }
-
-	const line = {}
-	for _, segment in ipairs(segments) do
-		if segment.count > 0 then
-			line[#line + 1] = ansi.colorize(segment.color, string.rep("█", segment.count))
-		end
-	end
-	return table.concat(line), legend
-end
-
----@param legend lde.bloat.BarSegment[]
----@param denominator number
----@param restBytes number # bytes held by deps ranked 6+ (the gray remainder)
----@return string[]
-local function legendLines(legend, denominator, restBytes)
-	local lines = {}
-	for _, item in ipairs(legend) do
-		lines[#lines + 1] = ansi.colorize(item.color, "██") .. " "
-			.. ansi.colorize(item.color, item.name) .. " "
-			.. sizeStr(item.bytes) .. " (" .. pctColored(item.bytes, denominator) .. ")"
-	end
-	if restBytes > 0 then
-		lines[#lines + 1] = ansi.colorize("gray", "██ rest") .. " "
-			.. sizeStr(restBytes) .. " (" .. pctColored(restBytes, denominator) .. ")"
-	end
-	return lines
+	return table.concat(parts) .. ansi.colorize("gray", ("█"):rep(BAR_WIDTH - used))
 end
 
 ---@param report lde.bloat.Report
 ---@param binaryPath string?
 ---@param binaryBytes number?
----@return boolean
-local function renderPreamble(report, binaryPath, binaryBytes)
-	const hasBinary = binaryBytes ~= nil and binaryBytes > 0
-	if hasBinary then ---@cast binaryBytes -nil
+local function printSummary(report, binaryPath, binaryBytes)
+	const files = { console.count(report.luaFiles, "Lua file") } ---@type string[]
+	if report.nativeFiles > 0 then
+		files[1] ..= " " .. format.bytes(report.luaBytes)
+		files[2] = console.count(report.nativeFiles, "native file") .. " " .. format.bytes(report.nativeBytes)
 	end
-	local denominator = report.totalBytes
-
-	if hasBinary then
-		ansi.printf("{bold}Bloat report:{reset} %s {gray}(binary: %s - %s)",
-			report.rootName, binaryPath, sizeStr(binaryBytes or 0))
-	else
-		ansi.printf("{bold}Bloat report:{reset} %s", report.rootName)
+	const rows = { {
+		ansi.colorize("bold", report.rootName), format.bytes(report.totalBytes),
+		ansi.colorize("gray", table.concat(files, ", ")),
+	} }
+	if binaryPath and binaryBytes and binaryBytes > 0 then
+		const runtime = binaryBytes - report.totalBytes
+		rows[2] = {
+			console.path(binaryPath), format.bytes(binaryBytes),
+			runtime > 0 and ansi.colorize("gray", format.bytes(runtime) .. " of it is LuaJIT") or "",
+		}
 	end
-	ansi.printf("Lua: {bold}%s{reset} - %s (bytecode)",
-		fileCount(report.luaFiles), sizeStr(report.luaBytes))
-	ansi.printf("Native: {bold}%s{reset} - %s",
-		fileCount(report.nativeFiles), sizeStr(report.nativeBytes))
-	if hasBinary then
-		local overhead = binaryBytes - report.totalBytes
-		ansi.printf("{bold}Total:{reset} %s {gray}(binary){reset} - %s embedded (%d files)",
-			sizeStr(binaryBytes or 0), sizeStr(report.totalBytes or 0), report.luaFiles + report.nativeFiles)
-		if overhead > 0 then
-			ansi.printf("{bold}LuaJIT runtime + C glue:{reset} %s (%s of binary)",
-				sizeStr(overhead or 0), pctColored(overhead or 0, binaryBytes or 0))
-		end
-	else
-		ansi.printf("{bold}Total:{reset} %s embedded (%d files)",
-			sizeStr(report.totalBytes), report.luaFiles + report.nativeFiles)
-	end
-
-	if #report.entries == 0 then
-		ansi.note("Nothing bundled - no Lua modules found in target/ (is src/ present and non-empty?)")
-		return false
-	end
-
-	local restBytes = 0
-	for i = 6, #report.entries do
-		restBytes += report.entries[i].bytes
-	end
-
-	print("")
-	local bar, legend = barAndLegend(report.entries, denominator)
-	print(bar)
-	print("")
-	for _, line in ipairs(legendLines(legend, denominator, restBytes)) do
-		print(line)
-	end
-	print("")
-	return true
+	console.table(rows)
+	print("\n" .. bar(report) .. "\n")
 end
 
 ---@param report lde.bloat.Report
----@param denominator number
-local function renderRows(report, denominator)
-	for i, entry in ipairs(report.entries) do
-		print(entryRow(entry, i, denominator))
-		for _, file in ipairs(entry.files) do
-			print(fileRow(entry, file, denominator))
+---@param isExpanded fun(index: integer): boolean
+---@return { entry: integer, text: string }[]
+local function listRows(report, isExpanded)
+	local width = 0
+	for _, entry in ipairs(report.entries) do
+		width = math.max(width, ansi.width(entry.name))
+		for _, file in ipairs(entry.files) do width = math.max(width, ansi.width(displayName(entry, file)) + 2) end
+	end
+	---@param name string
+	---@param bytes number
+	---@param detail string
+	local function row(name, bytes, detail)
+		return ("%s  %10s  %s  %s"):format(ansi.pad(name, width), format.bytes(bytes), share(bytes, report.totalBytes),
+			ansi.colorize("gray", detail))
+	end
+
+	const rows = {} ---@type { entry: integer, text: string }[]
+	for index, entry in ipairs(report.entries) do
+		const color = COLORS[index] or "gray"
+		rows[#rows + 1] = {
+			entry = index,
+			text = ansi.colorize(color, "█") .. " " .. row(entry.name, entry.bytes, entry.isRoot and "your code" or ""),
+		}
+		if isExpanded(index) then
+			for _, file in ipairs(entry.files) do
+				const detail = file.kind == "native" and "native" or ""
+				rows[#rows + 1] = { entry = index, text = "  " .. row("  " .. displayName(entry, file), file.bytes, detail) }
+			end
 		end
 	end
+	return rows
 end
 
----@class lde.bloat.UIRow
----@field entryIndex number
----@field isEntry boolean
----@field text string
-
+--- Enter shows the files of a package.
 ---@param report lde.bloat.Report
----@param denominator number
-local function interactiveBrowse(report, denominator)
-	const raw = jit.os == "Windows" ? require("readline.raw.windows") : require("readline.raw.posix")
-
-	---@type table<number, boolean>
-	const expanded = {}
-	local window = VIEW_HEIGHT
-	local cursor = 1
-	local offset = 0
-
-	local function visibleRows()
-		local out = {} ---@type lde.bloat.UIRow[]
-		for i, entry in ipairs(report.entries) do
-			out[#out + 1] = { entryIndex = i, isEntry = true, text = entryRow(entry, i, denominator, expanded[i] or false) }
-			if expanded[i] then
-				for _, file in ipairs(entry.files) do
-					out[#out + 1] = { entryIndex = i, isEntry = false, text = fileRow(entry, file, denominator) }
-				end
-			end
-		end
-		return out
-	end
-
-	local lastCount = 0
-	---@param hidden number
-	local function footerText(hidden)
-		if hidden > 0 then
-			return ansi.format("{gray}↑/↓ select · enter toggle · %d more below · q/esc quit{reset}", hidden)
-		end
-		return ansi.format("{gray}↑/↓ select · enter toggle · q/esc quit{reset}")
-	end
-
-	local function draw()
-		const rows = visibleRows()
-		local total = #rows
-		if total == 0 then return end
-		cursor = math.max(1, math.min(total, cursor))
-		if cursor > offset + window then offset = cursor - window end
-		if cursor <= offset then offset = cursor - 1 end
-
-		local lines = {}
-		for i = offset + 1, math.min(offset + window, total) do
-			local row = rows[i]
-			local text = row.text
-			if i == cursor then
-				text = ansi.colorize("underline", text)
-			end
-			lines[#lines + 1] = (i == cursor ? ansi.colorize("green", "> ") : "  ") .. text
-		end
-
-		if lastCount > 0 then
-			io.write("\r\x1b[" .. (lastCount + 1) .. "A\r")
-		end
-		for _, line in ipairs(lines) do
-			io.write("\r\x1b[2K" .. line .. "\n")
-		end
-		for _ = #lines + 1, lastCount do
-			io.write("\r\x1b[2K\n")
-		end
-		io.write("\r\x1b[2K" .. footerText(total - (offset + window)) .. "\n")
-		io.flush()
-		lastCount = #lines
-	end
-
-	---@param delta number
-	local function move(delta)
-		local total = #visibleRows()
-		cursor = math.max(1, math.min(total, cursor + delta))
-		draw()
-	end
-
-	local function toggle()
-		local row = visibleRows()[cursor]
-		if row and row.isEntry then
-			expanded[row.entryIndex] = not expanded[row.entryIndex]
-			draw()
-		end
-	end
-
-	raw.enterRaw()
-	io.write("\x1b[?25l")
-	io.flush()
-	draw()
-
-	local done = false
-	while not done do
-		const ch = raw.readByte()
-		if ch == nil or ch == "\x03" or ch == "q" or ch == "Q" then
-			done = true
-		elseif ch == "\r" or ch == "\n" then
-			toggle()
-		elseif ch == "\x1b" and not prompt.escSequencePending() then
-			done = true
-		elseif ch == "\x1b[A" then -- Windows returns the whole sequence at once
-			move(-1)
-		elseif ch == "\x1b[B" then
-			move(1)
-		elseif ch == "\x1b" then -- POSIX: escape byte, then [ then a letter
-			const a = raw.readByte()
-			if a == "[" then
-				const b = raw.readByte()
-				if b == "A" then move(-1)
-				elseif b == "B" then move(1) end
-			else
-				done = true
-			end
-		elseif ch == "k" then
-			move(-1)
-		elseif ch == "j" then
-			move(1)
-		end
-	end
-
-	raw.exitRaw()
-	io.write("\r")
-	io.write("\x1b[?25h")
-	io.flush()
+local function browse(report)
+	const expanded = {} ---@type table<integer, boolean>
+	local function rows() return listRows(report, index -> expanded[index] == true) end
+	local shown = rows()
+	tui.list({
+		terminal = prompt.terminal,
+		height = VIEW_HEIGHT,
+		count = function() return #shown end,
+		line = function(index) return assert(shown[index]).text end,
+		footer = "enter to show or hide files, esc to leave",
+		onEnter = function(index)
+			const entry = assert(shown[index]).entry
+			expanded[entry] = not expanded[entry]
+			shown = rows()
+			return true
+		end,
+	})
 end
 
 ---@param report lde.bloat.Report
@@ -385,18 +180,8 @@ local function bloat(args)
 		errors.raise(err)
 	end ---@cast pkg -nil
 
-	-- A bare `--json` writes to stdout, so progress bars (also stdout) must be off.
-	local report
-	if jsonPath == "" then
-		const wasVerbose, wasQuiet = verbosity.isVerbose, verbosity.isQuiet
-		verbosity.isVerbose = false
-		verbosity.isQuiet = true
-		report = pkg:bloat()
-		verbosity.isVerbose = wasVerbose
-		verbosity.isQuiet = wasQuiet
-	else
-		report = pkg:bloat()
-	end
+	if jsonPath == "" then verbosity.isVerbose, verbosity.isQuiet = false, true end
+	const report = pkg:bloat()
 
 	local resolvedBinary
 	local binaryBytes
@@ -427,19 +212,20 @@ local function bloat(args)
 			if not fs.write(target, out) then
 				errors.raise("Failed to write report: " .. target)
 			end
-			ansi.printf("{green}Report written to %s", target)
+			console.success("Wrote " .. console.path(target))
 		end
 		return
 	end
 
-	if not renderPreamble(report, resolvedBinary, binaryBytes) then
+	if #report.entries == 0 then
+		console.warning("Nothing was bundled, as target/ has no Lua modules. Is there code in src/?")
 		return
 	end
-
-	if prompt.interactive then
-		interactiveBrowse(report, report.totalBytes)
+	printSummary(report, resolvedBinary, binaryBytes)
+	if prompt.isInteractive then
+		browse(report)
 	else
-		renderRows(report, report.totalBytes)
+		for _, row in ipairs(listRows(report, || -> true)) do print((row.text:gsub("%s+$", ""))) end
 	end
 end
 

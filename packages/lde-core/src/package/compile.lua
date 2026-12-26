@@ -1,360 +1,389 @@
-const sea = require("sea")
-const fs = require("fs")
 const path = require("path")
-const ansi = require("ansi")
+const fs = require("fs")
+const sea = require("sea")
 
-const features = require("lde-core.package.features")
-
-const nativeext = require("lde-core.package.nativeext")
-
+const builder = require("lde-core.builder")
+const bundlePackage = require("lde-core.package.bundle")
+const console = require("lde-core.console")
 const errors = require("lde-core.error")
+const exportScanner = require("lde-core.package.exports")
+const features = require("lde-core.package.features")
+const nativeext = require("lde-core.package.nativeext")
+const staticlib = require("lde-core.package.staticlib")
+const timings = require("lde-core.util.timings")
 const toolchain = require("lde-core.global.toolchain")
 
-const timings = require("lde-core.util.timings")
+--- One run of `lde compile`.
+---@class lde.compile.Job
+---@field package lde.Package
+---@field target sea.Target? # nil for a native build
+---@field config lde.Package.Config
+---@field exports sea.Export[] # of a shared library, once it is bundled
+---@field isServed boolean # a web app for `lde run`
 
-const bundlePackage = require("lde-core.package.bundle")
-const exportScanner = require("lde-core.package.exports")
+---@alias lde.compile.Modules { name: string, modules: { name: string, code: string, aliases: string[]? }[] }
+
+--- The Lua half of a program: one chunk, or its modules.
+---@class lde.compile.Bundle
+---@field name string # the main module
+---@field source string?
+---@field modules { name: string, code: string, aliases: string[]? }[]?
+
+--- The native half.
+---@class lde.compile.Native
+---@field link sea.NativeCode
+---@field libraries sea.Library[] # what cannot be linked
+
+--- What can be made of a package. Every kind goes through the same steps, see `produce`.
+---@class lde.compile.Kind
+---@field label string # for `--timings`
+---@field bundle fun(job: lde.compile.Job): lde.compile.Bundle
+---@field fallback string? # what happens to a native library that cannot be linked; nil where that is an error, or linking is not tried
+---@field isLinkingNative boolean
+---@field compile fun(job: lde.compile.Job, bundle: lde.compile.Bundle, native: lde.compile.Native): string?, string?
+
+--- One Lua chunk. Native libraries are not in it: they are linked into the app, or shipped beside it.
+---@param job lde.compile.Job
+---@return lde.compile.Bundle
+local function bundleChunk(job)
+	return { name = job.package:getName(), source = bundlePackage(job.package, { native = false }) --[[@as string]] }
+end
+
+--- The modules one by one, so that a program only loads those which it uses.
+---@param job lde.compile.Job
+---@param raw true | "source" # bytecode or source
+---@param transform (fun(content: string, chunkName: string): string)?
+---@return lde.compile.Bundle
+local function bundleModules(job, raw, transform)
+	const bundle = bundlePackage(job.package, { raw = raw, transform = transform }) --[[@as lde.compile.Modules]]
+	-- Packages named "tests" skip the entry dir via the test-fixture filter, hence the name comparison in bundlePackage.
+	for _, module in ipairs(bundle.modules) do
+		if module.name == bundle.name then return bundle end
+	end
+	const bin = job.config.bin
+	errors.raise("Cannot compile: no entry module '" .. bundle.name .. "' in the bundle (is "
+		.. (bin and ("src/" .. bin) or "src/init.lua") .. " present?)")
+end
+
+--- Collects the `---@export` functions of every module, and makes them register themselves.
+---@param exports sea.Export[]
+---@return fun(content: string, chunkName: string): string
+local function exportTransform(exports)
+	---@type table<string, string>
+	const origins = {}
+	return function(content, chunkName)
+		-- The Teal build keeps each .tl next to the .lua it generated; its annotations live only there.
+		const tealPath = chunkName:gsub("%.lua$", ".tl")
+		const tealSource = tealPath ~= chunkName and fs.read(tealPath)
+		if tealSource then
+			const transplanted, err = exportScanner.transplant(content, tealSource, tealPath)
+			if not transplanted then errors.raise(err) end ---@cast transplanted -nil
+			content, chunkName = transplanted, tealPath
+		end
+
+		const rewritten, found, err = exportScanner.process(content, chunkName)
+		if not rewritten or not found then errors.raise(err) end ---@cast rewritten -nil
+		---@cast found -nil
+		for _, export in ipairs(found) do
+			if origins[export.name] then
+				errors.raise("export '" .. export.name .. "' is declared twice: in " .. origins[export.name] .. " and " .. chunkName)
+			end
+			origins[export.name] = chunkName
+			exports[#exports + 1] = export
+		end
+		return rewritten
+	end
+end
+
+---@type lde.compile.Kind
+const executable = {
+	label = "sea compile",
+	bundle = |job| -> bundleModules(job, true),
+	fallback = "it is embedded and extracted at runtime",
+	isLinkingNative = true,
+	compile = function(job, bundle, native)
+		return builder.get():compile({
+			name = bundle.name,
+			modules = bundle.modules,
+			libraries = native.libraries,
+			link = native.link,
+			target = job.target?.name,
+			compiler = toolchain.getCCBin(),
+		})
+	end,
+}
+
+---@type lde.compile.Kind
+const shared = {
+	label = "sea compile",
+	bundle = function(job)
+		const bundle = bundleModules(job, true, exportTransform(job.exports))
+		if #job.exports == 0 then
+			errors.raise('Cannot compile a shared library: no `---@export "C"` annotations found in ' .. job.package:getName())
+		end
+		return bundle
+	end,
+	-- A shared library exports a C ABI to its host; its native modules are extracted and loaded, as their lua_* must
+	-- resolve to this library's own LuaJIT, which the POSIX link does per image.
+	isLinkingNative = false,
+	compile = function(job, bundle, native)
+		return builder.get():compileShared({
+			name = bundle.name,
+			modules = bundle.modules,
+			libraries = native.libraries,
+			exports = job.exports,
+			target = job.target?.name,
+			compiler = toolchain.getCCBin(),
+		})
+	end,
+}
+
+--- A path in lde.json is relative to the package.
+---@param job lde.compile.Job
+---@param file string?
+---@return string?
+local function resolve(job, file)
+	return file and path.join(job.package:getDir(), file) or nil
+end
+
+---@type lde.compile.Kind
+const android = {
+	label = "android apk",
+	bundle = bundleChunk,
+	fallback = "it is shipped in the APK and loaded at runtime",
+	isLinkingNative = true,
+	compile = function(job, bundle, native)
+		const name, config = job.package:getName(), job.config.android or {}
+		---@type string[]
+		const extraLibraries = {}
+		for _, library in ipairs(config.libs or {}) do extraLibraries[#extraLibraries + 1] = assert(resolve(job, library)) end
+		return builder.get():compileAndroid({
+			name = name,
+			source = assert(bundle.source),
+			target = assert(job.target).name,
+			packageName = config.package or ("dev.lde." .. name:gsub("[^%w_]", "_"):lower()),
+			label = config.label,
+			versionName = job.config.version,
+			versionCode = config.versionCode,
+			permissions = config.permissions,
+			icon = resolve(job, config.icon),
+			fullscreen = config.fullscreen,
+			extraLibraries = extraLibraries,
+			dex = resolve(job, config.dex),
+			services = config.services,
+			providers = config.providers,
+			libraries = native.libraries,
+			link = native.link,
+		})
+	end,
+}
+
+---@type lde.compile.Kind
+const ios = {
+	label = "ios app",
+	bundle = bundleChunk,
+	isLinkingNative = true,
+	compile = function(job, bundle, native)
+		const config = job.config.ios or {}
+		return builder.get():compileIos({
+			name = bundle.name,
+			source = bundle.source,
+			target = assert(job.target).name,
+			compiler = toolchain.getCCBin(),
+			bundleId = config.bundleId or "",
+			displayName = config.displayName,
+			version = config.version or job.config.version,
+			build = config.build,
+			icon = resolve(job, config.icon),
+			plist = config.plist,
+			link = native.link,
+		})
+	end,
+}
+
+--- Natively this is an error of the loader, with the name in it. On the web the module would just not be there.
+---@param artifacts sea.Artifact[]
+local function warnAboutOpeners(artifacts)
+	for _, artifact in ipairs(artifacts) do
+		for _, symbol in ipairs(artifact.module and {} or artifact.symbols) do
+			if symbol.name:match("^luaopen_") then
+				console.warning(("'%s' has the function %s, but require(\"%s\") needs it to be named luaopen_%s"):format(
+					path.basename(assert(artifact.path)), symbol.name, artifact.name, (artifact.name:gsub("[%.-]", "_"))))
+			end
+		end
+	end
+end
+
+---@type lde.compile.Kind
+const web = {
+	label = "web app",
+	bundle = function(job)
+		const bundle = bundleModules(job, "source")
+		for _, module in ipairs(bundle.modules or {}) do
+			if module.name == "web" or module.name == "webgpu" then
+				console.warning(("The module '%s' of this app is not used: require(\"%s\") is the one of the web host"):format(
+					module.name, module.name))
+			end
+		end
+		return bundle
+	end,
+	isLinkingNative = true,
+	compile = function(job, bundle, native)
+		const config = job.config.web or {}
+		warnAboutOpeners(native.link.artifacts)
+		---@type string?
+		local compiler
+		if #native.link.objects > 0 then
+			require("lde-core.global.wasmcc").ensure()
+			compiler = toolchain.getCCBin()
+		end
+		const dir, title = job.package:getDir(), config.title or job.package:getName()
+		const app, err = builder.get():compileWeb({
+			name = bundle.name,
+			modules = assert(bundle.modules),
+			title = title,
+			dir = dir,
+			files = config.files,
+			link = native.link,
+			compiler = compiler,
+		})
+		if not app then return nil, err end ---@cast app -nil
+		require("lde-core.package.webapp").write(app,
+			{ dir = dir, title = title, description = job.config.description }, config, { isServed = job.isServed })
+		return app
+	end,
+}
+
+---@param target sea.Target?
+---@param isShared boolean
+---@return lde.compile.Kind
+local function chooseKind(target, isShared)
+	const made = target?.kind
+	if made == "apk" or made == "aab" then return android end
+	if made == "app" then return ios end
+	if made == "web" then return web end
+	return isShared and shared or executable
+end
+
+---@param job lde.compile.Job
+---@return lde.nativeext.File[]
+local function findNativeFiles(job)
+	const files = nativeext.scan(job.package:getModulesDir(), {
+		-- Cross-compiling selects the target's suffixes; a native build selects the host's.
+		exts = nativeext.extsFor(job.target and job.target.platform or nativeext.hostPlatform()),
+		rootName = job.package:getName(),
+		-- Same feature globs as the Lua half, so a feature can drop a native backend as well as the Lua driving it.
+		excludesFor = features.resolverFor(job.package),
+	})
+	if job.target?.kind ~= "web" then return files end
+
+	---@type lde.nativeext.File[]
+	const usable = {}
+	for _, file in ipairs(files) do
+		const handle = io.open(file.path, "rb")
+		const isWasm = handle ~= nil and sea.isWasm(handle:read(4) or "")
+		if handle then handle:close() end
+		if isWasm then
+			usable[#usable + 1] = file
+		else
+			-- A prebuilt library, or one left by a dependency which is gone. An app may do without it.
+			console.warning("Native library '" .. file.name .. "' was not built for the web and is left out")
+		end
+	end
+	return usable
+end
+
+---@param job lde.compile.Job
+---@param kind lde.compile.Kind
+---@return lde.compile.Native
+local function collectNative(job, kind)
+	const files = findNativeFiles(job)
+	if not kind.isLinkingNative then
+		return { link = { objects = {}, libs = {}, artifacts = {} }, libraries = files }
+	end
+	-- Linked into the program, native code needs no temporary file and no dlopen.
+	const collected = staticlib.collect(job.package, files)
+	for _, fallback in ipairs(collected.fellBack) do
+		console.warning(("Native library '%s' cannot be statically linked (%s); %s"):format(
+			fallback.name, fallback.reason, assert(kind.fallback)))
+	end
+	return { link = collected, libraries = collected.shared }
+end
+
+---@generic T
+---@param label string
+---@param category string
+---@param step fun(): T
+---@return T
+local function timed(label, category, step)
+	if not timings.active() then return step() end
+	const handle = timings.start(label, category)
+	const result, err = step()
+	timings.finish(handle)
+	return result, err
+end
+
+---@param package lde.Package
+---@param target sea.Target?
+---@param opts { shared: boolean?, isServed: boolean? }
+---@return string file
+local function produce(package, target, opts)
+	-- Before the dependencies are built, which takes long.
+	if target then
+		const canBuild, err = builder.get():checkTarget(target)
+		if not canBuild then errors.raise(err) end
+	end
+	const kind = chooseKind(target, opts.shared == true)
+	const name = package:getName()
+
+	-- The package builds after its dependencies: a build script may run them.
+	package:installDependencies()
+	timed("build " .. name, "build", || -> package:build())
+
+	---@type lde.compile.Job
+	const job = {
+		package = package,
+		target = target,
+		config = package:readConfig(),
+		exports = {},
+		isServed = opts.isServed == true,
+	}
+	const bundle = timed("bundle " .. name, "bundle", || -> kind.bundle(job))
+	const native = collectNative(job, kind)
+	const file, err = timed(kind.label, "compile", || -> kind.compile(job, bundle, native))
+	if not file then errors.raise(err, { hint = err and builder.getHint(err) }) end ---@cast file -nil
+	return file
+end
 
 ---@param package lde.Package
 ---@param targetName? string # release target to cross-compile for (e.g. "windows-x86-64"); nil = native
 ---@param opts? { shared: boolean?, isServed: boolean? } # shared: link a shared library exporting the package's `---@export` functions; isServed: a web app for `lde run`
+---@return string file
 local function compilePackage(package, targetName, opts)
-	const isShared = opts ~= nil and opts.shared == true
-	-- Resolved up front so a typo'd --target fails before any build/install work; a target matching the host is a native build.
+	-- Resolved up front so a typo'd --target fails before any build/install work.
+	---@type sea.Target?
 	local target
 	if targetName then
-		const resolved, terr = sea.getTarget(targetName)
-		if not resolved then
-			errors.raise(terr)
-		end ---@cast resolved -nil
-		target = resolved
-		if sea.isHostTarget(target) then
-			target = nil
-		end
+		const found, err = sea.getTarget(targetName)
+		if not found then errors.raise(err) end ---@cast found -nil
+		-- A target matching the host is a native build.
+		if not builder.get():isHostTarget(found) then target = found end
 	end
 
-	-- The whole pipeline (build.lua, rockspec native modules, sea.compile) reads the current target so native dependencies are built for the target, not the host.
+	-- The whole pipeline (build.lua, rockspec native modules) reads the current target so native dependencies are
+	-- built for the target, not the host.
 	toolchain.setTarget(target)
 	features.setTarget(target)
-
-	-- Cross-compiling selects the target's suffixes; a native build selects the host's.
-	const nativeExts = nativeext.extsFor(target ? target.platform : nativeext.hostPlatform())
-
-	const ok, result = pcall(function()
-		-- iOS compiles only through Xcode's SDK on a Mac; fail before building
-		-- dependencies with a message that says what the host is missing.
-		if target and target.ios and jit.os ~= "OSX" then
-			errors.raise("Cannot compile for '" .. target.name
-				.. "': iOS builds require macOS with Xcode (xcrun), but the host is " .. jit.os
-				.. ". Compile iOS targets on a macOS runner.")
-		end
-		-- The package builds after its dependencies: a build script may run them.
-		package:installDependencies()
-		const rootBuild = timings.active()
-			? timings.start("build " .. package:getName(), "build") : nil
-		package:build()
-		if rootBuild then timings.finish(rootBuild) end
-
-		if target and (target.kind == "apk" or target.kind == "aab") then
-			const bundleHandle = timings.active()
-				? timings.start("bundle " .. package:getName(), "bundle") : nil
-			-- Native libraries are not embedded in the bundle: they are linked into
-			-- libmain.so (an artifact with no recoverable objects still ships in the
-			-- APK's native library directory), so compileAPK handles them itself.
-			local bundle = bundlePackage(package, { native = false })
-			if bundleHandle then timings.finish(bundleHandle) end
-			if type(bundle) ~= "string" then
-				errors.raise("Cannot compile APK: bundle did not produce a Lua chunk")
-			end
-			assert(type(bundle) == "string")
-			local source = bundle
-
-			const config = package:readConfig()
-			const androidConfig = config.android or {}
-			local packageName = androidConfig.package
-				or ("dev.lde." .. package:getName():gsub("[^%w_]", "_"):lower())
-			const seaHandle = timings.active() ? timings.start("android apk", "compile") : nil
-			assert(target ~= nil)
-			local libs = {}
-			for _, lib in ipairs(androidConfig.libs or {}) do
-				libs[#libs + 1] = path.join(package:getDir(), lib)
-			end
-
-			---@type lde.nativeext.File[]
-			local nativeFiles = nativeext.scan(package:getModulesDir(), {
-				exts = nativeExts,
-				rootName = package:getName(),
-				excludesFor = features.resolverFor(package),
-			})
-
-			-- Link the dependency tree's native code into libmain.so, exactly as the
-			-- executable path does. An artifact with no recoverable objects keeps the
-			-- old lib/<abi> copy; report it instead of silently dropping code.
-			const staticlib = require("lde-core.package.staticlib")
-			const collected = staticlib.collect(package, nativeFiles)
-			for _, fallback in ipairs(collected.fellBack) do
-				ansi.warning("Native library '%s' cannot be statically linked (%s); it is shipped in the APK and loaded at runtime",
-					fallback.name, fallback.reason)
-			end
-
-			local modulePaths = {}
-			for _, file in ipairs(nativeFiles) do modulePaths[file.name] = file.path end
-			---@type { name: string, path: string }[]
-			local modules = {}
-			for _, fallback in ipairs(collected.fellBack) do
-				modules[#modules + 1] = { name = fallback.name, path = assert(modulePaths[fallback.name]) }
-			end
-
-			const staticLink = {
-				objects = collected.objects,
-				libs = collected.libs,
-				artifacts = collected.artifacts,
-			}
-
-			local apk = sea.compileAPK(package:getName(), source, toolchain.getCCBin(), target.name, {
-				packageName = packageName,
-				label = androidConfig.label or package:getName(),
-				versionName = config.version,
-				versionCode = androidConfig.versionCode,
-				permissions = androidConfig.permissions,
-				icon = androidConfig.icon and path.join(package:getDir(), androidConfig.icon) or nil,
-				fullscreen = androidConfig.fullscreen,
-				libs = libs,
-				dex = androidConfig.dex and path.join(package:getDir(), androidConfig.dex) or nil,
-				services = androidConfig.services,
-				providers = androidConfig.providers,
-				modules = modules,
-				staticLink = staticLink,
-			})
-			if seaHandle then timings.finish(seaHandle) end
-			return apk
-		end
-
-		if target and target.kind == "web" then
-			const source = bundlePackage(package, { raw = "source" })
-			assert(type(source) == "table")
-			const config = package:readConfig()
-			const webConfig = config.web or {}
-
-			---@type lde.nativeext.File[]
-			const nativeFiles = {}
-			for _, file in ipairs(nativeext.scan(package:getModulesDir(), {
-				exts = nativeExts,
-				rootName = package:getName(),
-				excludesFor = features.resolverFor(package),
-			})) do
-				const handle = io.open(file.path, "rb")
-				const isWasm = handle ~= nil and handle:read(4) == "\0asm"
-				if handle then handle:close() end
-				if isWasm then
-					nativeFiles[#nativeFiles + 1] = file
-				else
-					-- A prebuilt library, or one left by a dependency which is gone. An app may do without it.
-					ansi.warning("Native library '%s' was not built for the web and is left out", file.name)
-				end
-			end
-
-			const staticlib = require("lde-core.package.staticlib")
-			const collected = staticlib.collect(package, nativeFiles)
-
-			-- Natively this is an error of the loader, with the name in it. Here the module would just not be there.
-			for _, artifact in ipairs(collected.artifacts) do
-				for _, symbol in ipairs(artifact.module and {} or artifact.symbols) do
-					if symbol.name:match("^luaopen_") then
-						ansi.warning("'%s' has the function %s, but require(\"%s\") needs it to be named luaopen_%s",
-							path.basename(assert(artifact.path)), symbol.name, artifact.name, (artifact.name:gsub("[%.-]", "_")))
-					end
-				end
-			end
-
-			for _, module in ipairs(source.modules) do
-				if module.name == "web" or module.name == "webgpu" then
-					ansi.warning("The module '%s' of this app is not used: require(\"%s\") is the one of the web host", module.name, module.name)
-				end
-			end
-
-			---@type string?
-			local compiler
-			if #collected.objects > 0 then
-				require("lde-core.global.wasmcc").ensure()
-				compiler = toolchain.getCCBin()
-			end
-
-			const seaHandle = timings.active() ? timings.start("web app", "compile") : nil
-			const title = webConfig.title or package:getName()
-			const app = sea.compileWeb(source, compiler, {
-				title = title,
-				dir = package:getDir(),
-				files = webConfig.files or {},
-				staticLink = { objects = collected.objects, libs = collected.libs, artifacts = collected.artifacts },
-			})
-			require("lde-core.package.webapp").write(app,
-				{ dir = package:getDir(), title = title, description = config.description }, webConfig, opts)
-			if seaHandle then timings.finish(seaHandle) end
-			return app
-		end
-
-		if target and target.kind == "app" then
-			const bundleHandle = timings.active()
-				? timings.start("bundle " .. package:getName(), "bundle") : nil
-			-- Native code is linked into the app executable (iOS forbids loading
-			-- code at run time), so the Lua bundle carries no native libraries.
-			local bundle = bundlePackage(package, { native = false })
-			if bundleHandle then timings.finish(bundleHandle) end
-			if type(bundle) ~= "string" then
-				errors.raise("Cannot compile an iOS app: bundle did not produce a Lua chunk")
-			end
-			assert(type(bundle) == "string")
-			local source = bundle
-
-			const config = package:readConfig()
-			const iosConfig = config.ios or {}
-			const seaHandle = timings.active() ? timings.start("ios app", "compile") : nil
-			assert(target ~= nil)
-
-			---@type lde.nativeext.File[]
-			local nativeFiles = nativeext.scan(package:getModulesDir(), {
-				exts = nativeExts,
-				rootName = package:getName(),
-				excludesFor = features.resolverFor(package),
-			})
-
-			-- Link the dependency tree's native code into the app executable. iOS
-			-- cannot load libraries at run time, so an artifact with no recoverable
-			-- objects is a hard error inside collect (naming this package).
-			const staticlib = require("lde-core.package.staticlib")
-			const collected = staticlib.collect(package, nativeFiles)
-			const staticLink = {
-				objects = collected.objects,
-				libs = collected.libs,
-				artifacts = collected.artifacts,
-			}
-
-			local app = sea.compileApp(package:getName(), source, toolchain.getCCBin(), target.name, {
-				bundleId = iosConfig.bundleId,
-				displayName = iosConfig.displayName or package:getName(),
-				version = iosConfig.version or config.version,
-				build = iosConfig.build,
-				icon = iosConfig.icon and path.join(package:getDir(), iosConfig.icon) or nil,
-				plist = iosConfig.plist,
-				staticLink = staticLink,
-			})
-			if seaHandle then timings.finish(seaHandle) end
-			return app
-		end
-
-		-- Raw bytecode: sea embeds it as a blob and registers lazy preload loaders, so startup only deserializes the modules a command actually requires.
-		const bundleHandle = timings.active()
-			? timings.start("bundle " .. package:getName(), "bundle") : nil
-		---@type sea.Export[]
-		const exports = {}
-		---@type table<string, string>
-		const exportOrigin = {}
-		---@type (fun(content: string, chunkName: string): string)?
-		local transform
-		if isShared then
-			---@param content string
-			---@param chunkName string
-			transform = function(content, chunkName)
-				-- The Teal build keeps each .tl next to the .lua it generated; its annotations live only there.
-				const tealPath = chunkName:gsub("%.lua$", ".tl")
-				const tealSource = tealPath ~= chunkName and fs.read(tealPath)
-				if tealSource then
-					local transplanted, terr = exportScanner.transplant(content, tealSource, tealPath)
-					if not transplanted then errors.raise(terr) end ---@cast transplanted -nil
-					content, chunkName = transplanted, tealPath
-				end
-
-				local rewritten, found, err = exportScanner.process(content, chunkName)
-				if not rewritten or not found then errors.raise(err) end ---@cast rewritten -nil
-				---@cast found -nil
-				for _, export in ipairs(found) do
-					if exportOrigin[export.name] then
-						errors.raise("export '" .. export.name .. "' is declared twice: in "
-							.. exportOrigin[export.name] .. " and " .. chunkName)
-					end
-					exportOrigin[export.name] = chunkName
-					exports[#exports + 1] = export
-				end
-				return rewritten
-			end
-		end
-		local source = bundlePackage(package, { raw = true, transform = transform })
-		if bundleHandle then timings.finish(bundleHandle) end
-
-		if isShared and #exports == 0 then
-			errors.raise('Cannot compile a shared library: no `---@export "C"` annotations found in ' .. package:getName())
-		end
-
-		-- sea.compile throws a raw string when the main module is missing; check first so a broken project fails cleanly. Packages named "tests" skip the entry dir via the test-fixture filter, hence the name comparison in bundlePackage.
-		local mainName = source.name
-		local hasMain = false
-		for _, m in ipairs(source.modules) do
-			if m.name == mainName then hasMain = true break end
-		end
-		if not hasMain then
-			const bin = package:readConfig().bin
-			errors.raise("Cannot compile: no entry module '" .. mainName .. "' in the bundle (is "
-				.. (bin and ("src/" .. bin) or "src/init.lua") .. " present?)")
-		end
-
-		local sharedLibs = {}
-		---@type sea.StaticLink?
-		local staticLink = nil
-
-		-- Same feature globs as the Lua half of the bundle, so a feature can drop a native backend as well as the Lua driving it.
-		const nativeFiles = nativeext.scan(package:getModulesDir(), {
-			exts = nativeExts,
-			rootName = package:getName(),
-			excludesFor = features.resolverFor(package),
-		})
-
-		if isShared then
-			-- A shared library exports a C ABI to its host; its native modules keep the
-			-- extract-and-load design (their lua_* must resolve to this library's own
-			-- LuaJIT, which the POSIX link does per image).
-			for _, file in ipairs(nativeFiles) do
-				---@cast file lde.nativeext.File
-				local content = fs.read(file.path)
-				if not content then errors.raise("Could not read file: " .. file.path) end
-				table.insert(sharedLibs, { name = file.name, content = content })
-			end
-		else
-			-- Executable: link native code into the image so it needs no temp file
-			-- and no dlopen. Anything without recoverable objects keeps the old
-			-- embed+extract path, reported instead of silently dropping code.
-			const staticlib = require("lde-core.package.staticlib")
-			const collected = staticlib.collect(package, nativeFiles)
-			for _, fallback in ipairs(collected.fellBack) do
-				ansi.warning("Native library '%s' cannot be statically linked (%s); it is embedded and extracted at runtime",
-					fallback.name, fallback.reason)
-			end
-			staticLink = {
-				objects = collected.objects,
-				libs = collected.libs,
-				artifacts = collected.artifacts,
-			}
-			sharedLibs = collected.shared
-		end
-
-		-- sea.compile raises plain strings, surfaced as clean user-facing errors below, not "lde crashed".
-		const seaHandle = timings.active() ? timings.start("sea compile", "compile") : nil
-		const executable = isShared
-			? sea.compileShared(mainName, source, sharedLibs, exports, toolchain.getCCBin(), targetName)
-			: sea.compile(mainName, source, sharedLibs, toolchain.getCCBin(), targetName, { staticLink = staticLink })
-		if seaHandle then timings.finish(seaHandle) end
-		return executable
-	end)
+	const ok, result = pcall(produce, package, target, opts or {})
 	toolchain.setTarget(nil)
 	features.setTarget(nil)
 
 	if not ok then
-		local msg = tostring(result)
+		if errors.isKnown(result) then error(result, 0) end
 		-- pcall prefixes the error with its chunk position; strip it like the test framework does.
-		msg = (msg:gsub('^%[string "[^"]*"%]:%d+: ', "", 1))
-		msg = (msg:gsub("^@[^:]+:%d+: ", "", 1))
-		errors.raise(msg)
-	end ---@cast result -nil
+		const message = tostring(result):gsub('^%[string "[^"]*"%]:%d+: ', "", 1):gsub("^@[^:]+:%d+: ", "", 1)
+		errors.raise(message)
+	end
 	return result
 end
 

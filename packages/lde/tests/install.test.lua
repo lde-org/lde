@@ -117,7 +117,7 @@ end)
 
 	local ok, out = ldecli({ "--tree", treeDir, "install", "mytool", "--path", toolDir })
 	test.truthy(ok, "lde install --path failed: " .. tostring(out))
-	test.includes(out or "", "Installed tool")
+	test.includes(out or "", "+ ")
 
 	local wrapper = wrapperPath(treeDir, "mytool")
 	test.truthy(fs.exists(wrapper), "wrapper not written")
@@ -135,7 +135,7 @@ test.skipIf(jit.os == "Windows" or env.var("ANDROID_ROOT") ~= nil)("install --gi
 
 	local ok, out = ldecli({ "--tree", treeDir, "install", "gittool", "--git", repoDir })
 	test.truthy(ok, "lde install --git failed: " .. tostring(out))
-	test.includes(out or "", "Installed tool")
+	test.includes(out or "", "+ ")
 
 	local wrapper = wrapperPath(treeDir, "gittool")
 	test.truthy(fs.exists(wrapper), "wrapper not written")
@@ -166,7 +166,7 @@ test.it("uninstall removes the tool wrapper", function()
 
 	local ok2, out2 = ldecli({ "--tree", treeDir, "uninstall", "rmtool" })
 	test.truthy(ok2, "lde uninstall failed: " .. tostring(out2))
-	test.includes(out2 or "", "Uninstalled tool")
+	test.includes(out2 or "", "- rmtool")
 	test.falsy(fs.exists(wrapper), "wrapper should be removed")
 
 	-- Uninstalling again reports it as not installed.
@@ -181,7 +181,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("install rocks:<name> installs a too
 
 	local ok, out = ldecli({ "--tree", treeDir, "install", "rocks:moonscript" })
 	assert(ok, "lde install rocks:moonscript failed: " .. tostring(out))
-	test.includes(out or "", "Installed tool")
+	test.includes(out or "", "+ ")
 
 	local wrapper = wrapperPath(treeDir, "moonscript")
 	assert(fs.exists(wrapper), "wrapper not written")
@@ -270,8 +270,8 @@ build:write("init.lua", "return {}")
 		"build.lua output must be hidden by default: " .. stdout)
 	-- Compact install output is a single summary line, on stderr — stdout stays
 	-- clean so the caller can capture or `eval` the program's own output.
-	test.includes(stderr, "packages installed")
-	test.falsy(stdout:find("packages installed", 1, true),
+	test.includes(stderr, "✓ Installed 1 package ")
+	test.falsy(stdout:find("Installed ", 1, true),
 		"install progress must not pollute stdout: " .. stdout)
 	test.falsy(stderr:find("✓ noisy%-dep", 1, true),
 		"no per-dependency lines in compact mode: " .. stderr)

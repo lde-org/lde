@@ -1,7 +1,7 @@
 const path = require("path")
 const fs = require("fs")
 const util = require("util")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const errors = require("lde-core.error")
 
@@ -220,7 +220,7 @@ local function initPackage(dir, opts)
 	if not isInsideGitRepo(dir) then
 		local repo = git2().init(dir)
 		if not repo then
-			ansi.printf("{yellow}Warning: failed to initialize git repository")
+			console.warning("Failed to create a git repository")
 		end
 	end
 

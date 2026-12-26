@@ -21,6 +21,7 @@ const sleep = require("util.system").sleep
 ---@field prefix string # scratch directory name prefix under the temp dir
 ---@field argvFor fun(item: any, resultFile: string): string[]
 ---@field spawnErrorResult fun(item: any, err: string?): table # JSON body written when the child cannot start
+---@field tick (fun())? # Called while waiting.
 ---@field onDone fun(item: any, decoded: table?, output: string, exitCode: number?)
 
 const childPool = {}
@@ -79,7 +80,10 @@ function childPool.run(opts)
 	while #running > 0 do
 		reapFinished()
 		while next <= #opts.items and #running < opts.jobs do startNext() end
-		if #running > 0 then sleep(opts.pollMs) end
+		if #running > 0 then
+			if opts.tick then opts.tick() end
+			sleep(opts.pollMs)
+		end
 	end
 
 	fs.rmdir(scratch)

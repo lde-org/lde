@@ -5,15 +5,6 @@ const errors = require("lde-core.error")
 
 const features = require("lde-core.package.features")
 
----@param depth integer
----@return ansi.Color
-local function depthColor(depth)
-	const slot = depth % 3
-	if slot == 0 then return "yellow" end
-	if slot == 1 then return "magenta" end
-	return "cyan"
-end
-
 --- Shared with the resolver so `lde tree` can never disagree with an install.
 ---@param defs table<string, lde.Package.Config.FeatureDefinition>?
 local function enabledOptionals(defs)
@@ -27,7 +18,7 @@ end
 ---@return lde.Package.Config.Dependency
 local function mergeLocked(info, locked, name)
 	const entry = locked[name]
-	if not entry then return info end
+	if not entry or info.path then return info end
 	local merged = {}
 	for k, v in pairs(info) do merged[k] = v end
 	for k, v in pairs(entry) do
@@ -85,6 +76,15 @@ local function collectRelevant(pkg, target, locked, chain, inChain, relevant)
 	end
 end
 
+---@param dependency lde.Package.Config.Dependency
+---@return string
+local function describe(dependency)
+	if dependency.path then return dependency.path end
+	const place = dependency.luarocks and "luarocks"
+		or (dependency.git or dependency.archive or ""):gsub("^https?://", ""):gsub("%.git$", "")
+	return (dependency.version and dependency.version .. "  " or "") .. place
+end
+
 ---@param args clap.Args
 local function tree(args)
 	local whyName = args:option("why")
@@ -109,7 +109,7 @@ local function tree(args)
 		collectRelevant(pkg, whyName, locked, { rootName }, { [rootName] = true }, relevant)
 		if not relevant[whyName] then
 			errors.raise("'" .. whyName .. "' is not a dependency of " .. rootName, {
-				hint = "Run `lde sync` first — transitive dependencies are resolved from the lockfile.",
+				hint = "Run `lde sync` first: transitive dependencies are resolved from the lockfile.",
 			})
 		end
 	end
@@ -124,27 +124,9 @@ local function tree(args)
 	local function printTree(pkg, displayName, cfg, depth, prefix, isLast, inChain)
 		local connector = depth == 0 ? "" : isLast ? "└── " : "├── "
 		local name = displayName or pkg:getName()
-		-- With --why, everything off the root->target path is dimmed.
-		local color = (not relevant or relevant[name]) and depthColor(depth) or "gray"
-		local rendered = ansi.colorize(color, name)
-
-		if cfg then
-			local desc
-			if cfg.git then
-				desc = "git: " .. cfg.git
-			elseif cfg.path then
-				desc = "path: " .. cfg.path
-			elseif cfg.luarocks then
-				desc = "luarocks: " .. cfg.luarocks
-			elseif cfg.archive then
-				desc = "archive: " .. cfg.archive
-			else
-				desc = "version: " .. (cfg.version or "?")
-			end
-			ansi.printf("%s%s%s {gray}(%s)", prefix, connector, rendered, desc)
-		else
-			ansi.printf("%s%s%s", prefix, connector, rendered)
-		end
+		-- With --why, what is not on the way to it is gray.
+		local rendered = relevant and not relevant[name] and ansi.colorize("gray", name) or name
+		print(prefix .. ansi.colorize("gray", connector) .. rendered .. (cfg and "  " .. ansi.colorize("gray", describe(cfg)) or ""))
 
 		local childPrefix = depth == 0 ? "" : prefix .. (isLast ? "    " : "│   ")
 
@@ -156,21 +138,25 @@ local function tree(args)
 
 		const enabled = enabledOptionals(features.of(pkg))
 
+		---@param last boolean
+		---@param name string
+		---@param why string
+		local function leaf(last, name, why)
+			print(childPrefix .. ansi.colorize("gray", last and "└── " or "├── ") .. name .. "  " .. ansi.colorize("gray", why))
+		end
+
 		for i, dep in ipairs(deps) do
 			const last = i == #deps
 			local info = dep.info
 
 			if info.optional and not enabled[dep.name] then
-				local treeChar = last ? "└── " : "├── "
-				ansi.printf("%s%s{gray}%s {gray}(optional, skipped on %s)", childPrefix, treeChar, dep.name, jit.os)
+				leaf(last, dep.name, "optional, not used on " .. jit.os)
 			else
 				local depPkg, derr = openDep(pkg, dep.name, info)
 				if not depPkg then
-					local treeChar = last ? "└── " : "├── "
-					local why = derr or "not installed yet — run `lde sync`"
-					ansi.printf("%s%s{red}%s {gray}(%s)", childPrefix, treeChar, dep.name, why)
+					leaf(last, ansi.colorize("red", dep.name), derr or "not installed, run `lde sync`")
 				elseif inChain[path.normalize(depPkg:getDir())] then
-					ansi.printf("%s%s%s {gray}(depends on itself, shown above)", childPrefix, last ? "└── " : "├── ", dep.name)
+					leaf(last, dep.name, "depends on itself, shown above")
 				else
 					const dir = path.normalize(depPkg:getDir())
 					inChain[dir] = true

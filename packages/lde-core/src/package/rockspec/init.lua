@@ -3,7 +3,7 @@
 --- custom luarocks-build-* backend).
 
 const rocked = require("rocked")
-const sea = require("sea")
+const builder = require("lde-core.builder")
 const addRockspecDependencies = require("lde-core.rocks.dependencies")
 const dirs = require("lde-core.global.dirs")
 const Package = require("lde-core.package")
@@ -291,7 +291,7 @@ local function openRockspec(dir, rockspecPath)
 
 		const modulesDir = path.dirname(outputDir)
 		const makePath = vars.makePathFn()
-		const luajitPath = sea.getLuajitPath(nil, toolchain.getTarget())
+		const luajitPath = assert(builder.get():getLuajitPath(toolchain.getTarget()))
 		const stdVars = vars.standard(modulesDir, luajitPath, makePath)
 		for k, v in pairs(extVars) do stdVars[k] = v end
 

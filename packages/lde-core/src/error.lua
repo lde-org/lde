@@ -67,21 +67,17 @@ end
 ---@param trace string? # traceback string captured by the boundary
 function M.show(err, trace)
 	const ansi = require("ansi")
+	const console = require("lde-core.console")
 
 	if M.isKnown(err) then
-		ansi.error("%s", stripLoaderFrame(err.message))
-		if err.hint then
-			ansi.tip("%s", err.hint)
-		end
+		console.error(stripLoaderFrame(err.message))
+		if err.hint then console.hint(err.hint) end
 		os.exit(err.code or 1)
 	end
 
-	ansi.eprintf("{bold}{red}lde crashed.{reset}")
-	ansi.eprintf("{reset}")
-	ansi.eprintf("{red}This is a bug in lde{reset} ({gray}v%s{reset}). Please file an issue at:", require("lde-core.version"))
-	ansi.eprintf("{cyan}https://github.com/lde-org/lde/issues/new")
-	ansi.eprintf("{reset}")
-	ansi.eprintf("{gray}%s", trace or tostring(err))
+	console.error("lde crashed. This is a bug in lde " .. require("lde-core.version"))
+	console.hint("Please report it, with the lines below: https://github.com/lde-org/lde/issues/new")
+	io.stderr:write("\n", ansi.colorize("gray", trace or tostring(err)), "\n")
 	os.exit(2)
 end
 

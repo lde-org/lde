@@ -105,7 +105,7 @@ test.it("profile report prints VM state and hotspot sections", function()
 	-- The report is suppressed while quiet (the suite runs quiet); flip quiet
 	-- off so the report content can be captured and asserted.
 	lde.isVerbose, lde.isQuiet = true, false
-	local ok = lde.runtime.executeFile(script, { profile = true })
+	local ok = lde.runtime.executeFile(script, { profiling = { cpu = true } })
 	io.write = oldWrite
 	lde.isVerbose, lde.isQuiet = oldIsVerbose, oldIsQuiet
 

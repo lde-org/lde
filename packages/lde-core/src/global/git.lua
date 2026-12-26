@@ -1,13 +1,12 @@
 --- Git cache: clone/checkout, host tarball downloads, ref resolution.
 
+const progress = require("lde-core.progress")
 const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
 const path = require("path")
-const ansi = require("ansi")
 const util = require("util")
 
 const errors = require("lde-core.error")
-const verbosity = require("lde-core.verbosity")
 const dirs = require("lde-core.global.dirs")
 const sha256 = require("lde-core.util.sha256")
 const consts = require("lde-core.global.consts")
@@ -59,7 +58,7 @@ end
 ---@param expectedSha256 string? # of the tarball, as it was published
 local function downloadTarball(url, commit, hostType, repoDir, label, expectedSha256)
 	local tarballUrl = buildTarballUrl(url, commit, hostType)
-	local bar = verbosity.isVerbose ? ansi.progress("Downloading " .. label) : nil
+	const activity = progress.start(label, { info = "downloading" })
 	-- mkdirAll: namespaced names nest the cache dir (git/ns/pkg-<commit>).
 	fs.mkdirAll(repoDir)
 
@@ -68,15 +67,13 @@ local function downloadTarball(url, commit, hostType, repoDir, label, expectedSh
 	local archiveFile = repoDir .. ".archive" .. uniqueSuffix()
 
 	local dlOpts = { timeout = consts.DOWNLOAD_TIMEOUT }
-	if bar then
-		dlOpts.progress = ansi.downloadProgress(bar)
-	end
+	dlOpts.progress = activity:onDownload()
 
 	local ok, dlErr = curl().download(tarballUrl, archiveFile, dlOpts)
 	if not ok then
 		fs.rmdir(repoDir)
 		fs.delete(archiveFile)
-		if bar then bar:fail("Downloading " .. label) end
+		activity:finish()
 		errors.raise("Failed to download " .. tarballUrl .. ": " .. (dlErr or ""))
 	end
 
@@ -85,7 +82,7 @@ local function downloadTarball(url, commit, hostType, repoDir, label, expectedSh
 		if not content or sha256.sumhexa(content) ~= expectedSha256:lower() then
 			fs.rmdir(repoDir)
 			fs.delete(archiveFile)
-			if bar then bar:fail("Downloading " .. label) end
+			activity:finish()
 			errors.raise("SHA-256 check for " .. (tarballUrl or url) .. " has failed; the source changed after it was published.")
 		end
 	end
@@ -99,20 +96,20 @@ local function downloadTarball(url, commit, hostType, repoDir, label, expectedSh
 	if not ok2 then
 		fs.rmdir(tmpDir)
 		fs.rmdir(repoDir)
-		if bar then bar:fail("Downloading " .. label) end
+		activity:finish()
 		errors.raise("Failed to extract " .. label .. ": " .. (err2 or ""))
 	end
 
 	if not fs.move(tmpDir, repoDir) then
 		fs.rmdir(tmpDir)
 		if not fs.exists(repoDir) then
-			if bar then bar:fail("Downloading " .. label) end
+			activity:finish()
 			errors.raise("Failed to move extracted repo into " .. repoDir)
 		end
 	end
 
 	M.markGitRepoCached(repoDir)
-	if bar then bar:done("Downloaded " .. label) end
+	activity:finish("Downloaded " .. label)
 end
 
 --- Builds the cache directory name for a git repo: <name>-<commit>.
@@ -152,10 +149,10 @@ end
 ---@param repoUrl string
 ---@param repoDir string
 ---@param branch string?
----@param progress fun(stats: table)?
+---@param onProgress fun(stats: table)?
 ---@return any? repo
 ---@return string? err
-local function shallowClone(repoUrl, repoDir, branch, progress)
+local function shallowClone(repoUrl, repoDir, branch, onProgress)
 	-- Namespaced repo names nest the cache dir (git/ns/pkg-<commit>); libgit2
 	-- does not create missing parents, so make sure they exist up front.
 	local parent = path.dirname(repoDir)
@@ -170,15 +167,15 @@ local function shallowClone(repoUrl, repoDir, branch, progress)
 	const tmpDir = repoDir .. ".tmp" .. uniqueSuffix()
 	fs.rmdir(tmpDir)
 
-	local repo, err = git2().clone(repoUrl, tmpDir, branch, 1, progress)
+	local repo, err = git2().clone(repoUrl, tmpDir, branch, 1, onProgress)
 	if not repo and branch then
-		repo, err = git2().clone(repoUrl, tmpDir, nil, 1, progress)
+		repo, err = git2().clone(repoUrl, tmpDir, nil, 1, onProgress)
 	end
 	if not repo and err and err:find("shallow", 1, true) then
 		-- Only reachable when every shallow attempt failed for lack of shallow
 		-- support, which also means checkout_branch was moot — a plain full
 		-- clone works and the caller pins the exact commit afterwards.
-		repo, err = git2().clone(repoUrl, tmpDir, nil, nil, progress)
+		repo, err = git2().clone(repoUrl, tmpDir, nil, nil, onProgress)
 	end
 	if not repo then
 		fs.rmdir(tmpDir)
@@ -205,10 +202,10 @@ end
 ---@param repoUrl string
 ---@param commit string
 ---@param branch string?
----@param progress fun(stats: table)?
-function M.cloneDir(repoName, repoUrl, commit, branch, progress)
+---@param onProgress fun(stats: table)?
+function M.cloneDir(repoName, repoUrl, commit, branch, onProgress)
 	local repoDir = M.getGitRepoDir(repoName, commit)
-	local repo, err = shallowClone(repoUrl, repoDir, branch, progress)
+	local repo, err = shallowClone(repoUrl, repoDir, branch, onProgress)
 	if not repo then return nil, err end
 	local ok, cerr = repo:checkout(commit)
 	if not ok then return nil, cerr end
@@ -280,27 +277,20 @@ function M.getOrInitGitRepo(repoName, repoUrl, branch, commit, isOffline, expect
 			errors.raise("Cannot verify the published SHA-256 for '" .. repoName
 				.. "': this host has no archive endpoint, only git clone")
 		else
-			local progress
-			local bar = verbosity.isVerbose ? ansi.progress("Cloning " .. repoName) : nil
-			if bar then
-				local totalObjs = 0
-				progress = function(stats)
-					if stats.total_objects > 0 then
-						totalObjs = stats.total_objects
-					end
-					local ratio = totalObjs > 0 ? stats.indexed_objects / totalObjs : nil
-					local info = totalObjs > 0
-						and string.format("%d/%d objects", stats.indexed_objects, totalObjs)
-						or string.format("%d objects, %s", stats.received_objects, ansi.formatBytes(stats.received_bytes))
-					bar:update(ratio, info)
+			const activity = progress.start(repoName, { info = "cloning" })
+			local function onProgress(stats)
+				if stats.total_objects > 0 then
+					activity:update({ done = stats.indexed_objects, total = stats.total_objects })
+				else
+					activity:update({ done = tonumber(stats.received_bytes), isBytes = true })
 				end
 			end
-			local ok, err = M.cloneDir(repoName, repoUrl, commit, branch, progress)
+			local ok, err = M.cloneDir(repoName, repoUrl, commit, branch, onProgress)
 			if not ok then
-				if bar then bar:fail("Cloning " .. repoName) end
+				activity:finish()
 				errors.raise("Failed to clone git repository: " .. err)
 			end
-			if bar then bar:done("Cloned " .. repoName) end
+			activity:finish("Cloned " .. repoName)
 		end
 	end
 

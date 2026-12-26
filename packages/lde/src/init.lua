@@ -26,7 +26,7 @@ const treeOverride = args:option("tree")
 -- Separate so the --version path can apply -C/--tree; heavy modules load lazily.
 local function applyOverrides()
 	if cwdOverride then
-		const ansi = require("ansi")
+		const errors = require("lde-core.error")
 		local env = require("env")
 		local fs = require("fs")
 		local path = require("path")
@@ -35,10 +35,7 @@ local function applyOverrides()
 		if not cwd then
 			-- nil cwd = the process's cwd was deleted; only an absolute -C still works.
 			if not path.isAbsolute(cwdOverride) then
-				ansi.printf(
-					"{red}error{gray}:{reset} Current working directory no longer exists (it may have been deleted); use an absolute path with -C or cd to an existing directory"
-				)
-				os.exit(1)
+				errors.show(errors.new("Current working directory no longer exists (it may have been deleted); use an absolute path with -C or cd to an existing directory"))
 			end
 
 			requestedCwd = path.normalize(cwdOverride)
@@ -46,13 +43,11 @@ local function applyOverrides()
 			requestedCwd = path.resolve(cwd, cwdOverride)
 		end
 		if not fs.isdir(requestedCwd) then
-			ansi.printf("{red}error{gray}:{reset} Directory does not exist: %s", requestedCwd)
-			os.exit(1)
+			errors.show(errors.new("Directory does not exist: " .. requestedCwd))
 		end
 
 		if not env.chdir(requestedCwd) then
-			ansi.printf("{red}error{gray}:{reset} Failed to change directory: %s", requestedCwd)
-			os.exit(1)
+			errors.show(errors.new("Failed to change directory: " .. requestedCwd))
 		end
 	end
 	if treeOverride then

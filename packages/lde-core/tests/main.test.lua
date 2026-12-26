@@ -66,7 +66,7 @@ test.it("runtime.executeFile supports profiling", function()
 	]])
 
 	local ok, _ = lde.runtime.executeFile(scriptPath, {
-		profile = true
+		profiling = { cpu = true }
 	})
 	test.truthy(ok)
 end)
@@ -187,7 +187,7 @@ test.it("runFile: cwd is the package directory", function()
 	]])
 
 	local pkg = assert(lde.Package.open(dir))
-	local ok, _ = pkg:runFile(nil, {})
+	local ok, _ = pkg:runFile()
 	test.truthy(ok)
 	-- sentinel file should be relative to the package dir, not cwd of the test runner
 	test.truthy(fs.exists(path.join(dir, "cwd-sentinel.txt")))
@@ -270,7 +270,7 @@ test.it("runFile: uses bin as default entry point when set", function()
 	fs.write(path.join(srcDir, "cli.lua"), 'return true')
 
 	local pkg = assert(lde.Package.open(dir))
-	local ok, _ = pkg:runFile(nil, {})
+	local ok, _ = pkg:runFile()
 	test.truthy(ok)
 end)
 
@@ -290,7 +290,7 @@ test.it("runFile: falls back to init.lua when bin is not set", function()
 	fs.write(path.join(srcDir, "init.lua"), 'return true')
 
 	local pkg = assert(lde.Package.open(dir))
-	local ok, _ = pkg:runFile(nil, {})
+	local ok, _ = pkg:runFile()
 	test.truthy(ok)
 end)
 
@@ -328,8 +328,8 @@ build = {
 	if jit.os ~= "Windows" then
 		-- installed bins are executable (LuaRocks' exec perms), so the spawned
 		-- script's exit status decides the run result.
-		test.truthy(pkg:runFile(nil, { "ok" }), "the script must run and exit 0")
-		test.falsy(pkg:runFile(nil, { "fail" }), "a non-zero exit must fail the run")
+		test.truthy(pkg:runFile(nil, { args = { "ok" } }), "the script must run and exit 0")
+		test.falsy(pkg:runFile(nil, { args = { "fail" } }), "a non-zero exit must fail the run")
 	end
 end)
 
@@ -355,7 +355,7 @@ test.it("runFile: an extensionless Lua bin still runs on the lde runtime", funct
 	fs.write(path.join(srcDir, "tool"), "return true")
 
 	local pkg = assert(lde.Package.open(dir))
-	const ok, runErr = pkg:runFile(nil, {})
+	const ok, runErr = pkg:runFile()
 	test.truthy(ok, runErr)
 end)
 
@@ -685,7 +685,7 @@ test.it("runFile: errors with a clear message when package has no bin and no ini
 	fs.write(path.join(srcDir, "lib.lua"), 'return {}')
 
 	local pkg = assert(lde.Package.open(dir))
-	local ok, err = pkg:runFile(nil, {})
+	local ok, err = pkg:runFile()
 	test.falsy(ok)
 	test.includes(err, "no runnable entry point")
 	test.includes(err, "no-entrypoint")

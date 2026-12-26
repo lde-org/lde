@@ -1,4 +1,5 @@
 const ansi = require("ansi")
+const console = require("lde-core.console")
 const semver = require("semver")
 const luarocks = require("luarocks")
 const rocksClient = require("lde-core.rocks.client")
@@ -14,14 +15,25 @@ local function outdated(_args)
 	end ---@cast pkg -nil
 
 	const deps = pkg:getDependencies()
-	local found = false
+	const rows = {} ---@type string[][]
+
+	---@param name string
+	---@param current string
+	---@param latest string
+	---@param source string?
+	local function add(name, current, latest, source)
+		rows[#rows + 1] = {
+			name, ansi.colorize("gray", current) .. " → " .. ansi.colorize("green", latest),
+			ansi.colorize("gray", source or ""),
+		}
+	end
 
 	for name, depInfo in pairs(deps) do
 		if depInfo.luarocks then
 			-- Compare against the version pinned in the lockfile (the archive URL), not the rockspec constraint (">= 1.6").
 			local manifest, merr = rocksClient.getManifest()
 			if not manifest then
-				ansi.printf("{red}%s: %s", name, merr)
+				console.warning(name .. ": " .. (merr or "unknown error"))
 				goto continue
 			end
 
@@ -38,14 +50,13 @@ local function outdated(_args)
 			end
 
 			if latest and current and latest ~= current then
-				ansi.printf("{yellow}%s{reset}  {gray}%s{reset} → {green}%s {gray}(luarocks)", name, current, latest)
-				found = true
+				add(name, current, latest, "luarocks")
 			end
 		elseif depInfo.version then
 			registry.syncRegistry()
 			const portfile, rerr = registry.lookupRegistryPackage(depInfo.name or name)
 			if not portfile then
-				ansi.printf("{red}%s: %s", name, rerr)
+				console.warning(name .. ": " .. (rerr or "unknown error"))
 				goto continue
 			end
 
@@ -58,15 +69,17 @@ local function outdated(_args)
 			end
 
 			if latest ~= current then
-				ansi.printf("{yellow}%s{reset}  {gray}%s{reset} → {green}%s", name, current, latest)
-				found = true
+				add(name, current, latest)
 			end
 		end
 		::continue::
 	end
 
-	if not found then
-		ansi.printf("{green}All dependencies are up to date.")
+	if #rows == 0 then
+		console.success("Up to date")
+	else
+		table.sort(rows, |a, b| -> a[1] < b[1])
+		console.table(rows)
 	end
 end
 

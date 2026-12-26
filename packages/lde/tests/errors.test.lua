@@ -106,15 +106,15 @@ test.it("run error caret sits directly under the failing line", function()
 	local i = 0
 	for line in text:gmatch("[^\n]+") do
 		i += 1
-		if line:match("^3 | foo%(%)") then incidentIdx = i end
-		if line:match("^%s*%^%^%^") then caretIdx = i end
+		if line:match("^3 │ foo%(%)") then incidentIdx = i end
+		if line:match("^%s*│%s*%^%^%^") then caretIdx = i end
 	end
 	test.truthy(incidentIdx ~= nil, "incident line must be shown in the snippet")
 	test.truthy(caretIdx ~= nil, "caret must be shown in the snippet")
 	test.equal(caretIdx, incidentIdx + 1, "caret must sit on the line directly under the incident")
 	-- The context window must continue below the caret, proving the caret was
 	-- inserted after the failing line rather than appended after the window.
-	test.truthy(text:find("5 | local i = 1", 1, true) ~= nil, "trailing context must still be shown")
+	test.truthy(text:find("5 │ local i = 1", 1, true) ~= nil, "trailing context must still be shown")
 end)
 
 test.it("run error in a package maps target/<name> back to src/", function()
@@ -166,10 +166,10 @@ test.it("syntax errors render a snippet instead of the loader frame", function()
 
 	-- The snippet: the failing line, plus a caret line ('<eof>' errors point at
 	-- the end of the last line rather than the first token).
-	test.truthy(text:find("2 | local b = ", 1, true) ~= nil, "snippet must show the failing line")
+	test.truthy(text:find("2 │ local b = ", 1, true) ~= nil, "snippet must show the failing line")
 	local caretLine = false
 	for line in text:gmatch("[^\n]+") do
-		if line:match("^%s*%^+%s*$") then caretLine = true end
+		if line:match("^%s*│%s*%^+%s*$") then caretLine = true end
 	end
 	test.truthy(caretLine, "snippet must show a caret line")
 	test.falsy(text:find("stack traceback", 1, true), "raw traceback leaked for a syntax error")

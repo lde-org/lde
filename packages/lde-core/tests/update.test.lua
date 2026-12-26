@@ -119,7 +119,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("updateDependencies re-pins a git de
 
 	local results = pkg:updateDependencies()
 	test.equal(results["update-move"].updated, true)
-	test.includes(results["update-move"].message, "->")
+	test.includes(results["update-move"].message, "→")
 
 	local afterLockfile = assert(pkg:readLockfile())
 	const afterDep = assert(afterLockfile:getDependency("update-move"))

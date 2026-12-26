@@ -1,5 +1,5 @@
 const json = require("json")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 const fs = require("fs")
 local path = require("path")
 const semver = require("semver")
@@ -154,7 +154,7 @@ local function addOne(rawName, opts)
 	const existing = dependencyTable[name]
 	if existing then
 		if not registryVersion and not depType then
-			ansi.warning("Dependency already exists: %s", name)
+			console.warning("'" .. name .. "' is a dependency already")
 			return
 		end
 
@@ -174,7 +174,6 @@ local function addOne(rawName, opts)
 	local depSourceDir
 	---@type lde.Lockfile.GitDependency?
 	local gitLockEntry
-	local verb = isUpdate ? "Updated" : "Added"
 	if depType == "path" then
 		dep = { path = depValue }
 		depSourceDir = path.resolve(p.dir, path.normalize(depValue --[[@as string]]))
@@ -220,8 +219,6 @@ local function addOne(rawName, opts)
 		end
 
 		dep = { luarocks = name, version = pinnedVersion or nil }
-		ansi.printf("{green}%s luarocks %s: %s{reset}%s", verb, isDevelopment ? "dev dependency" : "dependency", name,
-			pinnedVersion ? ansi.format(" ({cyan}version: %s{reset})", pinnedVersion) : "")
 	else
 		registry.syncRegistry()
 
@@ -262,11 +259,6 @@ local function addOne(rawName, opts)
 		end
 
 		dep = { version = storedVersion }
-		ansi.printf("{green}%s %s: %s{reset} ({cyan}version: %s{reset})", verb, isDevelopment and "dev dependency" or "dependency", name, storedVersion)
-	end
-
-	if depType then
-		ansi.printf("{green}%s %s: %s{reset} ({cyan}%s: %s{reset})", verb, isDevelopment and "dev dependency" or "dependency", name, depType, depValue)
 	end
 
 	-- Explicit features on an existing entry are the user's choice and survive a
@@ -303,6 +295,12 @@ local function addOne(rawName, opts)
 	lockfile:save()
 
 	fs.delete(path.join(p:getModulesDir(), ".installed"))
+
+	const facts = {} ---@type string[]
+	facts[#facts + 1] = dep.git or dep.path or dep.luarocks and "luarocks" or nil
+	if isDevelopment then facts[#facts + 1] = "dev" end
+	const report = isUpdate and console.changed or console.added
+	report(name .. (dep.version and " " .. dep.version or ""), #facts > 0 and table.concat(facts, "  ") or nil)
 end
 
 ---@param args clap.Args

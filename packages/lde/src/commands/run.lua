@@ -1,7 +1,7 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const errorsnippet = require("lde.util.errorsnippet")
 
@@ -28,8 +28,8 @@ end
 ---@param name string?
 ---@param scriptArgs string[]
 ---@param mode "hot"|"watch"
----@param jitDiag boolean? # install JIT diagnostics (live trace-abort warnings)
-local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
+---@param hasJitDiagnostics boolean? # tell about trace aborts while it runs
+local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, hasJitDiagnostics)
 	if not pkg then
 		if not name or not fs.exists(name) then
 			errors.raise(pkgErr or "No script file given")
@@ -54,9 +54,7 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 			end,
 			createState = function()
 				local st, g, cleanup = runtime.createState({ args = args, cwd = env.cwd() })
-				if jitDiag then
-					require("lde-core.jitdiag").install(st, { cwd = env.cwd() })
-				end
+				if hasJitDiagnostics then require("lde-core.profiling").watchAborts(st) end
 				return st, g, cleanup
 			end,
 		})
@@ -79,14 +77,14 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 			errors.raise(("Failed to watch: %s"):format(watchDir))
 		end
 
-		ansi.printf("{cyan}Watching %s for changes...", watchDir)
+		console.info("Watching " .. console.path(watchDir))
 		while true do
 			local ok, err = pkg:runScript(name, nil, scriptArgs)
 			if not ok then
-				ansi.printf("{red}Error: %s", err or "Script exited with a non-zero exit code")
+				console.error(err or "The script failed")
 			end
 			watcher.wait()
-			ansi.printf("{cyan}Change detected, restarting...")
+			console.info("Restarting")
 		end
 	end
 
@@ -134,18 +132,43 @@ local function runWithWatcher(pkg, pkgErr, name, scriptArgs, mode, jitDiag)
 		preReload = mode == "hot" ? function()
 			local ok, err = pcall(pkg.build, pkg)
 			if not ok then
-				ansi.printf("{red}Build failed: %s", tostring(err))
+				console.error("The build failed: " .. errors.message(err))
 			end
 			return ok
 		end : nil,
 		createState = function()
 			local st, g, cleanup = pkg:createState({ args = args, cwd = pkg:getDir() })
-			if jitDiag then
-				require("lde-core.jitdiag").install(st, { cwd = pkg:getDir() })
-			end
+			if hasJitDiagnostics then require("lde-core.profiling").watchAborts(st) end
 			return st, g, cleanup
 		end,
 	})
+end
+
+--- A file which has a name by default, for when only the flag is given.
+---@param args clap.Args
+---@param name string
+---@param default string
+---@return string?
+local function fileOption(args, name, default)
+	return args:option(name) or (args:flag(name) and default or nil)
+end
+
+---@param args clap.Args
+---@return lde.ProfilingOptions? profiling # nothing if none of it was asked for
+---@return boolean isSampling # whether it is more than JIT diagnostics
+local function profilingOptions(args)
+	---@type lde.ProfilingOptions
+	const options = {
+		cpu = args:flag("profile"),
+		flamegraph = fileOption(args, "flamegraph", "profile.html"),
+		json = fileOption(args, "json", "profile.json"),
+		memoryGraph = fileOption(args, "memgraph", "memory.html"),
+		memory = args:flag("memprof"),
+		jit = args:flag("jit"),
+	}
+	if options.memoryGraph then options.memory = true end
+	const isSampling = options.cpu or options.memory or options.flamegraph ~= nil or options.json ~= nil
+	return (isSampling or options.jit) and options or nil, isSampling
 end
 
 ---@param args clap.Args
@@ -156,23 +179,13 @@ local function run(args)
 	local name = nil ---@type string?
 	const hot = args:flag("hot")
 	local watch = args:flag("watch")
-	local profile = args:flag("profile")
-	local flamegraph = args:option("flamegraph")
-	if not flamegraph and args:flag("flamegraph") then flamegraph = "profile.html" end
-	local profileJson = args:option("json")
-	if not profileJson and args:flag("json") then profileJson = "profile.json" end
-	-- Allocation sites, leak suspects and retained bytes; --memgraph also writes them over time as HTML.
-	local memgraph = args:option("memgraph")
-	if not memgraph and args:flag("memgraph") then memgraph = "memory.html" end
-	local memprof = args:flag("memprof") or memgraph ~= nil
-	-- JIT diagnostics (LuaJIT -jv style): report trace aborts with source locations and reasons.
-	local jitDiag = args:flag("jit")
+	const profiling, isSampling = profilingOptions(args)
 
 	const target, port = args:option("target"), args:option("port")
 	if target then
 		if target ~= "web" then
 			errors.raise("Cannot run a program for " .. target .. " here. Only web can be run: `lde run --target web`.")
-		elseif hot or profile or flamegraph or profileJson or memprof or jitDiag then
+		elseif hot or profiling then
 			errors.raise("--target web cannot be combined with --hot, --jit or the profilers")
 		elseif not pkg then
 			errors.raise(pkgErr)
@@ -186,7 +199,7 @@ local function run(args)
 		errors.raise("--port is for the web server of --target web")
 	end
 
-	if (hot or watch) and (profile or flamegraph or profileJson or memprof) then
+	if (hot or watch) and isSampling then
 		errors.raise("--profile/--flamegraph/--json/--memprof/--memgraph cannot be combined with --hot or --watch")
 	end
 
@@ -205,7 +218,7 @@ local function run(args)
 	end
 
 	if hot or watch then
-		runWithWatcher(pkg, pkgErr, name, scriptArgs, hot and "hot" or "watch", jitDiag)
+		runWithWatcher(pkg, pkgErr, name, scriptArgs, hot and "hot" or "watch", profiling and profiling.jit)
 		return
 	end
 
@@ -214,12 +227,7 @@ local function run(args)
 			local ok, err = runtime.executeFile(name, {
 				args = scriptArgs,
 				cwd = env.cwd(),
-				profile = profile,
-				flamegraph = flamegraph,
-				profileJson = profileJson,
-				memprof = memprof,
-				memgraph = memgraph,
-				jit = jitDiag,
+				profiling = profiling,
 			})
 
 			if not ok then
@@ -253,7 +261,12 @@ local function run(args)
 			end
 			return nil
 		end
-		ok, err = pkg:runFile(name, scriptArgs, nil, nil, profile, flamegraph, profileJson, nil, jitDiag, memprof, memgraph)
+		if name and not fs.exists(name) then
+			errors.raise("There is no script and no file named '" .. name .. "'", {
+				hint = "Scripts are in \"scripts\" of lde.json. Without a name the program itself runs.",
+			})
+		end
+		ok, err = pkg:runFilePrepared(name, { args = scriptArgs, profiling = profiling })
 		if not ok then
 			raiseRunError(err or "Script exited with a non-zero exit code", pkg:getDir(), nil, remap)
 		end

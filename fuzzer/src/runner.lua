@@ -8,6 +8,7 @@
 local ffi = require("ffi")
 local process = require("process")
 local ansi = require("ansi")
+local terminal = require("tui").Terminal.new("stderr")
 
 --- Child handle shape, declared locally: the `process` class is only reachable
 --- through a symlinked target dir here, which the checker cannot resolve.
@@ -52,7 +53,7 @@ local function run(bin, args, opts)
 	end
 	---@cast child fuzzer.Child
 
-	local deadline = ansi.now() + timeoutMs / 1000
+	local deadline = terminal:now() + timeoutMs / 1000
 	while true do
 		local code = child:poll()
 		if code ~= nil then
@@ -62,7 +63,7 @@ local function run(bin, args, opts)
 			local _, stdout, stderr = child:wait()
 			return { exit = code, timedOut = false, out = (stdout or "") .. (stderr or "") }
 		end
-		if ansi.now() > deadline then
+		if terminal:now() > deadline then
 			child:kill(true)
 			-- Don't wait(): the killed process's grandchildren may still hold the
 			-- pipe write ends (e.g. a compiler or git spawned mid-build), which
@@ -125,9 +126,9 @@ end
 ---@return string outcome
 ---@return number ms
 local function runCase(bin, case, cwd)
-	local start = ansi.now()
+	local start = terminal:now()
 	local res = run(bin, case.args, { cwd = cwd, timeoutMs = case.timeoutMs })
-	local ms = (ansi.now() - start) * 1000
+	local ms = (terminal:now() - start) * 1000
 	local outcome = evaluate(case.kind, res)
 	return res, outcome, ms
 end

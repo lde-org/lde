@@ -5,22 +5,22 @@ const ldecli = require("tests.lib.ldecli")
 test.it("lde --help shows the main help", function()
 	local ok, out = ldecli { "--help" }
 	test.truthy(ok) ---@cast out -nil
-	test.includes(out, "Usage:")
-	test.includes(out, "Commands:")
+	test.includes(out, "Usage\n")
+	test.includes(out, "Dependencies\n")
 end)
 
 test.it("lde help shows the main help", function()
 	local ok, out = ldecli { "help" }
 	test.truthy(ok) ---@cast out -nil
-	test.includes(out, "Usage:")
-	test.includes(out, "Commands:")
+	test.includes(out, "Usage\n")
+	test.includes(out, "Dependencies\n")
 end)
 
 test.it("lde --help <command> shows that command's help", function()
 	local ok, out = ldecli { "--help", "run" }
 	test.truthy(ok) ---@cast out -nil
 	test.includes(out, "lde run")
-	test.includes(out, "Options:")
+	test.includes(out, "Options\n")
 	test.includes(out, "--watch")
 end)
 
@@ -29,7 +29,7 @@ test.it("lde help <command> shows that command's help", function()
 	test.truthy(ok) ---@cast out -nil
 	test.includes(out, "lde add")
 	test.includes(out, "--git")
-	test.includes(out, "Options:")
+	test.includes(out, "Options\n")
 end)
 
 test.it("lde help resolves aliases", function()

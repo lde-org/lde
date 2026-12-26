@@ -18,7 +18,7 @@ local function png(width, height)
 		.. "\0\0" .. string.char(math.floor(height / 256), height % 256) .. "\8\6\0\0\0"
 end
 
---- A package with icons, and an app as `sea.compileWeb` leaves it.
+--- A package with icons, and an app as `sea.Builder:compileWeb` leaves it.
 ---@return string app
 ---@return string package
 local function makeApp()

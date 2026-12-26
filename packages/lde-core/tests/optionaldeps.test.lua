@@ -240,6 +240,20 @@ local function writePackages(base, manifests)
 	return root
 end
 
+test.it("deps: a directory which two packages name differently is still one after it is locked", function()
+	const root = writePackages("shared-path", {
+		["apps/app"] = { dependencies = { library = { path = "../../library" }, shared = { path = "../../shared" } } },
+		library = { dependencies = { shared = { path = "../shared" } } },
+		shared = {},
+	})
+	for _ = 1, 2 do
+		const app = assert(lde.Package.open(path.join(root, "apps", "app")))
+		app:installDependencies()
+		fs.delete(path.join(app:getModulesDir(), ".installed"))
+	end
+	test.truthy(fs.exists(path.join(root, "apps", "app", "target", "shared")))
+end)
+
 test.it("deps: two packages asking one dependency for different features get both", function()
 	const root = writePackages("shared-features", {
 		app = { dependencies = { first = { path = "../first" }, second = { path = "../second" } } },

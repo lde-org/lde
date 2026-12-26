@@ -21,7 +21,7 @@ end
 --- Installs the compiler if it is missing. An explicit SEA_CC replaces it.
 ---@return string linker
 function M.ensure()
-	const getLinker = require("sea.web").getLinker
+	const getLinker = require("sea").getWebLinker
 	const override = env.var("SEA_CC")
 	if override and override ~= "" then return getLinker(override) end
 

@@ -102,20 +102,36 @@ test.it("lde sync installs path dependencies and writes the lockfile", function(
 	test.equal(lock.dependencies["sync-basic-dep"].path, "../sync-basic-dep")
 end)
 
+test.it("lde sync installs what a path dependency started to need", function()
+	makeDep("sync-indirect")
+	makeDep("sync-direct")
+	local dir = makeProject("sync-indirect-app", { ["sync-direct"] = { path = "../sync-direct" } })
+	cli({ "sync" }, dir)
+	test.falsy(fs.exists(path.join(dir, "target", "sync-indirect")))
+
+	-- Neither the manifest nor the lockfile of the app changes with this.
+	fs.write(path.join(dir, "..", "sync-direct", "lde.json"), json.encode({
+		name = "sync-direct", version = "0.1.0", dependencies = { ["sync-indirect"] = { path = "../sync-indirect" } },
+	}))
+	local ok, out = cli({ "sync" }, dir)
+	test.truthy(ok, tostring(out))
+	test.truthy(fs.exists(path.join(dir, "target", "sync-indirect", "init.lua")), "it was not installed: " .. tostring(out))
+end)
+
 test.it("lde sync stays cached until an input is deleted, then heals itself", function()
 	makeDep("sync-cache-dep")
 	local dir = makeProject("sync-cache", { ["sync-cache-dep"] = { path = "../sync-cache-dep" } })
 	local depInit = path.join(dir, "target", "sync-cache-dep", "init.lua")
 	local notCached = function(out)
-		return plain(out or ""):find("(cached)", 1, true) == nil
+		return plain(out or ""):find("cached", 1, true) == nil
 	end
 
 	cli({ "sync" }, dir)
 
 	local ok, out = cli({ "sync" }, dir)
 	test.truthy(ok, "second sync failed: " .. tostring(out))
-	test.includes(plain(out or ""), "No changes")
-	test.includes(plain(out or ""), "(cached)")
+	test.includes(plain(out or ""), "Up to date")
+	test.includes(plain(out or ""), "cached")
 
 	-- The .installed marker records the run; without it the sync must redo the work.
 	fs.delete(path.join(dir, "target", ".installed"))
@@ -194,7 +210,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde sync re-clones when the git cac
 
 	local ok2, out2 = cli({ "--tree", treeDir, "sync" }, dir)
 	test.truthy(ok2, "sync after git cache wipe failed: " .. tostring(out2))
-	test.falsy(plain(out2 or ""):find("(cached)", 1, true))
+	test.falsy(plain(out2 or ""):find("cached", 1, true))
 	test.truthy(fs.exists(path.join(dir, "target", "syncgit", "init.lua")))
 end)
 
@@ -221,7 +237,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde sync heals a partial git cache 
 
 	local ok2, out2 = cli({ "--tree", treeDir, "sync" }, dir)
 	test.truthy(ok2, "sync with a partial cache dir must heal: " .. tostring(out2))
-	test.falsy(plain(out2 or ""):find("(cached)", 1, true))
+	test.falsy(plain(out2 or ""):find("cached", 1, true))
 	test.truthy(fs.exists(path.join(dir, "target", "sync-heal", "init.lua")))
 	test.truthy(fs.exists(path.join(cached, ".lde-complete")), "re-cloned cache must be marked complete")
 end)

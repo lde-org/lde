@@ -1,4 +1,4 @@
-const ansi = require("ansi")
+const progress = require("lde-core.progress")
 const fs = require("fs")
 const json = require("json")
 
@@ -27,7 +27,7 @@ const M = {}
 ---@param opts { command: string?, package: string?, version: string? }?
 function M.begin(opts)
 	units = {}
-	t0 = ansi.now()
+	t0 = progress.now()
 	meta = opts or {}
 end
 
@@ -44,7 +44,7 @@ end
 ---@return timings.Handle?
 function M.start(name, kind)
 	if not units then return nil end
-	local unit = { name = name, kind = kind, start = ansi.now() - t0, ["end"] = nil }
+	local unit = { name = name, kind = kind, start = progress.now() - t0, ["end"] = nil }
 	units[#units + 1] = unit
 	return { unit = unit }
 end
@@ -52,7 +52,7 @@ end
 ---@param handle timings.Handle?
 function M.finish(handle)
 	if not handle or handle.unit["end"] ~= nil then return end
-	handle.unit["end"] = ansi.now() - t0
+	handle.unit["end"] = progress.now() - t0
 end
 
 ---@param unitsList { start: number, end: number }[] finished units only: an unfinished one has no end to order by
@@ -101,7 +101,7 @@ function M.data()
 	end
 	table.sort(out, |a, b| -> a.start < b.start)
 	-- Include trailing work (report write, final file moves) in the total.
-	totalTime = math.max(totalTime, ansi.now() - t0)
+	totalTime = math.max(totalTime, progress.now() - t0)
 	return {
 		version = 1,
 		ldeVersion = meta.version,

@@ -43,6 +43,7 @@ local ansi = require("ansi")
 local json = require("json")
 local packages = require("crater.packages")
 local smoke = require("crater.smoke")
+local terminal = require("tui").Terminal.new("stderr")
 
 local PACKAGES = packages.PACKAGES
 local EXPECTED_FAIL = packages.EXPECTED_FAIL
@@ -133,9 +134,9 @@ for _, pkg in ipairs(PACKAGES) do
 	smoke.makeProject(dir, name, pkg.extra)
 
 	-- Cold install (fresh project; archives may be warm in ~/.lde)
-	local t0 = ansi.now()
+	local t0 = terminal:now()
 	local code, _, err = timedExec(LDE, { "install" }, { cwd = dir, stdout = "pipe", stderr = "pipe" }, INSTALL_TIMEOUT)
-	local cold = ansi.now() - t0
+	local cold = terminal:now() - t0
 	if code ~= 0 then
 		local skipReason = EXPECTED_FAIL[name]
 		if skipReason then
@@ -152,9 +153,9 @@ for _, pkg in ipairs(PACKAGES) do
 
 	-- Warm install (cached fast path); its result is discarded: the cold
 	-- install already succeeded, and the warm run only measures the cache.
-	t0 = ansi.now()
+	t0 = terminal:now()
 	timedExec(LDE, { "install" }, { cwd = dir, stdout = "null", stderr = "null" }, INSTALL_TIMEOUT)
-	local warm = ansi.now() - t0
+	local warm = terminal:now() - t0
 
 	local lockContent = fs.read(path.join(dir, "lde.lock")) or ""
 	local version = lockVersion(lockContent, name)
@@ -175,9 +176,9 @@ for _, pkg in ipairs(PACKAGES) do
 	local mainLua, excluded = smoke.makeMainLua(mods, pkg.shims)
 	fs.write(path.join(dir, "main.lua"), mainLua)
 
-	t0 = ansi.now()
+	t0 = terminal:now()
 	local rcode, rout = timedExec(LDE, { "run", "main.lua" }, { cwd = dir, stdout = "pipe", stderr = "pipe" }, RUN_TIMEOUT)
-	local run = ansi.now() - t0
+	local run = terminal:now() - t0
 
 	local okCount, funcOk = 0, 0
 	local errors = {}

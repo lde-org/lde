@@ -63,13 +63,12 @@ return M
 	-- GitHub Actions forces ANSI colors on even when stdout is a pipe, so strip
 	-- escape sequences before matching on content and column layout.
 	out = out:gsub("\27%[[0-9;]*m", "")
-	test.includes(out, "Coverage")
 	-- Modules load from target/<name> but are shown as src/ paths.
 	test.includes(out, "src/init.lua")
 	test.includes(out, "src/util.lua")
-	local covered, executable = out:match("Total:%s*(%d+)/(%d+)")
-	test.truthy(covered, "expected a 'Total: N/M' line, got:\n" .. tostring(out))
-	test.truthy(executable, "expected a 'Total: N/M' line, got:\n" .. tostring(out))
+	local covered, executable = out:match("(%d+) / *(%d+) lines  all of")
+	test.truthy(covered, "expected a line for the whole package, got:\n" .. tostring(out))
+	test.truthy(executable, "expected a line for the whole package, got:\n" .. tostring(out))
 	const coveredCount = tonumber(covered)
 	const executableCount = tonumber(executable)
 	test.truthy(coveredCount, "covered count must be a number")
@@ -77,12 +76,8 @@ return M
 	test.truthy(coveredCount > 0, "expected some covered lines")
 	test.truthy(coveredCount < executableCount, "expected partial coverage")
 
-	-- The 'lines' label must start in the same column on every row (each file
-	-- row plus the Total line), which also pins the percentage column. Match
-	-- the space-prefixed label so a file path containing "lines" can't confuse
-	-- the column comparison.
-	local report = out:match("Coverage\r?\n(.*)$")
-	test.truthy(report, "expected a coverage report")
+	-- Every row has its columns at the same place.
+	local report = out
 	local col
 	local aligned = true
 	for line in report:gmatch("[^\r\n]+") do

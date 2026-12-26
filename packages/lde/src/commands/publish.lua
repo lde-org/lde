@@ -1,6 +1,7 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
 const curl = require("curl-sys")
 const fs = require("fs")
+const json = require("json")
 const sha256 = require("lde-core.util.sha256")
 
 const Package = require("lde-core.package")
@@ -28,6 +29,12 @@ local function hashArchive(url)
 	fs.delete(file)
 	if not content then return nil, nil, "Could not read the downloaded archive" end
 	return sha256.sumhexa(content), #content, nil
+end
+
+--- A dry run shows what would be published.
+---@param result { portfile: table, dryRun: boolean?, unchanged: boolean? }
+local function printPortfile(result)
+	if result.dryRun and not result.unchanged then print((json.encode(result.portfile):gsub("\n$", ""))) end
 end
 
 ---@param args clap.Args
@@ -81,12 +88,13 @@ local function publish(args)
 			apiUrl = apiUrl,
 			dryRun = dryRun,
 			emit = function(message)
-				ansi.printf("%s", message)
+				console.info(message)
 			end,
 		})
 		if not result then
 			errors.raise(publishErr or "Publish failed")
 		end
+		printPortfile(result)
 		return
 	end
 
@@ -139,13 +147,14 @@ local function publish(args)
 		apiUrl = apiUrl,
 		dryRun = dryRun,
 		emit = function(message)
-			ansi.printf("%s", message)
+			console.info(message)
 		end,
 	})
 
 	if not result then
 		errors.raise(publishErr or "Publish failed")
 	end
+	printPortfile(result)
 end
 
 return publish

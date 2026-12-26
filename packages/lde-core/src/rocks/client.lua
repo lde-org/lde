@@ -1,5 +1,5 @@
 --- Asks luarocks.org which rocks and versions there are. What it learns is kept in the user's lde directory.
-const ansi = require("ansi")
+const progress = require("lde-core.progress")
 const fs = require("fs")
 const json = require("json")
 const luarocks = require("luarocks")
@@ -8,7 +8,6 @@ const util = require("util")
 
 const dirs = require("lde-core.global.dirs")
 const safeJson = require("lde-core.util.json")
-const verbosity = require("lde-core.verbosity")
 
 const curl = util.lazy(|| -> require("curl-sys"))
 const Archive = util.lazy(|| -> require("archive"))
@@ -63,25 +62,25 @@ function client.getManifest()
 		end
 	end
 
-	const p = verbosity.isVerbose ? ansi.progress("Fetching luarocks manifest") : nil
+	const activity = progress.start("Reading the list of rocks")
 
 	-- The 4.2MB raw manifest is served as a ~130KB zip; download and decode it in memory.
 	local res, err = curl().get(MANIFEST_URL)
 	if not res then
-		if p then p:fail() end
+		activity:finish()
 		return nil, "Failed to fetch manifest: " .. (err or "")
 	end
 
 	local raw, rerr = Archive().new(res.body):read(MANIFEST_ENTRY)
 	if not raw then
-		if p then p:fail() end
+		activity:finish()
 		return nil, "Failed to read manifest from zip: " .. (rerr or "")
 	end
 
 	fs.mkdirAll(dirs.getUserDir())
 	fs.write(cacheFile, raw)
 	cachedManifest = luarocks.Manifest.new(raw)
-	if p then p:done() end
+	activity:finish("Read the list of rocks")
 	return cachedManifest
 end
 

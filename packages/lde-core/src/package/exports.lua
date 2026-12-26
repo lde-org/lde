@@ -7,7 +7,7 @@
 --- skipped, and only block keywords are counted (function/if/do/repeat open,
 --- end/until close), which is enough to find a function's closing `end`.
 
-const glue = require("sea.glue")
+const sea = require("sea")
 
 const exports = {}
 
@@ -106,7 +106,7 @@ local function parseAnnotation(text)
 	local ret = "void"
 	if retPart ~= "" then
 		const retName = retPart:match("^:%s*([%w_]+%*?)$")
-		const resolved = retName and glue.resolveType(retName)
+		const resolved = retName and sea.resolveExportType(retName)
 		if not resolved then
 			return nil, "unsupported return type '" .. retPart:gsub("^:%s*", "") .. "'"
 		end
@@ -121,7 +121,7 @@ local function parseAnnotation(text)
 			if not paramName then
 				return nil, "invalid parameter '" .. param:match("^%s*(.-)%s*$") .. "' (expected `name: type`)"
 			end
-			const canonical = glue.resolveType(typeName)
+			const canonical = sea.resolveExportType(typeName)
 			if not canonical or canonical == "void" then
 				return nil, "unsupported type '" .. typeName .. "' for parameter '" .. paramName .. "'"
 			end

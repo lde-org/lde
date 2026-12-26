@@ -1,4 +1,5 @@
 const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const errors = require("lde-core.error")
 const auth = require("lde.github.auth")
@@ -10,7 +11,9 @@ local function login()
 			---@cast device lde.github.AuthDeviceCode
 			-- Show the code before launching the browser: an opener that waits
 			-- for the browser to exit must not hide the code or block polling.
-			ansi.printf("Open {cyan}%s{reset} and enter code {bold}%s{reset}", device.verificationUri, device.userCode)
+			console.info("Open " .. ansi.colorize("cyan", device.verificationUri) .. " and enter "
+				.. ansi.colorize("bold", device.userCode))
+			io.stdout:flush()
 			browser.open(device.verificationUri)
 		end,
 	})
@@ -19,7 +22,7 @@ local function login()
 		errors.raise(err or "GitHub login failed")
 	end ---@cast session -nil
 
-	ansi.printf("{green}Logged in to GitHub as {bold}%s{reset}.", session.login or "unknown user")
+	console.success("Logged in to GitHub", session.login)
 end
 
 return login

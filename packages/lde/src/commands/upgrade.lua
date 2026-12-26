@@ -1,5 +1,6 @@
 const semver = require("semver")
-const ansi = require("ansi")
+const console = require("lde-core.console")
+const progress = require("lde-core.progress")
 const path = require("path")
 const fs = require("fs")
 const env = require("env")
@@ -79,7 +80,7 @@ local function upgrade(args)
 
 		const runningVersion = ldeVersion
 		if not shouldForce and not desiredVersion and semver.compare(latestVersion, runningVersion) <= 0 then
-			ansi.printf("{green}You are already running the latest version (%s)", runningVersion)
+			console.success("Up to date", "lde " .. runningVersion)
 			return
 		end
 	end
@@ -115,18 +116,17 @@ local function upgrade(args)
 	local tempZipLocation = path.join(binDir, binName .. ".zip")
 	local tempExtractDir = path.join(binDir, binName .. ".tmp")
 
-	const bar = ansi.progress("Downloading " .. artifactName, { indent = false })
+	const activity = progress.start("Downloading " .. artifactName)
 
 	const dlOk, dlErr = curl.download(downloadUrl, tempZipLocation, {
 		url = downloadUrl,
-		progress = ansi.downloadProgress(bar)
+		progress = activity:onDownload()
 	})
+	activity:finish("Downloaded " .. artifactName)
 	if not dlOk then
-		bar:fail("Downloading " .. artifactName)
 		errors.raise(("Failed to download archive: %s"):format(dlErr))
 	end
 
-	bar:done("Downloaded " .. artifactName)
 
 	if not fs.exists(tempZipLocation) then
 		errors.raise("Failed to download archive: file not created")
@@ -178,11 +178,7 @@ local function upgrade(args)
 
 	fs.delete(tempOldLocation)
 
-	if shouldNightly then
-		ansi.printf("{green}Successfully upgraded to nightly build!")
-	else
-		ansi.printf("{green}Successfully upgraded to version %s!", latestVersion)
-	end
+	console.success("Upgraded to " .. (shouldNightly and "the nightly build" or "lde " .. tostring(latestVersion)))
 end
 
 return upgrade

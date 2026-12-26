@@ -5,13 +5,12 @@
 --- | { name: string, ok: false, error: string, ms?: integer }
 --- | { name: string, ok: true, skipped: true }
 
----@class lde.TestReporter
----@field onFileStart? fun(file: string)
----@field onFileDone?  fun(file: string)
----@field onStart?     fun(name: string): any
----@field onPass?      fun(name: string, handle: any)
----@field onFail?      fun(name: string, err: string, handle: any, file?: string)
----@field onSkip?      fun(name: string)
+--- Told what happens while the tests of a file run.
+---@class lde.test.Reporter
+---@field onStart? fun(name: string): any # What it returns is handed to `onPass` or `onFail`.
+---@field onPass? fun(name: string, handle: any)
+---@field onFail? fun(name: string, err: string, handle: any)
+---@field onSkip? fun(name: string)
 
 --- Optional trailing context message is appended to the failure output.
 ---@class lde.test
@@ -19,7 +18,7 @@
 ---@field skip fun(name: string, fn: fun()?)
 ---@field afterEach fun(fn: fun())
 ---@field afterAll fun(fn: fun())
----@field run fun(reporter?: lde.TestReporter): lde.test.Result[]
+---@field run fun(reporter?: lde.test.Reporter): lde.test.Result[]
 ---@field includes fun(haystack: string, needle: string, msg?: string)
 ---@field greater fun(a: number, b: number, msg?: string)
 ---@field less fun(a: number, b: number, msg?: string)

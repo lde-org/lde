@@ -1,15 +1,14 @@
 --- Archive cache and extraction.
 
+const progress = require("lde-core.progress")
 const uniqueSuffix = require("util.system").uniqueSuffix
 const fs = require("fs")
 const path = require("path")
-const ansi = require("ansi")
 const md5 = require("lde-core.util.md5")
 const sha256 = require("lde-core.util.sha256")
 const util = require("util")
 
 const errors = require("lde-core.error")
-const verbosity = require("lde-core.verbosity")
 const dirs = require("lde-core.global.dirs")
 const consts = require("lde-core.global.consts")
 const curl = util.lazy(|| -> require("curl-sys"))
@@ -55,15 +54,13 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 	end
 
 	const filename = url:match("([^/]+)$") or url
-	local bar = verbosity.isVerbose ? ansi.progress("Downloading " .. filename) : nil
+	const activity = progress.start(filename, { info = "downloading" })
 	-- Per-process download path: two installs fetching the same URL must not
 	-- write (and truncate) the same file.
 	local archiveFile = archiveDir .. ".archive" .. uniqueSuffix()
 
 	local dlOpts = { timeout = consts.DOWNLOAD_TIMEOUT }
-	if bar then
-		dlOpts.progress = ansi.downloadProgress(bar)
-	end
+	dlOpts.progress = activity:onDownload()
 
 	-- One retry: GitHub release assets redirect to expiring CDN URLs, which can
 	-- fail transiently on the first attempt.
@@ -73,7 +70,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 	end
 	if not ok then
 		fs.delete(archiveFile)
-		if bar then bar:fail("Downloading " .. filename) end
+		activity:finish()
 		errors.raise("Failed to download archive '" .. url .. "': " .. (dlErr or "unknown error"))
 	end
 
@@ -82,7 +79,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 		const content = fs.read(archiveFile)
 		if content and md5.sumhexa(content) ~= expectedMd5:lower() then
 			fs.delete(archiveFile)
-			if bar then bar:fail("Downloading " .. filename) end
+			activity:finish()
 			errors.raise("MD5 check for " .. filename .. " has failed.")
 		end
 	end
@@ -91,7 +88,7 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 		const content = fs.read(archiveFile)
 		if not content or sha256.sumhexa(content) ~= expectedSha256:lower() then
 			fs.delete(archiveFile)
-			if bar then bar:fail("Downloading " .. filename) end
+			activity:finish()
 			errors.raise("SHA-256 check for " .. filename
 				.. " has failed; the source changed after it was published.")
 		end
@@ -101,11 +98,11 @@ function M.getOrInitArchive(url, isOffline, source, expectedSha256)
 	-- complete; nothing is written into the cache dir before that move.
 	local ok2, err2 = M.extractArchive(url, archiveFile, archiveDir)
 	if not ok2 then
-		if bar then bar:fail("Downloading " .. filename) end
+		activity:finish()
 		errors.raise("Failed to extract archive '" .. url .. "': " .. (err2 or "unknown error"))
 	end
 
-	if bar then bar:done("Downloaded " .. filename) end
+	activity:finish("Downloaded " .. filename)
 	return archiveDir, M.sourceDirFor(archiveDir, source and source.dir, source and source.file)
 end
 

@@ -4,6 +4,7 @@
 --- (path/git/archive/luarocks), and conflict detection; the node model
 --- (types, constructors, source identity) lives in node.lua.
 
+const display = require("lde-core.package.install.display")
 const fs = require("fs")
 const rocked = require("rocked")
 const addRockspecDependencies = require("lde-core.rocks.dependencies")
@@ -605,9 +606,7 @@ local function resolveDependencies(dependencies, ctx)
 	---@param batch lde.install.Node[]
 	local function queueContent(node, batch)
 		ctx.downloads += 1
-		if ctx.progress then
-			ctx.progress:setCurrent(node.alias, node.kind == "luarocks" and "rock" or "wrench")
-		end
+		display.show(ctx, node.alias, "downloading")
 		batch[#batch + 1] = node
 	end
 
@@ -701,7 +700,7 @@ local function resolveDependencies(dependencies, ctx)
 				-- Failed download/extract: keep resolving the rest of the graph
 				-- (Phase 2 may retry it; remaining failures are reported
 				-- together at the end).
-				if ctx.progress then ctx.progress:finish(node.alias) end
+				display.hide(ctx, node.alias)
 				goto continue
 			end
 			expand(node, nextFrontier)
@@ -748,7 +747,7 @@ local function resolveDependencies(dependencies, ctx)
 		if not node then return end
 		materialize(node)
 		if node.error then
-			if ctx.progress then ctx.progress:finish(node.alias) end
+			display.hide(ctx, node.alias)
 			return
 		end
 		ctx.build.addNode(node)
@@ -766,8 +765,8 @@ local function resolveDependencies(dependencies, ctx)
 	for _, node in ipairs(contentNodes) do
 		if not node.isMaterialized and not node.error then
 			materialize(node)
-			if node.error and ctx.progress then
-				ctx.progress:finish(node.alias)
+			if node.error then
+				display.hide(ctx, node.alias)
 			end
 		end
 	end

@@ -11,9 +11,8 @@
 		"path": {
 			"version": "^0.1.0"
 		},
-		"ansi": {
-			"path": "../packages/ansi"
-		},
+		"ansi": { "path": "../../ansi" },
+		"tui": { "path": "../../tui" },
 		"json": {
 			"commit": "3d170b54416dc432669e35040e454167c75b9b2c",
 			"git": "https://github.com/lde-org/json"

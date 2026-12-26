@@ -3,7 +3,6 @@
 -- Data API. Pure helpers, fork readiness and remote writes live in sibling
 -- modules; this file is the orchestration.
 
-const json = require("json")
 
 const apiModule = require("lde.github.api")
 const authModule = require("lde.github.auth")
@@ -198,8 +197,6 @@ function publish.run(opts)
 	local branch = plan.branchName(opts.name, opts.version, opts.commit or opts.sha256 or "source")
 
 	if isDryRun then
-		local encoded = json.encode(portfile):gsub("\n$", "")
-		emit(encoded)
 		emit("Pull request: " .. title)
 		return { portfile = portfile, branch = branch, dryRun = true }
 	end

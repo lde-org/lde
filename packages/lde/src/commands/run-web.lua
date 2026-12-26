@@ -1,6 +1,7 @@
 --- `lde run --target web`: builds the app for the web and serves it to a browser on this machine.
 
 const ansi = require("ansi")
+const console = require("lde-core.console")
 const fs = require("fs")
 const path = require("path")
 
@@ -49,7 +50,7 @@ local function runWeb(pkg, opts)
 			if watcher then
 				watchers[#watchers + 1] = watcher
 			else
-				ansi.printf("{red}Failed to watch: %s", dir)
+				console.warning("Cannot watch " .. console.path(dir))
 			end
 		end
 		const config = pkg:readConfig()
@@ -65,7 +66,7 @@ local function runWeb(pkg, opts)
 		end
 	end
 
-	ansi.printf("{green}%s {bold}http://localhost:%d", #watchers > 0 and "Watching for changes, app at" or "App at", server.port)
+	console.success("Running at " .. ansi.colorize("cyan", "http://localhost:" .. server.port), #watchers > 0 and "watching for changes" or nil)
 	io.stdout:flush()
 	while true do
 		server:poll()
@@ -79,11 +80,11 @@ local function runWeb(pkg, opts)
 			until not hasChanged
 			const ok, err = pcall(build)
 			if ok then
-				ansi.printf("{cyan}Rebuilt")
+				console.success("Rebuilt")
 				server:reload()
 			else
 				const message = "Build failed: " .. errors.message(err)
-				ansi.printf("{red}%s", message)
+				console.error(message)
 				server:fail(message)
 			end
 			io.stdout:flush()

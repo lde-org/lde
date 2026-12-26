@@ -1,18 +1,17 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
+const format = require("tui.format")
 const fs = require("fs")
 const path = require("path")
 
 const errors = require("lde-core.error")
 const Package = require("lde-core.package")
+const builder = require("lde-core.builder")
 const sea = require("sea")
 
 ---@param args clap.Args
 local function compile(args)
-	const wantJSON = args:flag("json")
-	local timings = nil
-	if args:flag("timings") or wantJSON then
-		timings = require("lde-core.util.timings")
-	end
+	const isJson = args:flag("json")
+	const hasTimings = args:flag("timings") or isJson
 
 	local outFile = args:option("outfile")
 	const targetName = args:option("target")
@@ -33,17 +32,11 @@ local function compile(args)
 		errors.raise(err)
 	end ---@cast pkg -nil
 
-	if timings then
-		timings.begin({
-			command = "compile",
-			package = pkg:getName(),
-			version = require("lde-core.version"),
-		})
-	end
+	const writeTimings = hasTimings and require("lde.util.timings-report")(pkg, "compile", isJson) or nil
 
 	-- Only a genuine cross compile gets the target in the default output name.
 	local isCross = false
-	if target and not sea.isHostTarget(target) then
+	if target and not builder.get():isHostTarget(target) then
 		isCross = true
 	end
 
@@ -128,37 +121,14 @@ local function compile(args)
 		errors.raise("Failed to move executable: " .. (finalErr or "unknown error"))
 	end
 
-	if timings then
-		const reportPath = path.join(pkg:getModulesDir(), wantJSON ? "timings.json" : "timings.html")
-		local okWrite, werr
-		if wantJSON then
-			okWrite, werr = timings.writeJSON(reportPath)
-		else
-			okWrite, werr = timings.writeHTML(reportPath)
-		end
-		if not okWrite then
-			errors.raise("Failed to write timings report: " .. (werr or "unknown error"))
-		end
-		ansi.printf("{green}Timings report: {bold}%s", reportPath)
-	end
+	if writeTimings then writeTimings() end
 
-	if isAPK then
-		if jit.os ~= "Windows" then ---@cast fs fs.raw.posix
-			fs.chmod(outFile, tonumber("644", 8))
-		end
-		ansi.printf("{green}%s created: %s", assert(target).kind == "aab" and "App Bundle" or "APK", outFile)
-		return
-	elseif isApp then
-		ansi.printf("{green}App bundle created: %s", outFile)
-		return
-	elseif isWeb then
-		ansi.printf("{green}Web app created: %s", outFile)
-		return
-	elseif jit.os ~= "Windows" then ---@cast fs fs.raw.posix
-		fs.chmod(outFile, tonumber("755", 8))
+	const isDirectory = isApp or isWeb
+	if not isDirectory and jit.os ~= "Windows" then ---@cast fs fs.raw.posix
+		fs.chmod(outFile, tonumber(isAPK and "644" or "755", 8))
 	end
-
-	ansi.printf(isShared and "{green}Shared library created: %s" or "{green}Executable created: %s", outFile)
+	const size = not isDirectory and fs.stat(outFile)?.size
+	console.success("Compiled " .. console.path(outFile), size and format.bytes(tonumber(size) or 0) or nil)
 end
 
 return compile

@@ -1,78 +1,48 @@
-const ansi = require("ansi")
+const format = require("tui.format")
 
 const Package = require("lde-core.package")
+const console = require("lde-core.console")
 const errors = require("lde-core.error")
-
----@param results table<string, { updated: boolean, message: string }>
-local function printResults(results)
-	const names = {}
-	for name in pairs(results) do
-		names[#names + 1] = name
-	end
-	table.sort(names)
-
-	for _, name in ipairs(names) do
-		const result = results[name]
-		if result.updated then
-			ansi.printf("{green}  %s: %s", name, result.message)
-		end
-	end
-end
+const progress = require("lde-core.progress")
 
 ---@param results table<string, { updated: boolean, message: string }>
 ---@param elapsed number
-local function printSummary(results, elapsed)
-	local total = 0
-	local updated = 0
-	for _, result in pairs(results) do
-		total += 1
-		if result.updated then updated = updated + 1 end
+local function report(results, elapsed)
+	const updated = {} ---@type string[]
+	local checked = 0
+	for name, result in pairs(results) do
+		checked += 1
+		if result.updated then updated[#updated + 1] = name end
 	end
+	table.sort(updated)
 
-	local status = updated == 0 and "no changes" or (updated .. " updated")
-	if updated > 0 then
-		io.write("\n")
+	for _, name in ipairs(updated) do console.changed(name, assert(results[name]).message) end
+	if #updated == 0 then
+		console.success("Nothing to update", console.count(checked, "package") .. "  " .. format.duration(elapsed))
+	else
+		console.success("Updated " .. console.count(#updated, "package"), format.duration(elapsed))
 	end
-
-	local installWord = total == 1 and "install" or "installs"
-	local packageWord = total == 1 and "package" or "packages"
-	ansi.printf("{gray}Checked %d %s across %d %s (%s) [%s]",
-		total, installWord, total, packageWord, status, ansi.formatElapsed(elapsed))
 end
 
 ---@param args clap.Args
 local function update(args)
-	const startTime = ansi.now()
+	const startedAt = progress.now()
 	const pkg, err = Package.open()
 	if not pkg then
 		errors.raise(err)
 	end ---@cast pkg -nil
 
-	local name = args:pop()
-
+	const name = args:pop()
+	local results
 	if name then
-		const deps = pkg:getDependencies()
-		const devDeps = pkg:getDevDependencies()
-		const depInfo = deps[name] or devDeps[name]
-
-		if not depInfo then
-			errors.raise("Unknown dependency: " .. name)
-		end
-
-		local results = pkg:updateDependencies({ [name] = depInfo })
-		printResults(results)
-		printSummary(results, ansi.now() - startTime)
+		const info = pkg:getDependencies()[name] or pkg:getDevDependencies()[name]
+		if not info then errors.raise("Unknown dependency: " .. name) end
+		results = pkg:updateDependencies({ [name] = info })
 	else
-		local results = pkg:updateDependencies()
-		const devResults = pkg:updateDevDependencies()
-
-		for k, v in pairs(devResults) do
-			results[k] = v
-		end
-
-		printResults(results)
-		printSummary(results, ansi.now() - startTime)
+		results = pkg:updateDependencies()
+		for alias, result in pairs(pkg:updateDevDependencies()) do results[alias] = result end
 	end
+	report(results, progress.now() - startedAt)
 end
 
 return update

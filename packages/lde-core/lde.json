@@ -7,11 +7,10 @@
 			"git": "https://github.com/lde-org/json",
 			"commit": "3d170b54416dc432669e35040e454167c75b9b2c"
 		},
-		"ansi": {
-			"path": "../ansi"
-		},
+		"ansi": { "path": "../../../ansi" },
+		"tui": { "path": "../../../tui" },
 		"sea": {
-			"path": "../sea"
+			"path": "../../../sea"
 		},
 		"path": {
 			"version": "^0.1.0"
@@ -46,6 +45,7 @@
 		},
 		"rocked": { "path": "../../../rocked" },
 		"luarocks": { "path": "../../../luarocks" },
+		"luaprof": { "path": "../../../luaprof" },
 		"lde-registry": {
 			"path": "../lde-registry"
 		},

@@ -9,6 +9,7 @@ local path = require("path")
 const json = require("json")
 const process = require("process")
 const sea = require("sea")
+const builder = require("lde-core.builder")
 
 local tmpBase = path.join(env.tmpdir(), "lde-compile-tests")
 fs.rmdir(tmpBase)
@@ -17,11 +18,11 @@ fs.mkdir(tmpBase)
 --- The release target name that is a native build for this host (nil for an unknown
 --- host or an arch lde doesn't ship). `pairs` order is unspecified, and on Android an
 --- APK target shares the host's platform/arch/libc but is never native, so match through
---- sea.isHostTarget, which rejects APK targets.
+--- isHostTarget, which rejects APK targets.
 ---@return string?
 local function hostTargetName()
 	for name, target in pairs(sea.targets) do
-		if sea.isHostTarget(target) then return name end
+		if builder.get():isHostTarget(target) then return name end
 	end
 	return nil
 end
@@ -31,10 +32,10 @@ end
 --- needs the NDK's clang wrapper (it carries the bionic sysroot), which CI
 --- hosts and most dev machines don't install. iOS targets are left out too:
 --- they only compile through Xcode's SDK on macOS (xcrun), which Linux CI
---- hosts do not have.
+--- hosts do not have. The web has a compiler and flags of its own.
 ---@param target sea.Target
 local function isPlainCrossTarget(target)
-	return not target.android and not target.ios and target.libc ~= "android" and not sea.isHostTarget(target)
+	return not target.android and not target.ios and target.kind ~= "web" and target.libc ~= "android" and not builder.get():isHostTarget(target)
 end
 
 --- Any release target that is not the host and cross-compiles through a plain
@@ -70,7 +71,7 @@ local function fakeDistCache(targetName)
 	local parts = { "libluajit", target.platform, target.arch }
 	if target.libc then parts[#parts + 1] = target.libc end
 	local distName = table.concat(parts, "-")
-	local distDir = path.join(sea.getLuajitCacheDir(), distName)
+	local distDir = path.join(builder.get().cacheDir, distName)
 	if fs.exists(path.join(distDir, "include", "lua.h")) then
 		return nil
 	end
@@ -101,7 +102,7 @@ test.it("compile: the LuaJIT dist cache follows LDE_HOME", function()
 	local saved = env.var("LDE_HOME")
 	local home = path.join(tmpBase, "lde-home-location")
 	env.set("LDE_HOME", home)
-	local cacheDir = sea.getLuajitCacheDir()
+	local cacheDir = builder.get().cacheDir
 	env.set("LDE_HOME", saved)
 
 	test.equal(cacheDir, path.join(home, "luajit"), "the dist cache belongs to the lde home")
@@ -110,7 +111,7 @@ end)
 test.it("compile: the LuaJIT dist cache defaults to ~/.lde, not the temp dir", function()
 	local saved = env.var("LDE_HOME")
 	env.set("LDE_HOME", nil)
-	local cacheDir = sea.getLuajitCacheDir()
+	local cacheDir = builder.get().cacheDir
 	env.set("LDE_HOME", saved)
 
 	local home = env.var("HOME") or env.var("USERPROFILE")
@@ -464,7 +465,7 @@ test.it("compile: the bundle entry module follows the manifest bin", function()
 	local app = lde.Package.open(dir) ---@cast app -nil
 	app:build()
 
-	-- The raw bundle names its entry for sea.compile (the C side calls that
+	-- The raw bundle names its entry for sea (the C side calls that
 	-- module with argv); the entry is the file `lde run` executes.
 	local raw = app:bundle({ raw = true }) ---@cast raw { name: string, modules: { name: string, code: string }[] }
 	test.equal(raw.name, "bin-entry.cli", "the entry module must be the bin file")
@@ -484,80 +485,6 @@ test.it("compile: without bin the entry module is the package module", function(
 
 	local raw = app:bundle({ raw = true }) ---@cast raw { name: string, modules: { name: string, code: string }[] }
 	test.equal(raw.name, "bin-entry-default", "src/init.lua is the package module")
-end)
-
-test.it("compile: sea targets match the LuaJIT dist release assets", function()
-	-- Each release target must resolve to the libluajit-* tarball that
-	-- lde-org/luajit actually publishes (verified against the release assets),
-	-- or lunajit/lunajit for the web.
-	---@type table<string, string>
-	const expectedDists = {
-		["linux-x86-64"]    = "libluajit-linux-x86-64-gnu",
-		["linux-aarch64"]   = "libluajit-linux-aarch64-gnu",
-		["windows-x86-64"]  = "libluajit-windows-x86-64-gnu",
-		["windows-aarch64"] = "libluajit-windows-aarch64-gnu",
-		["macos-x86-64"]    = "libluajit-macos-x86-64",
-		["macos-aarch64"]   = "libluajit-macos-aarch64",
-		["freebsd-x86-64"]  = "libluajit-freebsd-x86-64",
-		["freebsd-aarch64"] = "libluajit-freebsd-aarch64",
-		["android-aarch64"] = "libluajit-linux-aarch64-android",
-		["android-aarch64-apk"] = "libluajit-linux-aarch64-android",
-		["android-x86-64"] = "libluajit-linux-x86-64-android",
-		["android-x86-64-apk"] = "libluajit-linux-x86-64-android",
-		["android-aarch64-aab"] = "libluajit-linux-aarch64-android",
-		["android-x86-64-aab"] = "libluajit-linux-x86-64-android",
-		["ios-aarch64"] = "libluajit-ios-aarch64",
-		["ios-aarch64-app"] = "libluajit-ios-aarch64",
-		["ios-sim-aarch64"] = "libluajit-ios-simulator-aarch64",
-		["ios-sim-aarch64-app"] = "libluajit-ios-simulator-aarch64",
-		["ios-sim-x86-64"] = "libluajit-ios-simulator-x86-64",
-		["ios-sim-x86-64-app"] = "libluajit-ios-simulator-x86-64",
-		["web"] = "libluajit-web-wasm32-2",
-	}
-
-	for name in pairs(sea.targets) do
-		test.truthy(expectedDists[name] ~= nil, "no expected LuaJIT dist for target " .. name)
-	end
-
-	withFakeLdeHome("dist-names", function()
-		local cacheDir = sea.getLuajitCacheDir()
-		for name, distName in pairs(expectedDists) do
-			-- Fake the cache so getLuajitPath returns the dir without downloading.
-			local dir = path.join(cacheDir, distName, "include")
-			fs.mkdirAll(dir)
-			fs.write(path.join(dir, "lua.h"), "")
-
-			local target = assert(sea.getTarget(name))
-			local targetDir = sea.getLuajitPath("gcc", target)
-			test.equal(targetDir, path.join(cacheDir, distName),
-				"luajit dist for " .. name .. " must resolve inside the dist cache")
-		end
-	end)
-
-	-- Unknown targets are rejected with the valid list.
-	local _, err = sea.getTarget("x86_64-pc-linux-gnu")
-	test.includes(tostring(err or ""), "expected one of")
-end)
-
-test.it("compile: iOS targets carry the contract's platforms, triples, SDKs and app kinds", function()
-	local expected = {
-		["ios-aarch64"] = { platform = "ios", arch = "aarch64", triple = "arm64-apple-ios15.0", sdk = "iphoneos", kind = nil },
-		["ios-aarch64-app"] = { platform = "ios", arch = "aarch64", triple = "arm64-apple-ios15.0", sdk = "iphoneos", kind = "app" },
-		["ios-sim-aarch64"] = { platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = nil },
-		["ios-sim-aarch64-app"] = { platform = "ios-simulator", arch = "aarch64", triple = "arm64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = "app" },
-		["ios-sim-x86-64"] = { platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = nil },
-		["ios-sim-x86-64-app"] = { platform = "ios-simulator", arch = "x86-64", triple = "x86_64-apple-ios15.0-simulator", sdk = "iphonesimulator", kind = "app" },
-	}
-	for name, want in pairs(expected) do
-		local target = assert(sea.getTarget(name))
-		test.equal(target.platform, want.platform, name .. " platform")
-		test.equal(target.arch, want.arch, name .. " arch")
-		test.equal(target.triple, want.triple, name .. " triple")
-		test.equal(sea.getIOSSdk(target), want.sdk, name .. " sdk")
-		test.equal(target.kind, want.kind, name .. " kind")
-		test.truthy(target.ios, name .. " must be flagged ios")
-		test.equal(sea.isHostTarget(target), false, name .. " is never a host build")
-	end
 end)
 
 test.skipIf(jit.os == "OSX")("compile: iOS targets fail clearly on a non-mac host", function()

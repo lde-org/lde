@@ -1,4 +1,6 @@
 const ansi = require("ansi")
+const tui = require("tui")
+const console = require("lde-core.console")
 const clap = require("clap")
 const fs = require("fs")
 const path = require("path")
@@ -13,6 +15,8 @@ const luarocks = require("luarocks")
 const prompt = require("lde.util.prompt")
 
 const DEFAULT_LIMIT = 10
+const VERSION_WIDTH = 9
+const MAX_NAME_WIDTH = 32
 
 ---@class lde.search.Result
 ---@field name string
@@ -109,21 +113,25 @@ local function ensureLatest(r)
 	end
 end
 
+--- `json   0.1.5  A JSON parser`
 ---@param r lde.search.Result
-local function formatRow(r)
-	-- The manifest has no descriptions, so rock rows are marker + name + version.
-	local prefix = ""
-	if r.kind == "rocks" then
-		prefix = ansi.supportsEmoji() ? "🪨 " : "R "
-	end
-	local desc = r.description ? ("  " .. r.description) : ""
-	const ver = r.latest ? (" (" .. r.latest .. ")") : ""
-	return ansi.format("{green}%s%s{reset}%s{gray}%s{reset}", prefix, r.name, desc, ver)
+---@param nameWidth integer
+local function formatRow(r, nameWidth)
+	ensureLatest(r)
+	-- The list of luarocks has no descriptions.
+	return table.concat({
+		ansi.pad(r.name, nameWidth),
+		ansi.colorize("green", ansi.pad(r.latest or "", VERSION_WIDTH)),
+		ansi.colorize("gray", r.kind == "rocks" and "luarocks" or r.description or ""),
+	}, "  ")
 end
 
----@param inPackage boolean
-local function actionVerb(inPackage)
-	return inPackage ? "lde add" : "lde install"
+---@param results lde.search.Result[]
+---@param count integer
+local function widestName(results, count)
+	local width = 0
+	for index = 1, math.min(count, #results) do width = math.max(width, ansi.width(assert(results[index]).name)) end
+	return math.min(width, MAX_NAME_WIDTH)
 end
 
 ---@param r lde.search.Result
@@ -137,106 +145,17 @@ end
 ---@param results lde.search.Result[]
 ---@param limit number
 ---@param inPackage boolean
+---@return lde.search.Result?
 local function selectResult(results, limit, inPackage)
-	const raw = jit.os == "Windows" ? require("readline.raw.windows") : require("readline.raw.posix")
-	local total = #results
-	const window = math.min(limit, total)
-	local cursor = 1
-	local offset = 0
-
-	local function rowText(r, isSelected)
-		const marker = isSelected ? "{green}>{reset} " : "  "
-		local text = formatRow(r)
-		if isSelected then text = ansi.format("{underline}%s{reset}", text) end
-		return ansi.format(marker .. "%s", text)
-	end
-
-	local function visible()
-		const out = {}
-		for i = offset + 1, offset + window do
-			ensureLatest(results[i])
-			out[#out + 1] = rowText(results[i], i == cursor)
-		end
-		return out
-	end
-
-	local function footer()
-		const hidden = total - (offset + window)
-		local verb = actionVerb(inPackage)
-		if hidden > 0 then
-			return ansi.format("{gray}Enter to {reset}{yellow}%s{reset}{gray} · %d more below · ↑/↓ select · q/esc cancel{reset}", verb, hidden)
-		end
-		return ansi.format("{gray}Enter to {reset}{yellow}%s{reset}{gray} · ↑/↓ select · q/esc cancel{reset}", verb)
-	end
-
-	local lastCount = 0
-	---@param lines string[]
-	local function draw(lines)
-		if lastCount > 0 then
-			io.write("\r\x1b[" .. (lastCount + 1) .. "A\r")
-		end
-		for _, line in ipairs(lines) do
-			io.write("\r\x1b[2K" .. line .. "\n")
-		end
-		for i = #lines + 1, lastCount do
-			io.write("\r\x1b[2K\n")
-		end
-		io.write("\r\x1b[2K" .. footer() .. "\n")
-		io.flush()
-		lastCount = #lines
-	end
-
-	---@param delta number
-	local function move(delta)
-		cursor = math.max(1, math.min(total, cursor + delta))
-		if cursor > offset + window then offset = cursor - window end
-		if cursor <= offset then offset = cursor - 1 end
-		draw(visible())
-	end
-
-	raw.enterRaw()
-	io.write("\x1b[?25l")
-	io.flush()
-
-	draw(visible())
-
-	local done = false
-	local picked ---@type lde.search.Result?
-	while not done do
-		const ch = raw.readByte()
-		if ch == nil or ch == "\x03" or ch == "q" or ch == "Q" then
-			done = true
-		elseif ch == "\r" or ch == "\n" then
-			picked = results[cursor]
-			done = true
-		elseif ch == "\x1b" and not prompt.escSequencePending() then
-			done = true
-		elseif ch == "\x1b[A" then -- Windows returns the whole sequence at once
-			move(-1)
-		elseif ch == "\x1b[B" then
-			move(1)
-		elseif ch == "\x1b" then -- POSIX: escape byte, then [, then a letter
-			local a = raw.readByte()
-			if a == "[" then
-				const b = raw.readByte()
-				if b == "A" then move(-1)
-				elseif b == "B" then move(1) end
-			else
-				done = true
-			end
-		elseif ch == "k" then
-			move(-1)
-		elseif ch == "j" then
-			move(1)
-		end
-	end
-
-	raw.exitRaw()
-	-- Raw mode disables OPOST, so the cursor sits on the blank line below the footer; \r parks it at column 0.
-	io.write("\r")
-	io.write("\x1b[?25h")
-	io.flush()
-	return picked
+	const nameWidth = widestName(results, #results)
+	const index = tui.list({
+		terminal = prompt.terminal,
+		height = limit,
+		count = function() return #results end,
+		line = function(at) return formatRow(assert(results[at]), nameWidth) end,
+		footer = "enter to " .. (inPackage and "add" or "install") .. ", esc to leave",
+	})
+	return index and results[index]
 end
 
 ---@param args clap.Args
@@ -283,18 +202,14 @@ local function search(args)
 
 	local total = #results
 	if total == 0 then
-		ansi.note("No packages found matching '{yellow}%s{reset}'.", query)
-		ansi.tip("Browse the luarocks registry: https://luarocks.org/search?q=%s", query)
+		console.info("No package matches '" .. query .. "'")
 		return
 	end
-
-	ansi.printf("Found {green}%d{reset} package%s matching {yellow}'%s'{reset}{gray}:{reset}",
-		total, total == 1 ? "" : "s", query)
 
 	const inPackage = Package.open() ~= nil
 	local limit = showAll and total or DEFAULT_LIMIT
 
-	if prompt.interactive then
+	if prompt.isInteractive then
 		local picked = selectResult(results, limit, inPackage)
 		if picked then
 			runAction(picked, inPackage)
@@ -302,16 +217,9 @@ local function search(args)
 		return
 	end
 
-	local shown = 0
-	for _, r in ipairs(results) do
-		if shown >= limit then break end
-		ensureLatest(r)
-		print(formatRow(r))
-		shown += 1
-	end
-	if total > limit then
-		print("  " .. ansi.format("{gray}… and %d more (run in a terminal to browse and select){reset}", total - limit))
-	end
+	const nameWidth = widestName(results, limit)
+	for index = 1, math.min(limit, total) do print((formatRow(assert(results[index]), nameWidth):gsub("%s+$", ""))) end
+	if total > limit then print(ansi.colorize("gray", (total - limit) .. " more, shown with --all")) end
 end
 
 return search

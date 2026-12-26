@@ -213,8 +213,8 @@ local function defaultBuildFn(pkg, outputDir, captureLog, deps)
 	-- Lazy: a pure-Lua build script never resolves (or downloads) a LuaJIT dist;
 	-- the first shared link does.
 	local function stubLib()
-		local sea = require("sea")
-		return path.join(sea.getLuajitPath(ccBin, toolchain.getTarget()), "lib", "liblde_stub.a")
+		const luajitPath = assert(require("lde-core.builder").get():getLuajitPath(toolchain.getTarget(), ccBin))
+		return path.join(luajitPath, "lib", "liblde_stub.a")
 	end
 	-- The build script's state only passes on errors which are strings.
 	local function ensureWasm()

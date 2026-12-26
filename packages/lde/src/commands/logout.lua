@@ -1,4 +1,4 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const auth = require("lde.github.auth")
 
@@ -7,9 +7,9 @@ local function logout()
 	auth.clear()
 
 	if session then
-		ansi.printf("{green}Logged out of GitHub.")
+		console.success("Logged out of GitHub")
 	else
-		ansi.printf("Not logged in to GitHub.")
+		console.info("Not logged in to GitHub")
 	end
 end
 

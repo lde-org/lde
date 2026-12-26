@@ -321,7 +321,7 @@ test.it("lde add --dev <name> resolves a registry dep into devDependencies", fun
 	test.truthy(dep, "add-dev-reg should be in devDependencies")
 	test.equal(dep.version, "^2.0.0", "a bare add floats from the newest version")
 	test.falsy(config.dependencies?.["add-dev-reg"], "add-dev-reg should not be in dependencies")
-	test.includes(out, "dev dependency")
+	test.includes(out, "+ add-dev-reg ^2.0.0  dev")
 end)
 
 test.it("lde add removes the dep entry from lde.lock if present", function()
@@ -461,7 +461,7 @@ test.it("lde add name@version re-pins an existing luarocks dep", function()
 	-- No rocks: prefix needed: the existing entry's kind routes the update.
 	ok, out = ldecli({ "add", "semver@1.1.0" }, dir)
 	test.truthy(ok, "re-pin failed: " .. tostring(out))
-	test.includes(out or "", "Updated")
+	test.includes(out or "", "~ semver 1.1.0  luarocks")
 
 	local raw = fs.read(path.join(dir, "lde.json")) ---@cast raw -nil
 	local config = json.decode(raw) ---@cast config table<string, any>
@@ -470,7 +470,7 @@ test.it("lde add name@version re-pins an existing luarocks dep", function()
 	-- The --version flag form re-pins the same way.
 	ok, out = ldecli({ "add", "semver", "--version", "1.2.0" }, dir)
 	test.truthy(ok, "--version re-pin failed: " .. tostring(out))
-	test.includes(out or "", "Updated")
+	test.includes(out or "", "~ ")
 
 	raw = fs.read(path.join(dir, "lde.json")) ---@cast raw -nil
 	config = json.decode(raw) ---@cast config table<string, any>
@@ -484,7 +484,7 @@ test.it("lde add with no version on an existing dep still warns", function()
 
 	ok, out = ldecli({ "add", "semver" }, dir)
 	test.truthy(ok)
-	test.includes(out or "", "already exists")
+	test.includes(out or "", "is a dependency already")
 
 	-- The manifest is untouched: no version pin appears.
 	local raw = fs.read(path.join(dir, "lde.json")) ---@cast raw -nil
@@ -514,7 +514,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde add version on a git/path dep f
 
 	ok, out = ldecli({ "add", "mypkg", "--path", "../mylib" }, dir)
 	test.truthy(ok, "switching to a path dep failed: " .. tostring(out))
-	test.includes(out or "", "Updated")
+	test.includes(out or "", "~ ")
 	ok, out = ldecli({ "add", "mypkg@1.0.0" }, dir)
 	test.falsy(ok, "version on a path dep must fail")
 	test.includes(out or "", "path dependency")
@@ -551,7 +551,7 @@ test.it("lde add name@version re-pins an existing registry dep", function()
 
 	ok, out = ldecli({ "--tree", treeDir, "add", "repin-reg@1.0.0" }, dir)
 	test.truthy(ok, "re-pin failed: " .. tostring(out))
-	test.includes(out or "", "Updated")
+	test.includes(out or "", "~ ")
 
 	local raw = fs.read(path.join(dir, "lde.json")) ---@cast raw -nil
 	local config = json.decode(raw) ---@cast config table<string, any>

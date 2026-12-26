@@ -1,4 +1,4 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
@@ -16,7 +16,7 @@ local function executePackage(pkg, scriptArgs, cwd)
 	pkg:installDependencies()
 	pkg:build()
 
-	const ok, result = pkg:runFilePrepared(nil, scriptArgs, nil, cwd)
+	const ok, result = pkg:runFilePrepared(nil, { args = scriptArgs, cwd = cwd })
 	if not ok then
 		-- Remap the built entry (target/<name>/X) to its source (src/X) so snippets point at what the user wrote.
 		const targetPrefix = pkg:getTargetDir() .. path.separator
@@ -37,8 +37,8 @@ local function executePackage(pkg, scriptArgs, cwd)
 	-- A library entry returns its table instead of running; say so rather than exiting 0 silently.
 	if result ~= nil then
 		local name = pkg:getName()
-		ansi.note("'%s' returned a value instead of running — it looks like a library.", name)
-		ansi.tip("Add it as a dependency with `lde add %s` and use `require('%s')` from your own code.", name, name)
+		console.warning("'" .. name .. "' returned a value, so it is probably a library and no program")
+		console.hint("Run `lde add " .. name .. "` and use require('" .. name .. "') in your own code.")
 	end
 end
 
@@ -47,10 +47,12 @@ local function x(args)
 	const userCwd = env.cwd()
 
 	if not args:peek() then
-		ansi.eprintf("{red}Usage: lde x <name>[@<version>] [--offline] [args...]")
-		ansi.eprintf("{red}       lde x --git <repo-url> [package-name] [args...]")
-		ansi.eprintf("{red}       lde x --path <dir> [package-name] [args...]")
-		ansi.eprintf("{red}       lde x gh:owner/repo | gh:<pkg>@owner/repo (or github:/gitlab:/codeberg:) [args...]")
+		io.stderr:write([[
+Usage: lde x <name>[@<version>] [--offline] [args...]
+       lde x --git <repo-url> [package-name] [args...]
+       lde x --path <dir> [package-name] [args...]
+       lde x gh:owner/repo | gh:<pkg>@owner/repo (or github:/gitlab:/codeberg:) [args...]
+]])
 		return
 	end
 

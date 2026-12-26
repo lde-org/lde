@@ -1,10 +1,10 @@
 --- What makes a page an app that browsers install, and that opens without a connection: the
---- manifest, its icons and a service worker. They are written beside what `sea.compileWeb` made.
+--- manifest, its icons and a service worker. They are written beside what `sea.Builder:compileWeb` made.
 
 const fs = require("fs")
 const json = require("json")
 const path = require("path")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const errors = require("lde-core.error")
 const sha256 = require("lde-core.util.sha256")
@@ -237,7 +237,7 @@ local function makeHead(config, description, icons, isOffline)
 end
 
 --- Makes an app of a page.
----@param dir string # what `sea.compileWeb` returned
+---@param dir string # what `sea.Builder:compileWeb` returned
 ---@param package { dir: string, title: string, description: string? }
 ---@param config lde.webapp.Config
 ---@param opts { isServed: boolean? }? # isServed: a page of `lde run`, which is never kept: the next one is to be seen
@@ -250,7 +250,7 @@ function webapp.write(dir, package, config, opts)
 		fs.write(path.join(dir, icon.name), icon.content)
 	end
 	if not isLarge then
-		ansi.warning("web.icon: browsers only offer to install an app with an icon of %dx%d or more", MIN_ICON, MIN_ICON)
+		console.warning(("web.icon: browsers offer to install an app only if its icon is %dx%d or larger"):format(MIN_ICON, MIN_ICON))
 	end
 
 	const description = config.description or package.description

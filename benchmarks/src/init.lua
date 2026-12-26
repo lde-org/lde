@@ -2,7 +2,10 @@ local ffi = require("ffi")
 
 local process = require("process")
 local ansi = require("ansi")
+local tui = require("tui")
 local fs = require("fs")
+
+local terminal = tui.Terminal.new("stderr")
 
 -- Short sleep for the memory sampling loop.
 local sleep
@@ -127,7 +130,8 @@ end
 ---@param opts bench.Options
 ---@return bench.Stats?, bench.Stats? # time stats, peak RSS stats (nil when not measurable)
 local function bench(label, opts)
-	local p = ansi.progress(label)
+	local progress = tui.Progress.new(terminal)
+	local task = progress:add(label)
 	local runs = opts.runs or 1
 	local warmup = opts.warmup or 0
 
@@ -155,6 +159,7 @@ local function bench(label, opts)
 			end
 			code = child:poll()
 			if code ~= nil then break end
+			progress:tick()
 			sleep(sampleIntervalMs)
 		end
 
@@ -167,7 +172,8 @@ local function bench(label, opts)
 		if opts.prepare then opts.prepare() end
 		local code, err = runOnce()
 		if code ~= 0 then
-			p:fail(label .. " warmup failed: " .. failureMsg(code, err))
+			progress:close()
+			ansi.eprintf("{red}✗{reset} %s", label .. " warmup failed: " .. failureMsg(code, err))
 			return nil, nil
 		end
 	end
@@ -175,11 +181,13 @@ local function bench(label, opts)
 	local times, peaks = {}, {}
 	for i = 1, runs do
 		if opts.prepare then opts.prepare() end
-		local start = ansi.now()
+		local start = terminal:now()
+		progress:update(task, { done = i - 1, total = runs })
 		local code, err, peak = runOnce()
-		local elapsed = ansi.now() - start
+		local elapsed = terminal:now() - start
 		if code ~= 0 then
-			p:fail(label .. " run " .. i .. "/" .. runs .. " failed: " .. failureMsg(code, err))
+			progress:close()
+			ansi.eprintf("{red}✗{reset} %s", label .. " run " .. i .. "/" .. runs .. " failed: " .. failureMsg(code, err))
 			return nil, nil
 		end
 		times[#times + 1] = elapsed
@@ -212,10 +220,11 @@ local function bench(label, opts)
 	if #peaks > 0 then
 		ps = summarize(peaks)
 		line = line .. string.format("  peak RSS: min %s  median %s  mean %s",
-			ansi.formatBytes(peaks[1]), ansi.formatBytes(ps.median), ansi.formatBytes(ps.mean))
+			tui.format.bytes(peaks[1]), tui.format.bytes(ps.median), tui.format.bytes(ps.mean))
 	end
 
-	p:done(label .. " " .. ansi.colorize("gray", line))
+	progress:close()
+	ansi.printf("{green}✓{reset} %s  {gray}%s", label, line)
 
 	benchResults[label] = benchResults[label] or {}
 	benchResults[label][opts.tool] = { time = t.median, peak = ps and ps.median }
@@ -250,7 +259,7 @@ local function printSummary()
 		for _, label in ipairs(benchLabels) do
 			local r = benchResults[label] and benchResults[label][tool]
 			timeRow = timeRow .. cell(r and string.format("%.3fs", r.time))
-			peakRow = peakRow .. cell(r and r.peak and ansi.formatBytes(r.peak) or nil)
+			peakRow = peakRow .. cell(r and r.peak and tui.format.bytes(r.peak) or nil)
 		end
 		print(timeRow)
 		print(peakRow)

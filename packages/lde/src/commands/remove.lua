@@ -1,5 +1,5 @@
 const json = require("json")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 const fs = require("fs")
 const path = require("path")
 
@@ -32,7 +32,7 @@ local function removeOne(name)
 	const inDevDeps = config.devDependencies and config.devDependencies[name] ~= nil
 
 	if not inDeps and not inDevDeps then
-		ansi.printf("{yellow}Dependency does not exist: %s", name)
+		console.warning("'" .. name .. "' is no dependency of this package")
 		return
 	end
 
@@ -53,11 +53,7 @@ local function removeOne(name)
 
 	fs.delete(path.join(pkg:getModulesDir(), ".installed"))
 
-	if inDeps then
-		ansi.printf("{green}Removed dependency: %s", name)
-	else
-		ansi.printf("{green}Removed dev dependency: %s", name)
-	end
+	console.removed(name, not inDeps and "dev" or nil)
 end
 
 ---@param args clap.Args

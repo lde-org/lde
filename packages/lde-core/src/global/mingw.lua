@@ -1,13 +1,12 @@
 --- Downloads the compilers lde brings: the Windows toolchain and the one for the web.
 
+const progress = require("lde-core.progress")
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
-const ansi = require("ansi")
 const env = require("env")
 const util = require("util")
 
-const verbosity = require("lde-core.verbosity")
 const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
 const installLock = require("dirlock")
@@ -65,18 +64,18 @@ function M.install(toolchain)
 		---@param dest string
 		---@param what string
 		local function download(url, dest, what)
-			const bar = verbosity.isVerbose ? ansi.progress("Downloading " .. what) : nil
-			const touch, onProgress = installLock.toucher(handle), bar and ansi.downloadProgress(bar)
+			const activity = progress.start("Downloading " .. what)
+			const touch, onProgress = installLock.toucher(handle), activity:onDownload()
 			const downloaded, dlErr = curl().download(url, dest,
 				{ progress = function(...)
 					touch()
-					return onProgress and onProgress(...)
+					return onProgress(...)
 				end })
 			if not downloaded then
-				if bar then bar:fail("Downloading " .. what) end
+				activity:finish()
 				errors.raise("Failed to download " .. what .. " from " .. url .. ": " .. (dlErr or ""))
 			end
-			if bar then bar:done("Downloaded " .. what) end
+			activity:finish("Downloaded " .. what)
 		end
 
 		const isWindows = jit.os == "Windows"
@@ -89,14 +88,14 @@ function M.install(toolchain)
 			download(TOOLCHAIN_BASE .. "/7z-" .. (jit.arch == "arm64" and "aarch64" or "x86_64") .. ".exe", extractor,
 				"7z extractor")
 		end
-		download(TOOLCHAIN_BASE .. "/" .. toolchain.name .. (isWindows and ".7z" or ".tar.xz"), archivePath, "toolchain")
+		download(TOOLCHAIN_BASE .. "/" .. toolchain.name .. (isWindows and ".7z" or ".tar.xz"), archivePath, "the compiler")
 
-		const bar = verbosity.isVerbose ? ansi.progress("Extracting toolchain") : nil
+		const activity = progress.start("Extracting the compiler")
 		installLock.touch(handle)
 		fs.mkdir(extractDir)
 		const code, _, stderr = process.exec(extractor, extractArgs)
 		if code ~= 0 then
-			if bar then bar:fail() end
+			activity:finish()
 			errors.raise("Failed to extract toolchain archive"
 				.. (isWindows and "" or " (this needs tar and xz)") .. ": " .. (stderr or ""))
 		end
@@ -112,7 +111,7 @@ function M.install(toolchain)
 			errors.raise("Failed to install toolchain: " .. (moveErr or "move failed"))
 		end
 
-		if bar then bar:done("Extracted toolchain") end
+		activity:finish("Extracted toolchain")
 	end)
 
 	fs.rmdir(tmpDir)

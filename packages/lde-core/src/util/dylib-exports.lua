@@ -12,7 +12,7 @@ const fs = require("fs")
 const ffi = require("ffi")
 const bit = require("bit")
 
-const wasm = require("sea.wasm")
+const sea = require("sea")
 
 ffi.cdef[[
 typedef struct {
@@ -598,9 +598,9 @@ function dylibExports.exports(path)
 	const length = #data
 	if length < 4 then return nil, "file is too small: " .. path end
 
-	if wasm.isWasm(data) then
-		const ok, symbols = pcall(wasm.symbols, data)
-		if not ok then return nil, tostring(symbols) end
+	if sea.isWasm(data) then
+		const symbols, err = sea.readWasmSymbols(data)
+		if not symbols then return nil, err end ---@cast symbols -nil
 		---@type table<string, "func"|"data">
 		const kinds = {}
 		for name, signature in pairs(symbols) do kinds[name] = signature == "data" and "data" or "func" end

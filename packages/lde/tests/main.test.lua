@@ -76,20 +76,16 @@ test.it("lde test prints each file's results as one unbroken block", function()
 	-- header and the result markers.
 	local plain = (out or ""):gsub("\27%[[0-9;]*[A-Za-z]", "")
 
-	local pending, results = nil, 0
+	-- A line for each file, with all of its tests.
+	local files = {}
 	for line in plain:gmatch("[^\n]+") do
-		const file = line:match("^%s+([%w%-_]+%.test%.lua)%s*$")
-		if file then
-			if pending then
-				test.truthy(results > 0, "file " .. pending .. " printed no results before " .. file)
-			end
-			pending, results = file, 0
-		elseif pending and (line:find("✓", 1, true) or line:find("✗", 1, true) or line:find("%- ")) then
-			results = results + 1
-		end
+		const file, tests = line:match("^✓ ([%w%-_]+%.test%.lua)  (%d+) tests?")
+		if file then files[file] = tonumber(tests) end
 	end
-	test.truthy(pending ~= nil, "no test file headers in the output")
-	test.truthy(results > 0, "the last file printed no results")
+	test.deepEqual(files, { ["a-slow.test.lua"] = 1, ["b-fast.test.lua"] = 2, ["c-fast.test.lua"] = 2 })
+	-- The time of a test is its own, not that of the whole file or run.
+	test.truthy(plain:find("a%-slow%.test%.lua  1 test  3%d%d ms"), "the slow file must say so: " .. plain)
+	test.includes(plain, "✓ 5 passed")
 
 	fs.rmdir(tmpDir)
 end)
@@ -123,7 +119,7 @@ test.it("lde test skips packages with no tests/ directory", function()
 
 	local ok, out = ldecli({ "test" }, tmpDir)
 	test.truthy(ok) ---@cast out -nil
-	test.includes(out, "dummy passes")
+	test.includes(out, "dummy.test.lua")
 	-- The package without tests/ should not appear in output at all
 	test.falsy(out:find("no%-tests", 1, false))
 
@@ -167,7 +163,7 @@ test.it("lde test monorepo mode runs each package from its own cwd", function()
 	-- Workers report counts through their result files; the run prints one summary.
 	local summaries = 0
 	for line in (out or ""):gmatch("[^\n]+") do
-		if line:find("Tests:", 1, true) then summaries = summaries + 1 end
+		if line:find("passed", 1, true) then summaries = summaries + 1 end
 	end
 	test.equal(summaries, 1, "monorepo mode must print a single summary")
 
@@ -216,7 +212,7 @@ test.it("lde test silences install/build output", function()
 	test.includes(out, "dummy passes")
 	-- Install/build progress would interleave with the results — it must be
 	-- silenced during tests (out is both streams).
-	test.falsy(out:find("packages installed", 1, true),
+	test.falsy(out:find("Installed", 1, true),
 		"install summary must not interleave with test results: " .. out)
 	test.falsy(out:find("QUIET%-MARKER", 1, true),
 		"build.lua output must not interleave with test results: " .. out)
@@ -255,8 +251,8 @@ test.it("errors in nested test modules point at the module, not the test file", 
 
 	local ok, out = ldecli({ "test" }, pkg)
 	test.falsy(ok, "the failing test must fail the run") ---@cast out -nil
-	test.truthy(out:find("page%-tilt%.lua:%d+:", 1), "error must point at the nested module: " .. tostring(out))
-	test.falsy(out:find("loads%.test%.lua:%d+:", 1), "error must not be attributed to the test file")
+	test.truthy(out:find("page%-tilt%.lua:%d+", 1), "error must point at the nested module: " .. tostring(out))
+	test.falsy(out:find("loads%.test%.lua:%d+", 1), "error must not be attributed to the test file")
 
 	fs.rmdir(tmpDir)
 end)
@@ -329,7 +325,7 @@ test.it("lde test at a root leaves packages inside a suite's tests/ to that suit
 	test.truthy(ok, "the root run passes: " .. tostring(out)) ---@cast out -nil
 	-- GitHub Actions forces ANSI colors on even when stdout is a pipe, and the count is coloured.
 	out = out:gsub("\27%[[0-9;]*m", "")
-	test.includes(out, "Running tests from 2 packages")
+	test.includes(out, "in 2 packages")
 	test.falsy(out:find("No tests found", 1, true), "a fixture is not a package: " .. out)
 
 	-- A real package whose tests/ is empty is still one: the run names it, and an empty
@@ -338,7 +334,7 @@ test.it("lde test at a root leaves packages inside a suite's tests/ to that suit
 	fs.mkdirAll(path.join(empty, "tests"))
 	fs.write(path.join(empty, "lde.json"), json.encode({ name = "empty", version = "0.1.0" }))
 	ok, out = ldecli({ "test", "--jobs", "1" }, tmpDir) ---@cast out -nil
-	test.includes(out:gsub("\27%[[0-9;]*m", ""), "Running tests from 3 packages")
+	test.includes(out:gsub("\27%[[0-9;]*m", ""), "empty  no tests found")
 
 	fs.rmdir(tmpDir)
 end)

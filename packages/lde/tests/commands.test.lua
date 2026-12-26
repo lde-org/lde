@@ -125,7 +125,7 @@ test.it("lde tree prints the dependency tree with source kinds", function()
 	local text = plain(out or "")
 	test.includes(text, "tree-app")
 	test.includes(text, "tree-dep")
-	test.includes(text, "path: ../tree-dep")
+	test.includes(text, "tree-dep  ../tree-dep")
 end)
 
 test.it("lde tree marks skipped optional dependencies", function()
@@ -138,7 +138,7 @@ test.it("lde tree marks skipped optional dependencies", function()
 	test.truthy(ok, "lde tree failed: " .. tostring(out))
 	local text = plain(out or "")
 	test.includes(text, "tree-opt")
-	test.includes(text, "optional, skipped")
+	test.includes(text, "optional, not used on ")
 end)
 
 test.it("lde tree --why renders the chain to a transitive dependency", function()
@@ -271,7 +271,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde update <name> pins a newer git 
 	local ok2, out2 = cli({ "update", "upd-dep" }, dir)
 	test.truthy(ok2, "lde update failed: " .. tostring(out2))
 	test.includes(plain(out2 or ""), "upd-dep")
-	test.includes(plain(out2 or ""), "->")
+	test.includes(plain(out2 or ""), "→")
 	local lock2Raw = fs.read(path.join(dir, "lde.lock")) ---@cast lock2Raw -nil
 	local lock2 = json.decode(lock2Raw) ---@cast lock2 table<string, any>
 	const commit2 = lock2.dependencies["upd-dep"].commit
@@ -291,7 +291,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde update reports no changes when 
 	cli({ "sync" }, dir)
 	local ok, out = cli({ "update" }, dir)
 	test.truthy(ok, "lde update failed: " .. tostring(out))
-	test.includes(plain(out or ""), "no changes")
+	test.includes(plain(out or ""), "Nothing to update")
 end)
 
 test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde update leaves a git dep pinned by commit in lde.json alone", function()
@@ -308,7 +308,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde update leaves a git dep pinned 
 
 	ok, out = cli({ "update" }, dir)
 	test.truthy(ok, "lde update failed: " .. tostring(out))
-	test.includes(plain(out or ""), "no changes")
+	test.includes(plain(out or ""), "Nothing to update")
 
 	const lockRaw = fs.read(path.join(dir, "lde.lock")) ---@cast lockRaw -nil
 	const lock = json.decode(lockRaw) ---@cast lock table<string, any>
@@ -354,7 +354,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde update floats a caret dep to th
 
 	ok, out = cli({ "--tree", treeDir, "update", "caret-dep" }, dir)
 	test.truthy(ok, "update failed: " .. tostring(out))
-	test.includes(plain(out or ""), "^0.1.0 -> 0.1.1")
+	test.includes(plain(out or ""), "^0.1.0 → 0.1.1")
 
 	ok, out = cli({ "--tree", treeDir, "sync" }, dir)
 	test.truthy(ok, "sync after update failed: " .. tostring(out))
@@ -398,7 +398,7 @@ test.skipIf(env.var("ANDROID_ROOT") ~= nil)("lde update re-resolves a ranged reg
 	test.truthy(ok, "update failed: " .. tostring(out))
 	local text = plain(out or "")
 	test.includes(text, "ranged-dep")
-	test.includes(text, "0.1 -> 0.1.1")
+	test.includes(text, "0.1 → 0.1.1")
 
 	-- The range itself is not rewritten, and the next install materializes the
 	-- newly resolved version.
@@ -422,7 +422,7 @@ test.it("lde outdated reports all up to date for path deps", function()
 
 	local ok, out = cli({ "outdated" }, dir)
 	test.truthy(ok, "lde outdated failed: " .. tostring(out))
-	test.includes(plain(out or ""), "All dependencies are up to date")
+	test.includes(plain(out or ""), "✓ Up to date")
 end)
 
 --
@@ -692,11 +692,12 @@ end)
 
 -- The release target that is a native build here (nil when none is, e.g. musl hosts). `pairs`
 -- order is unspecified and an APK target shares an Android host's platform/arch/libc, so match
--- through sea.isHostTarget, which never treats an APK target as native.
+-- through isHostTarget, which never treats an APK target as native.
 const sea = require("sea")
+const builder = require("lde-core.builder")
 const hostTargetName = (function()
 	for name, target in pairs(sea.targets) do
-		if sea.isHostTarget(target) then return name end
+		if builder.get():isHostTarget(target) then return name end
 	end
 	return nil
 end)()

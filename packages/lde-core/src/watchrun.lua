@@ -2,8 +2,10 @@ const env  = require("env")
 const fs   = require("fs")
 const ffi  = require("ffi")
 const path = require("path")
-const ansi = require("ansi")
+const format = require("tui.format")
 
+const console = require("lde-core.console")
+const progress = require("lde-core.progress")
 const runtime = require("lde-core.runtime")
 
 const sleep = require("util.system").sleep
@@ -51,16 +53,16 @@ end
 ---@field preReload fun()?              # runs before each reload (e.g. rebuild); false = skip the re-run
 ---@field onError fun(err: string): boolean? # renders a run error Bun-style; return true when printed
 
--- ansi.formatElapsed rounds everything under 100ms to whole milliseconds, so a
+-- format.duration rounds everything under 100ms to whole milliseconds, so a
 -- sub-millisecond reload would read "0ms"; keep µs for those.
 ---@param seconds number
 local function formatReloadTime(seconds)
 	if seconds < 0.001 then
 		const us = seconds * 1e6
-		return us < 10 ? string.format("%.1fµs", us) : string.format("%.0fµs", us)
+		return us < 10 ? string.format("%.1f µs", us) : string.format("%.0f µs", us)
 	end
-	if seconds < 1 then return string.format("%.1fms", seconds * 1000) end
-	return ansi.formatElapsed(seconds)
+	if seconds < 1 then return string.format("%.1f ms", seconds * 1000) end
+	return format.duration(seconds)
 end
 
 -- Summarise one --hot reload cycle: patched modules (plus "entry" when the
@@ -72,9 +74,9 @@ end
 local function reportHotReload(names, elapsed, isApplied)
 	local took = formatReloadTime(elapsed)
 	if not isApplied then
-		ansi.printf("{red}Hot reload failed {gray}(%s)", took)
+		console.error("The reload failed after " .. took)
 	else
-		ansi.printf("{cyan}Reloaded: {yellow}%s {gray}(%s)", table.concat(names, ", "), took)
+		console.success("Reloaded " .. table.concat(names, ", "), took)
 	end
 	io.stdout:flush()
 end
@@ -111,12 +113,12 @@ local function run(opts)
 			if watcher then
 				watchers[#watchers + 1] = watcher
 			else
-				ansi.printf("{red}Failed to watch: %s", dir)
+				console.warning("Cannot watch " .. console.path(dir))
 			end
 		end
 	end
 	if #watchers == 0 then
-		ansi.printf("{red}Nothing to watch (no watchable directory found)")
+		console.error("There is no directory to watch")
 		return
 	end
 
@@ -164,7 +166,7 @@ end
 			exitMarker = EXIT_MARKER,
 		})
 		if not ok then
-			ansi.printf("{red}Failed to install watch support: %s", tostring(hotState))
+			console.error("Failed to install watch support: " .. tostring(hotState))
 			state:close()
 			if cleanup then cleanup() end
 			state, cleanup = nil, nil
@@ -235,11 +237,11 @@ end
 			-- opts.onError renders Bun-style (source snippet); fall back to a plain line.
 			const rendered = opts.onError and opts.onError(tostring(info))
 			if not rendered then
-				ansi.printf("{red}Error: %s", tostring(info))
+				console.error(tostring(info))
 			end
 			fullReload = true
 		elseif result == "exit" and info and info ~= 0 then
-			ansi.printf("{yellow}Process exited with code %d", info)
+			console.warning("The program ended with exit code " .. tostring(info))
 		end
 		-- Non-TTY stdout is block-buffered and the driver never exits, so flush or
 		-- the tail is lost when killed (or buried under the next run's output).
@@ -293,7 +295,7 @@ end
 
 	if not installState() then return end
 
-	ansi.printf("{cyan}Watching %s for changes...", opts.watchDirs[1].dir)
+	console.info("Watching " .. console.path(opts.watchDirs[1].dir))
 	-- Flushed for the same reason as the reload summary: the entry runs next.
 	io.stdout:flush()
 	local result ---@type string?
@@ -316,13 +318,13 @@ end
 
 		-- Clock starts after the change is known and settled: it measures the
 		-- reload (patching, rebuild, callbacks), not the debounce or the wait.
-		local reloadStartedAt = ansi.now()
+		local reloadStartedAt = progress.now()
 		local shouldRun, reloadedNames, restart = processPendingChanges()
 		if shouldRun then
-			ansi.clearScreen()
+			console.clearScreen()
 
 			if opts.mode == "watch" then
-				ansi.printf("{cyan}Change detected, restarting...")
+				console.info("Restarting")
 			end
 
 			const buildOk = opts.preReload == nil or opts.preReload()
@@ -331,7 +333,7 @@ end
 				-- accept notifications describe a reload that never happened, so drop them.
 				if flushAcceptsFn then flushAcceptsFn(false) end
 				if opts.mode == "hot" then
-					reportHotReload(reloadedNames, ansi.now() - reloadStartedAt, false)
+					reportHotReload(reloadedNames, progress.now() - reloadStartedAt, false)
 				end
 				result = nil
 			else
@@ -349,7 +351,7 @@ end
 				-- Reported last so the duration covers the whole reload, and before
 				-- runEntry() so it stays above the new run's output.
 				if opts.mode == "hot" then
-					reportHotReload(reloadedNames, ansi.now() - reloadStartedAt, true)
+					reportHotReload(reloadedNames, progress.now() - reloadStartedAt, true)
 				end
 				result = runAndReport()
 			end

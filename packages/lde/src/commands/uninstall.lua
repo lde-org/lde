@@ -1,4 +1,4 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
 const fs = require("fs")
 const path = require("path")
 
@@ -32,14 +32,14 @@ local function toolUninstall(args)
 			if not fs.delete(wrapperPath) then
 				errors.raise("Failed to remove wrapper: " .. wrapperPath)
 			end
-			ansi.printf("{green}Uninstalled tool '%s'", toolName)
+			console.removed(toolName, console.path(wrapperPath))
 			removed = true
 			break
 		end
 	end
 
 	if not removed then
-		ansi.printf("{yellow}Tool '%s' is not installed.", toolName)
+		console.warning("The tool '" .. toolName .. "' is not installed")
 	end
 end
 

@@ -9,7 +9,7 @@
 
 --- Embedded as a string because guest closures and tables cannot cross to the host.
 local SOURCE = [==[
-	local onResult, onStart, onPass, onFail, onSkip = ...
+	local onStart, onPass, onFail, onSkip = ...
 
 	local M = {}
 
@@ -214,7 +214,10 @@ local SOURCE = [==[
 			for i, fn in ipairs(afterAllFns) do
 				local ok, err = pcall(fn)
 				if not ok then
-					table.insert(results, { name = "afterAll #" .. i, ok = false, error = err })
+					local name = "afterAll #" .. i
+					err = tostring(err)
+					if reporter.onFail then reporter.onFail(name, err) end
+					table.insert(results, { name = name, ok = false, error = err })
 				end
 			end
 
@@ -248,40 +251,22 @@ local SOURCE = [==[
 		if onPass  then reporter.onPass  = function(name, _)      onPass(name)         end end
 		if onFail  then reporter.onFail  = function(name, err, _) onFail(name, err)    end end
 		if onSkip  then reporter.onSkip  = function(name)         onSkip(name)         end end
-		for _, r in ipairs(instance.run(reporter)) do
-			onResult(r.name, r.ok == true, r.skipped == true, r.error or "")
-		end
+		instance.run(reporter)
 	end
 ]==]
 
----@class lde.testHost
----@field file string? # test file path, forwarded to reporter.onFail for error snippets
----@field onResult fun(name: string, ok: boolean, skipped: boolean, err: string)
-
---- Returns the suite runner to call after the test file is evaluated.
----@param state    lua.State
----@param reporter lde.TestReporter?
----@param host     lde.testHost
-local function setup(state, reporter, host)
-	-- Handles live host-side: onStart stores one per name, onPass/onFail retrieve it.
-	const handles = {}
-
-	const onStart = reporter?.onStart and function(name)
-		handles[name] = reporter.onStart(name)
-		-- no return: a handle cannot cross back into the guest
-	end
-	const onPass = reporter?.onPass and function(name)
-		reporter.onPass(name, handles[name])
-		handles[name] = nil
-	end
-	const onFail = reporter?.onFail and function(name, err)
-		reporter.onFail(name, err, handles[name], host.file)
-		handles[name] = nil
-	end
-	const onSkip = reporter?.onSkip and |name| -> reporter.onSkip(name)
-
-	const runSuite = state:load(SOURCE, "@lde-test.test"):eval(host.onResult, onStart, onPass, onFail, onSkip) ---@cast runSuite fun()
-	return runSuite
+--- Prepares a state for a test file.
+---@param state lua.State
+---@param reporter { onStart: fun(name: string), onPass: fun(name: string), onFail: fun(name: string, err: string), onSkip: fun(name: string) }
+---@return fun() runSuite # To call after the test file was run.
+local function setup(state, reporter)
+	-- Nothing may be returned to the guest.
+	return state:load(SOURCE, "@lde-test.test"):eval(
+		function(name) reporter.onStart(name) end,
+		function(name) reporter.onPass(name) end,
+		function(name, err) reporter.onFail(name, err) end,
+		function(name) reporter.onSkip(name) end
+	)
 end
 
 return { setup = setup }

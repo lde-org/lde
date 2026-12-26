@@ -2,6 +2,8 @@ const sea = require("sea")
 const fs = require("fs")
 const path = require("path")
 
+const builder = require("lde-core.builder")
+
 const features = require("lde-core.package.features")
 
 const nativeext = require("lde-core.package.nativeext")
@@ -349,7 +351,7 @@ local function bundlePackage(package, opts)
 		errors.raise(terr)
 	end ---@cast target -nil
 	-- A target matching the host is a native build, as with `lde compile`.
-	const cross = not sea.isHostTarget(target)
+	const cross = not builder.get():isHostTarget(target)
 
 	-- The build scripts and rockspec native modules read the current target, so the dependencies are built for it rather than for the host; the target is cleared again whatever happens.
 	if cross then

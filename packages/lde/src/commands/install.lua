@@ -1,4 +1,4 @@
-const ansi = require("ansi")
+const install = require("lde.util.install")
 
 const safeJson = require("lde-core.util.json")
 const rocksClient = require("lde-core.rocks.client")
@@ -174,7 +174,7 @@ local function installRocks(name)
 end
 
 ---@param args clap.Args
-local function install(args)
+local function installCommand(args)
 	-- option() consumes values; capture them before resolvePackage and --production read.
 	local gitUrl = args:option("git")
 	const pathDir = args:option("path")
@@ -186,29 +186,7 @@ local function install(args)
 			errors.raise(err)
 		end ---@cast pkg -nil
 
-		const start = ansi.now()
-		const opts = { summary = true }
-
-		-- Errors propagate to the CLI boundary, which renders them cleanly.
-		const runtime = pkg:installDependencies(nil, nil, nil, opts)
-		const dev = isProduction ? nil : pkg:installDevDependencies(opts)
-
-		if (runtime and runtime.hasChanged) or (dev and dev.hasChanged) then
-			ansi.printf("{green}All dependencies installed successfully.")
-		else
-			local installs = (runtime?.installs ?? 0) + (dev?.installs ?? 0)
-			local checked = (runtime?.checked ?? 0) + (dev?.checked ?? 0)
-			if checked > 0 then
-				const isCached = runtime?.isCached
-				local format = isCached
-					and "{gray}No changes in %d %s across %d %s (cached) (%s)"
-					or "{gray}No changes in %d %s across %d %s (%s)"
-				ansi.printf(format,
-					installs, installs == 1 ? "install" : "installs",
-					checked, checked == 1 ? "package" : "packages",
-					ansi.formatElapsed(ansi.now() - start))
-			end
-		end
+		install(pkg, { isProduction = isProduction })()
 		return
 	end
 
@@ -231,4 +209,4 @@ local function install(args)
 	end
 end
 
-return install
+return installCommand

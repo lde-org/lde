@@ -1,14 +1,15 @@
+const progress = require("lde-core.progress")
+const format = require("tui.format")
 const fs = require("fs")
 const path = require("path")
 const util = require("util")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const ldeVersion = require("lde-core.version")
 const toolchain = require("lde-core.global.toolchain")
 const Lockfile = require("lde-core.lockfile")
 const Package = require("lde-core.package")
 const errors = require("lde-core.error")
-const verbosity = require("lde-core.verbosity")
 const dirs = require("lde-core.global.dirs")
 
 -- Dependency resolution (the graph walk, node kinds, conflict detection).
@@ -25,14 +26,35 @@ local build = require("lde-core.package.build")
 -- Build timings collection (no-op while inactive; no dependency on lde-core).
 const timings = require("lde-core.util.timings")
 
---- Hash of the lockfile, runtime version, manifest, and compile target. The
---- .installed marker only matches when all four are unchanged, so a --target
---- switch forces a reinstall that rebuilds native deps for the new target.
----@param content string
----@param manifest string
-local function installedHash(content, manifest)
-	return util.hash(content .. "\n" .. tostring(ldeVersion)
-		.. "\n" .. manifest .. "\n" .. toolchain.getTargetKey())
+-- target/.installed says for what the last install was made: a hash of all that can change its result, and
+-- below it the manifests of the path dependencies, one per line, as their hash is part of it.
+const INSTALLED_MARKER = ".installed"
+
+---@param pkg lde.Package
+---@param manifests string[] # Of path dependencies, also of indirect ones.
+---@return string
+local function installedHash(pkg, manifests)
+	const parts = {
+		fs.read(pkg:getLockfilePath()) or "",
+		tostring(ldeVersion),
+		fs.read(pkg:getConfigPath()) or "",
+		-- Another --target has native dependencies of its own.
+		toolchain.getTargetKey(),
+	}
+	for _, manifest in ipairs(manifests) do parts[#parts + 1] = fs.read(manifest) or "" end
+	return util.hash(table.concat(parts, "\n"))
+end
+
+---@param modulesDir string
+---@return string? hash
+---@return string[] manifests
+local function readInstalled(modulesDir)
+	const manifests = {} ---@type string[]
+	local hash ---@type string?
+	for line in (fs.read(path.join(modulesDir, INSTALLED_MARKER)) or ""):gmatch("[^\n]+") do
+		if hash then manifests[#manifests + 1] = line else hash = line end
+	end
+	return hash, manifests
 end
 
 --- Saves the lockfile and writes the .installed hash marker.
@@ -40,7 +62,8 @@ end
 ---@param stack table<string, { pkg: lde.Package, lock: lde.Lockfile.Dependency }>
 ---@param modulesDir string
 ---@param isStale boolean? # true when lde.json changed since the old lockfile was written
-local function commitLockfile(pkg, stack, modulesDir, isStale)
+---@param isRoot boolean # Not only the dev dependencies.
+local function commitLockfile(pkg, stack, modulesDir, isStale, isRoot)
 	-- Runtime and dev installs each commit their own slice, so merge with the existing
 	-- lockfile instead of dropping the other slice's pins. A stale lockfile's pins come
 	-- from declarations that no longer match lde.json: keeping them would let the next
@@ -66,13 +89,19 @@ local function commitLockfile(pkg, stack, modulesDir, isStale)
 	lockfile:setManifestHash(Lockfile.manifestHash(pkg:readConfig()))
 	lockfile:save()
 
-	local content = assert(fs.read(pkg:getLockfilePath()), "Failed to read " .. pkg:getLockfilePath())
-	-- Hash the lockfile together with the lde runtime version (binary upgrades
-	-- invalidate the cache), the manifest (a hand-edited lde.json must too),
-	-- and the compile target (a --target switch must rebuild native deps), so
-	-- the fast path only skips installs that are genuinely up to date.
-	local manifest = fs.read(pkg:getConfigPath()) or ""
-	fs.write(path.join(modulesDir, ".installed"), installedHash(content, manifest))
+	-- The dev dependencies are installed after the others, whose manifests stay in the list.
+	local manifests, known = {}, {} ---@type string[], table<string, true>
+	if not isRoot then manifests = select(2, readInstalled(modulesDir)) end
+	for _, manifest in ipairs(manifests) do known[manifest] = true end
+	for _, entry in pairs(stack) do
+		const manifest = entry.lock.path and entry.pkg:getConfigPath()
+		if manifest and not known[manifest] then
+			known[manifest] = true
+			manifests[#manifests + 1] = manifest
+		end
+	end
+	fs.write(path.join(modulesDir, INSTALLED_MARKER),
+		installedHash(pkg, manifests) .. "\n" .. table.concat(manifests, "\n") .. "\n")
 end
 
 -- target/ is shared by runtime deps, dev deps, the root's own build and any rock modules
@@ -224,25 +253,11 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	-- Bypassed under --locked so it always re-verifies the manifest against the
 	-- lockfile instead of trusting the marker.
 	if isRoot and not opts.isLocked then
-		const installedPath = path.join(modulesDir, ".installed")
-		const lockfilePath = package:getLockfilePath()
-		if fs.exists(lockfilePath) and fs.exists(installedPath) then
-			local content = fs.read(lockfilePath)
-			-- commitLockfile writes installedHash; the check must use the same
-			-- input or it can never match.
-			local manifest = fs.read(package:getConfigPath()) or ""
-			if content and fs.read(installedPath) == installedHash(content, manifest) then
-				-- The marker covers the raw lockfile and manifest, so both are exactly what
-				-- the last install read: the manifest's declared deps are the installed ones.
-				local configured = package:readConfig().dependencies or {}
-				-- The hash only proves the lockfile didn't change; materialization
-				-- may still be gone (e.g. `rm -rf ~/.lde/git` dangling the git
-				-- symlinks in target/). Verify the install is intact before trusting
-				-- the marker so `lde run` re-installs instead of failing at require.
-				if isInstallIntact(package, configured, enabledOptional, modulesDir) then
-					return noopResult(configured)
-				end
-			end
+		const hash, manifests = readInstalled(modulesDir)
+		if hash and fs.exists(package:getLockfilePath()) and hash == installedHash(package, manifests) then
+			-- What is installed may be gone all the same, as with `rm -rf ~/.lde/git`.
+			const configured = package:readConfig().dependencies or {}
+			if isInstallIntact(package, configured, enabledOptional, modulesDir) then return noopResult(configured) end
 		end
 	end
 
@@ -281,27 +296,20 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	-- Parallel download session: sources are prefetched in batches during the
 	-- graph walk and materialized afterwards. Always cleaned up, even on error.
 	--
-	-- One live line for the whole pass (compact) or a bar per item (verbose).
 	-- An `install rocks:` flow starts the session before resolution; a shared
 	-- session is left for that caller to end.
 	const download = require("lde-core.util.download")
 	const isSessionActive = download.active()
-	const progress = (not verbosity.isVerbose and not verbosity.isQuiet and installs > 0)
-		? ansi.installProgress("Downloading dependencies") : nil
-	ctx.progress = progress
+	ctx.activities = {}
+	const startedAt = progress.now()
 	if not isSessionActive then
 		-- User-level archive cache: downloaded content bytes are reusable
 		-- across trees (they're immutable, URL-addressed bytes; the extracted
 		-- dirs stay per-tree). Fresh trees seed from it instead of the network,
 		-- mirroring how the URL cache and manifest are already user-level.
-		download.begin(progress and {
+		download.begin({
 			archiveCache = path.join(dirs.getUserDir(), "archives"),
-			progress = function(done, total)
-				local ratio = total > 0 ? (done / total) : nil
-				progress:update(ratio, ansi.formatBytes(done) .. " / " .. ansi.formatBytes(total))
-			end
-		} or {
-			archiveCache = path.join(dirs.getUserDir(), "archives"),
+			progress = progress.tick,
 		})
 	end
 
@@ -312,8 +320,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 		download.abort()
 		-- Builds start during the walk, so a failure there can leave workers running.
 		ctx.build.abort()
-		-- Clear the live progress line; the error boundary prints the message.
-		if progress then progress:clear() end
+		progress.clear()
 		errors.raise(err)
 	end
 	if not isSessionActive then download.finish() end
@@ -331,29 +338,19 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 	const finished, finishErr = pcall(ctx.build.finish)
 	if not finished then
 		ctx.build.abort()
-		if progress then progress:clear() end
+		progress.clear()
 		errors.raise(finishErr)
 	end
 
 	if not fs.exists(modulesDir) then fs.mkdir(modulesDir) end
 
-	-- Finalize the unified progress line: committed ✓ lines stay above, the
-	-- live line is replaced by a summary (or cleared when the caller prints
-	-- its own summary). Nothing was downloaded or built → clear silently so
-	-- summary callers render their "No changes" line identically.
 	local checked = 0
 	for _ in pairs(ctx.stack) do checked += 1 end
 
-	if progress then
-		if ctx.downloads > 0 or ctx.builds > 0 then
-			if opts.summary then
-				progress:clear()
-			else
-				progress:done(string.format("%d packages installed", checked))
-			end
-		else
-			progress:clear()
-		end
+	progress.clear()
+	if not opts.summary and (ctx.downloads > 0 or ctx.builds > 0) then
+		console.status("Installed " .. console.count(checked, "package"),
+			format.duration(progress.now() - startedAt))
 	end
 
 	-- Report dependencies that failed to download/extract. The rest of the
@@ -372,7 +369,7 @@ local function installDependencies(package, dependencies, relativeTo, features, 
 
 	if isRoot then pruneUnwanted(modulesDir, ctx.order or {}, package:getName()) end
 
-	commitLockfile(package, ctx.stack, modulesDir, isLockfileStale)
+	commitLockfile(package, ctx.stack, modulesDir, isLockfileStale, isRoot)
 
 	return {
 		checked = checked,

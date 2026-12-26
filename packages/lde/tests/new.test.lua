@@ -36,7 +36,7 @@ test.it("lde new defaults to a blank Lua project", function()
 
 	local ok, out = ldecli({ "new", "blank-default" }, tmpBase)
 	test.truthy(ok)
-	test.includes(out or "", "Created directory")
+	test.includes(out or "", "✓ Created ")
 
 	test.truthy(fs.isfile(path.join(dir, "src", "init.lua")))
 	local content = fs.read(path.join(dir, "src", "init.lua"))
@@ -54,7 +54,7 @@ test.it("lde new --type library generates a module entry point", function()
 
 	local ok, out = ldecli({ "new", "--type", "library", "lib" }, tmpBase)
 	test.truthy(ok)
-	test.includes(out or "", "Created directory")
+	test.includes(out or "", "✓ Created ")
 
 	local content = fs.read(path.join(dir, "src", "init.lua"))
 	test.includes(content or "", "local M = {}")

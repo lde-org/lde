@@ -2,6 +2,8 @@
 --- starts each build once the node's dependencies have finished, so builds
 --- overlap the download tail.
 
+const progress = require("lde-core.progress")
+const display = require("lde-core.package.install.display")
 const fs = require("fs")
 const path = require("path")
 
@@ -44,64 +46,16 @@ local function new(ctx)
 	const queued = {}    -- alias -> addNode already ran
 	---@type table<string, boolean>
 	const attempted = {} -- alias -> attemptBuild already ran
-	---@type table<string, table<string, true>> # alias -> direct dependency aliases (build graph edges)
-	const children = {}
-	---@type table<string, boolean>
-	const building = {}  -- alias -> a build is in flight (row shown on the progress region)
 
 	-- Forward declarations: the functions below reference each other.
 	local pumpQueue ---@type fun()
 	local attemptBuild ---@type fun(node: lde.install.Node, isForced: boolean?)
 
-	--- How many of a dependency's transitive closure (itself included) are
-	--- built so far, and its total size. Shown on that dependency's progress
-	--- row as `built/total` — e.g. `curl-sys 3/8` means 3 of the 8 packages
-	--- curl-sys pulls in are built.
 	---@param alias string
-	---@return integer built
-	---@return integer total
-	local function subtreeCount(alias)
-		const seen = { [alias] = true }
-		const frontier = { alias }
-		local built, total = done[alias] ? 1 : 0, 1
-		while #frontier > 0 do
-			const a = table.remove(frontier)
-			for child in pairs(children[a] or {}) do
-				if not seen[child] then
-					seen[child] = true
-					total += 1
-					if done[child] then built += 1 end
-					frontier[#frontier + 1] = child
-				end
-			end
-		end
-		return built, total
-	end
-
-	--- Push the completed/total counts onto the install progress region:
-	--- the total bar (install-wide done/total) and each building row's own
-	--- built/total count.
-	local function updateProgress()
-		if not ctx.progress then return end
-		local doneCount, total = 0, 0
-		for _ in pairs(done) do doneCount += 1 end
-		for _ in pairs(ctx.stack) do total += 1 end
-		ctx.progress:update(total > 0 ? doneCount / total : nil, doneCount .. "/" .. total)
-		for alias in pairs(building) do
-			local built, sub = subtreeCount(alias)
-			ctx.progress:setDepCount(alias, built, sub)
-		end
-	end
-
-	--- Drop a finished dependency from the progress region (its row clears)
-	--- and push the total bar forward.
-	---@param alias string
-	local function finishAlias(alias)
-		building[alias] = nil
-		if ctx.progress then
-			ctx.progress:finish(alias)
-			updateProgress()
-		end
+	---@param hasBuilt boolean?
+	local function finishAlias(alias, hasBuilt)
+		display.hide(ctx, alias, hasBuilt and "Built " .. alias or nil)
+		display.count(ctx, done)
 	end
 
 	--- Whether a node's build may run now: its package is open, and every dep
@@ -132,7 +86,6 @@ local function new(ctx)
 			end
 			-- Its own result does not matter now: the first failure is the one reported.
 			pcall(job.build.finalize)
-			building[job.alias] = nil
 		end
 	end
 
@@ -146,7 +99,7 @@ local function new(ctx)
 		if job.handle then timings.finish(job.handle) end
 		ctx.builds += 1
 		done[job.alias] = true
-		finishAlias(job.alias)
+		finishAlias(job.alias, true)
 		pumpQueue()
 	end
 
@@ -167,7 +120,7 @@ local function new(ctx)
 		if node.wanted == false then
 			attempted[alias] = true
 			done[alias] = true
-			if ctx.progress then ctx.progress:finish(alias) end
+			display.hide(ctx, alias)
 			return
 		end
 
@@ -189,10 +142,7 @@ local function new(ctx)
 		-- and its build relinks by renaming over the old link, so nothing reading it sees a gap.
 		if fs.islink(dest) and not entry.lock.path then
 			done[alias] = true
-			if ctx.progress then
-				ctx.progress:finish(alias)
-				updateProgress()
-			end
+			finishAlias(alias)
 			return
 		end
 
@@ -203,11 +153,7 @@ local function new(ctx)
 		local pkg = entry.pkg
 		const hasBuildLua = fs.exists(pkg:getBuildScriptPath())
 		const isBuild = pkg.buildfn ~= nil or hasBuildLua
-		if ctx.progress and isBuild then
-			building[alias] = true
-			const kind = hasBuildLua ? "tools" : pkg.isRockspec ? "rock" : "wrench"
-			ctx.progress:setCurrent(alias, kind)
-		end
+		if isBuild then display.show(ctx, alias, "building") end
 
 		-- The unit spans the real build: from pkg:build() to the deferred
 		-- finalizer (spawned compiles draining) or the synchronous return.
@@ -221,11 +167,7 @@ local function new(ctx)
 			if hasBuilt then ctx.builds += 1 end
 			-- finish is a no-op when the dep never spawned a row (no build
 			-- script, or a cached build that returned early).
-			building[alias] = nil
-			if ctx.progress then
-				ctx.progress:finish(alias)
-				updateProgress()
-			end
+			finishAlias(alias, hasBuilt)
 			pumpQueue()
 		end
 	end
@@ -253,10 +195,6 @@ local function new(ctx)
 		if queued[alias] then return end
 		queued[alias] = true
 		queue[#queue + 1] = node
-		-- Record the build-graph edge (used for per-dependency subtree counts).
-		const set = children[alias] or {}
-		for depAlias in pairs(node.deps or {}) do set[depAlias] = true end
-		children[alias] = set
 		if not ctx.stack[alias] then
 			resolve.registerNode(node, ctx)
 		end
@@ -289,10 +227,7 @@ local function new(ctx)
 				-- while a long native compile is still running.
 				for _, job in ipairs(pending) do lock.touch(job.build.lock) end
 				sleep(20)
-				-- Refresh the progress region while spawned build workers run:
-				-- per-row elapsed counters animate and each row's built/total
-				-- count stays current as dependencies finish around it.
-				if ctx.progress then updateProgress() end
+				progress.tick()
 			end
 		end
 		pumpQueue()

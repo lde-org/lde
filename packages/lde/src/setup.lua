@@ -1,4 +1,4 @@
-const ansi = require("ansi")
+const console = require("lde-core.console")
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
@@ -12,7 +12,7 @@ local function updatePath(ldeDir, toolsDir)
 		const getCmd = '[Environment]::GetEnvironmentVariable("Path","User")'
 		const code, stdout =  process.exec("powershell", { "-NoProfile", "-Command", getCmd })
 		if code ~= 0 then
-			ansi.printf("{red}Failed to read user PATH from registry")
+			console.error("Failed to read PATH from the registry")
 			return
 		end
 		currentPath = stdout and stdout:gsub("%s+$", "") or ""
@@ -26,7 +26,7 @@ local function updatePath(ldeDir, toolsDir)
 		end
 
 		if #dirsToAdd == 0 then
-			ansi.printf("{green}PATH is already up to date.")
+			console.success("PATH is up to date")
 			return
 		end
 
@@ -35,14 +35,14 @@ local function updatePath(ldeDir, toolsDir)
 		const setCmd = string.format('[Environment]::SetEnvironmentVariable("Path","%s","User")', newPath)
 		const setChild, setErr = process.spawn("powershell", { "-NoProfile", "-Command", setCmd })
 		if not setChild then
-			ansi.printf("{red}Failed to update PATH: %s", setErr or "unknown error")
+			console.error("Failed to update PATH: " .. (setErr or "unknown error"))
 			return
 		end
 		setChild:wait()
 		for _, d in ipairs(dirsToAdd) do
-			ansi.printf("{green}Added to PATH: %s", d)
+			console.added(d, "PATH")
 		end
-		ansi.printf("{yellow}Restart your terminal for the change to take effect.")
+		console.hint("Restart your terminal, so that it finds lde.")
 	else
 		-- Unix: patch the first rc file that mentions the lde home, or the first that exists.
 		local home = os.getenv("HOME") or ""
@@ -77,9 +77,9 @@ local function updatePath(ldeDir, toolsDir)
 							updated = content .. "\n" .. pathLine .. "\n"
 						end
 						fs.write(rc, updated)
-						ansi.printf("{green}Updated PATH in %s", rc)
+						console.success("Updated PATH", console.path(rc))
 					else
-						ansi.printf("{green}PATH is already up to date in %s", rc)
+						console.success("PATH is up to date", console.path(rc))
 					end
 					return
 				end
@@ -90,9 +90,9 @@ local function updatePath(ldeDir, toolsDir)
 		target = target or defaultRc
 		local content = fs.read(target) or ""
 		fs.write(target, content .. "\n# Added by lde\n" .. pathLine .. "\n")
-		ansi.printf("{green}Added PATH entry to %s", target)
+		console.success("Updated PATH", console.path(target))
 
-		ansi.printf("{yellow}Restart your shell or run: source <rc-file>")
+		console.hint("Restart your shell or run: source " .. console.path(target))
 	end
 end
 
@@ -101,17 +101,17 @@ local function installBinaries(ldeDir)
 	if jit.os == "Windows" then
 		local ldxPath = path.join(ldeDir, "ldx.cmd")
 		fs.write(ldxPath, "@echo off\r\nlde x %*\r\n")
-		ansi.printf("{green}Installed ldx -> %s", ldxPath)
+		console.added("ldx", console.path(ldxPath))
 	else
 		local ldxPath = path.join(ldeDir, "ldx")
 		fs.write(ldxPath, "#!/bin/sh\nexec lde x \"$@\"\n")
 		const chmodChild, chmodErr = process.spawn("chmod", { "+x", ldxPath })
 		if not chmodChild then
-			ansi.printf("{yellow}Warning: could not make ldx executable: %s", chmodErr or "spawn failed")
+			console.warning("Failed to make ldx executable: " .. (chmodErr or "unknown error"))
 		else
 			chmodChild:wait()
 		end
-		ansi.printf("{green}Installed ldx -> %s", ldxPath)
+		console.added("ldx", console.path(ldxPath))
 	end
 end
 

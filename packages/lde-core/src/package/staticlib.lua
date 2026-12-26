@@ -18,6 +18,7 @@
 const fs = require("fs")
 const path = require("path")
 
+const builder = require("lde-core.builder")
 const toolchain = require("lde-core.global.toolchain")
 const errors = require("lde-core.error")
 
@@ -49,7 +50,7 @@ staticlib.META_VERSION = "v1"
 ---@field objects string[] # every object file the executable links
 ---@field libs string[] # every library token the executable links
 ---@field artifacts lde.staticlib.Artifact[] # static artifacts and their exports
----@field shared { name: string, content: string }[] # artifacts that could not be static linked
+---@field shared sea.Library[] # artifacts that could not be static linked
 ---@field fellBack { name: string, reason: string }[]
 
 ---@param dir string # the build output dir the artifact lives in
@@ -281,8 +282,7 @@ end
 local function targetArchitecture()
 	const target = toolchain.getTarget()
 	if target then return archName(target.arch) end
-	const host = require("sea.target").getHostTarget(toolchain.getCCBin())
-	return archName(host.arch)
+	return archName(assert(builder.get():getHostTarget(toolchain.getCCBin())).arch)
 end
 
 --- Recovers the object files and link libraries a CMake build used to link the
@@ -480,11 +480,7 @@ function staticlib.collect(package, files)
 		end
 
 		if not isUsable or not info then
-			const content = fs.read(file.path)
-			if not content then
-				errors.raise("Could not read file: " .. file.path)
-			end ---@cast content -nil
-			collected.shared[#collected.shared + 1] = { name = file.name, content = content }
+			collected.shared[#collected.shared + 1] = { name = file.name, path = file.path }
 			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = reason or "no objects" }
 		else ---@cast exports -nil
 			for _, object in ipairs(objects) do addUnique(collected.objects, seenObjects, object) end

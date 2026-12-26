@@ -23,34 +23,28 @@ local function getLuaPathsForPackage(package)
 	return luaPath, luaCPath
 end
 
+---@class lde.RunOptions
+---@field args string[]?
+---@field env table<string, string>?
+---@field cwd string? # The directory of the package by default.
+---@field preload table<string, function>?
+---@field profiling lde.ProfilingOptions?
+
 ---@param package lde.Package
 ---@param scriptPath string
----@param args string[]?
----@param vars table<string, string>?
+---@param options lde.RunOptions
 ---@param cwd string
----@param profile boolean?
----@param flamegraph string?
----@param preload table<string, function>?
----@param profileJson string?
----@param jit boolean? # JIT diagnostics (trace-abort report)
----@param memprof boolean? # memory sampling report
----@param memgraph string? # path of the HTML memory graph
-local function runFileWithLDE(package, scriptPath, args, vars, cwd, profile, flamegraph, preload, profileJson, jit, memprof, memgraph)
+local function runFileWithLDE(package, scriptPath, options, cwd)
 	local luaPath, luaCPath = getLuaPathsForPackage(package)
 
 	return runtime.executeFile(scriptPath, {
-		args = args,
-		env = vars,
+		args = options.args,
+		env = options.env,
 		cwd = cwd,
 		packagePath = luaPath,
 		packageCPath = luaCPath,
-		profile = profile,
-		flamegraph = flamegraph,
-		preload = preload,
-		profileJson = profileJson,
-		memprof = memprof,
-		memgraph = memgraph,
-		jit = jit,
+		preload = options.preload,
+		profiling = options.profiling,
 	})
 end
 
@@ -127,21 +121,15 @@ local function isForeignEntry(scriptPath)
 	return false
 end
 
+--- Run a package entry point after its caller already built the package.
 ---@param package lde.Package
 ---@param scriptPath string?
----@param args string[]?
----@param vars table<string, string>?
----@param cwd string?
----@param profile boolean?
----@param flamegraph string?
----@param profileJson string?
----@param preload table<string, function>?
----@param jit boolean?
----@param memprof boolean?
----@param memgraph string?
+---@param options lde.RunOptions?
 ---@return boolean?
----@return string?
-local function runFileEntry(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+---@return any result # what the program returned, or the error
+local function runFilePrepared(package, scriptPath, options)
+	options = options or {}
+	const args, vars, profiling = options.args, options.env, options.profiling
 	local config = package:readConfig()
 
 	if not scriptPath then
@@ -156,11 +144,11 @@ local function runFileEntry(package, scriptPath, args, vars, cwd, profile, flame
 			or path.join(package:getTargetDir(), "init.lua")
 	end
 
-	local cwd = cwd or package:getDir()
+	const cwd = options.cwd or package:getDir()
 
 	if fs.isfile(scriptPath) and isForeignEntry(scriptPath) then
 		-- Profiling, JIT diagnostics and hot reload live in the lde runtime, which a spawned program doesn't have.
-		if profile or flamegraph or profileJson or memprof or memgraph or jit or preload then
+		if profiling or options.preload then
 			return nil, "Profiling, JIT diagnostics and hot reload are only supported for Lua entry points"
 		end
 		local luaPath, luaCPath = getLuaPathsForPackage(package)
@@ -176,50 +164,23 @@ local function runFileEntry(package, scriptPath, args, vars, cwd, profile, flame
 
 	local engine = config.engine or "lde"
 	if engine == "lde" or engine == "lpm" --[[ compat ]] then
-		return runFileWithLDE(package, scriptPath, args, vars, cwd --[[@as string]], profile, flamegraph, preload, profileJson, jit, memprof, memgraph)
+		return runFileWithLDE(package, scriptPath, options, cwd)
 	end
-	if profile or flamegraph or profileJson or memprof or memgraph then
+	-- JIT diagnostics alone are ignored with another engine.
+	if profiling and (profiling.cpu or profiling.flamegraph or profiling.json or profiling.memory or profiling.memoryGraph) then
 		return nil, "Profiling is only supported when engine is 'lde'"
 	end
-	return runFileWithLuaCLI(package, scriptPath, args, vars, engine, cwd --[[@as string]])
-end
-
---- Run a package entry point after its caller already built the package.
----@param package lde.Package
----@param scriptPath string?
----@param args string[]?
----@param vars table<string, string>?
----@param cwd string?
----@param profile boolean?
----@param flamegraph string?
----@param profileJson string?
----@param preload table<string, function>?
----@param jit boolean?
----@param memprof boolean?
----@param memgraph string?
----@return boolean?
----@return string?
-local function runFilePrepared(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
-	return runFileEntry(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+	return runFileWithLuaCLI(package, scriptPath, args, vars, engine, cwd)
 end
 
 ---@param package lde.Package
 ---@param scriptPath string?
----@param args string[]?
----@param vars table<string, string>?
----@param cwd string?
----@param profile boolean?
----@param flamegraph string?
----@param profileJson string?
----@param preload table<string, function>?
----@param jit boolean?
----@param memprof boolean?
----@param memgraph string?
+---@param options lde.RunOptions?
 ---@return boolean?
----@return string?
-local function runFile(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+---@return any result # what the program returned, or the error
+local function runFile(package, scriptPath, options)
 	package:build()
-	return runFileEntry(package, scriptPath, args, vars, cwd, profile, flamegraph, profileJson, preload, jit, memprof, memgraph)
+	return runFilePrepared(package, scriptPath, options)
 end
 
 ---@param package lde.Package

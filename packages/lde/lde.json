@@ -3,7 +3,7 @@
 	"version": "0.1.0",
 	"dependencies": {
 		"json": { "git": "https://github.com/lde-org/json", "commit": "3d170b54416dc432669e35040e454167c75b9b2c" },
-		"ansi": { "path": "../ansi" },
+		"ansi": { "path": "../../../ansi" },
 		"path": { "version": "^0.1.0" },
 		"process": { "version": "^0.1.1" },
 		"clap": { "version": "^0.1.0" },
@@ -15,7 +15,7 @@
 		"winapi": { "version": "^0.1.0", "optional": true },
 		"git2-sys": { "version": "^0.2.0" },
 		"luarocks": { "path": "../../../luarocks" },
-		"readline": { "path": "../readline" }
+		"tui": { "path": "../../../tui" }
 	},
 	"features": {
 		"windows": ["winapi"]

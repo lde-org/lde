@@ -4,7 +4,7 @@ const fs = require("fs")
 const path = require("path")
 const process = require("process")
 const env = require("env")
-const ansi = require("ansi")
+const console = require("lde-core.console")
 
 const errors = require("lde-core.error")
 const dirs = require("lde-core.global.dirs")
@@ -59,7 +59,7 @@ function M.writeWrapper(toolName, packageDir, packageName)
 			errors.raise("Failed to write wrapper script: " .. wrapperPath)
 		end
 
-		ansi.printf("{green}Installed tool '%s' -> %s", toolName, wrapperPath)
+		console.added(toolName, console.path(wrapperPath))
 	else
 		local wrapperPath = path.join(toolsDir, toolName)
 		-- #! needs an absolute path, and /bin/sh is not universal (Termux/Android).
@@ -79,7 +79,7 @@ function M.writeWrapper(toolName, packageDir, packageName)
 		end ---@cast child -nil
 		child:wait()
 
-		ansi.printf("{green}Installed tool '%s' -> %s", toolName, wrapperPath)
+		console.added(toolName, console.path(wrapperPath))
 	end
 end
 
