@@ -1,0 +1,34 @@
+---
+import Layout from "../layouts/Layout.astro";
+import BenchmarkChart from "../components/BenchmarkChart";
+import ComparisonTable from "../components/ComparisonTable";
+
+const comparison = [
+	{ feature: "Written in", href: "/docs/general/getting-started/introduction", subtitle: "Performant fine-tuned LuaJIT", values: ["Lua", "Teal", "Rust"] },
+	{ feature: "Luarocks compatibility", href: "/docs/package-manager/getting-started/luarocks", subtitle: "Intends to provide full compatibility", values: ["wip", "y", "wip"] },
+	{ feature: "Built-in test runner", href: "/docs/test-runner/getting-started/introduction", subtitle: "Includes coverage reporting", values: ["y:lde-test", "n", "y:busted"] },
+	{ feature: "Ships with LuaJIT", href: "/docs/runtime/getting-started/runtime", subtitle: "No need to install lua on your system", values: ["y", "n", "n"] },
+	{ feature: "Comes with a compiler suite", href: "/docs/bundler/getting-started/introduction", subtitle: "Windows can compile rocks effortlessly", values: ["y", "n", "n"] },
+	{ feature: "Compile to executable", href: "/docs/bundler/getting-started/introduction", subtitle: "Programs under 1 MB, for seven platforms", values: ["y", "n", "n"] },
+	{ feature: "Git deps", href: "/docs/package-manager/getting-started/introduction", subtitle: "Also supports monorepos", values: ["y", "n", "y"] },
+	{ feature: "Monorepo support", href: "/docs/general/misc/monorepos", subtitle: "Run commands across workspaces with proper package typings", values: ["y", "n", "y"] },
+	{ feature: "Custom Registry", href: "/docs/general/misc/custom-registry", subtitle: "A modern, fast registry", values: ["y", "y", "n"] },
+	{ feature: "Lua build scripts", href: "/docs/package-manager/features/build-scripts", subtitle: "Supports custom build scripts", values: ["a:build.lua", "rockspec", "rockspec"] },
+	{ feature: "Teal support", href: "/docs/runtime/getting-started/teal", subtitle: "First class support without configuration", values: ["y", "n", "n"] },
+	{ feature: "Interactive REPL", href: "/docs/general/features/repl", subtitle: "Works with project dependencies", values: ["y", "n", "n"] },
+	{ feature: "Hot reloading", href: "/docs/runtime/features/hot-reload", subtitle: "Reload changed modules without restarting the process", values: ["y", "n", "n"] },
+];
+---
+
+<Layout title="Compare" description="How lde compares to LuaRocks and Lux, in features and speed.">
+	<main class="w-full max-w-5xl mx-auto px-4 md:px-8 pt-16 md:pt-24 pb-24">
+		<h1 class="text-page font-semibold">How lde compares</h1>
+		<p class="mt-5 text-xl text-gray-400 max-w-2xl">Next to LuaRocks and Lux, the other ways to manage Lua packages.</p>
+
+		<h2 id="features" class="mt-14 mb-6 text-3xl font-semibold tracking-tight">Features</h2>
+		<ComparisonTable rows={comparison} />
+
+		<h2 id="speed" class="mt-20 mb-6 text-3xl font-semibold tracking-tight">Speed</h2>
+		<BenchmarkChart client:visible />
+	</main>
+</Layout>

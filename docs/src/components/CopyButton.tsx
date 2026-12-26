@@ -14,7 +14,7 @@ export function CopyButton({
 	getText,
 	label,
 	copiedLabel,
-	className = "p-1.5 rounded-md opacity-40 hover:opacity-100 transition-opacity",
+	className = "p-1.5 opacity-40 hover:opacity-100 transition-opacity",
 }: CopyButtonProps) {
 	const [copied, setCopied] = useState(false);
 

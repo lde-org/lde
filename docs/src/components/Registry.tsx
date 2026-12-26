@@ -16,7 +16,7 @@ import {
 // Curated order for the "Featured" column. Packages not listed here follow alphabetically.
 const FEATURED = ["hood", "cowsay", "dotenv"];
 
-// Rows reserved per column, filled with skeleton placeholders when empty.
+// Rows of a column, filled with placeholders while it loads.
 const COLUMN_SLOTS = 10;
 
 // Short relative age ("3d", "5mo", "2y") for a registry date.
@@ -39,14 +39,14 @@ function CompactCard({
 	return (
 		<a
 			href={`/registry/${pkg.name}`}
-			class="group flex items-center justify-between gap-3 px-4 py-3 bg-black/[0.02] dark:bg-white/[0.02] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition"
+			class="group flex items-center justify-between gap-3 px-4 py-3.5 bg-gray-900 hover:bg-blue-600"
 		>
 			<div class="min-w-0">
 				<span class="flex items-baseline gap-1.5">
-					<span class="font-semibold text-sm truncate">{pkg.name}</span>
+					<span class="font-medium truncate">{pkg.name}</span>
 					{date && (
 						<span
-							class="text-[10px] text-black/35 dark:text-white/35 shrink-0"
+							class="text-xs text-black/35 dark:text-white/60 shrink-0"
 							title={
 								pkg.approximate
 									? "Date estimated from registry history"
@@ -59,20 +59,20 @@ function CompactCard({
 					)}
 				</span>
 				{pkg.description && (
-					<span class="block text-xs text-black/50 dark:text-white/50 truncate mt-0.5">
+					<span class="block text-sm text-gray-400 group-hover:text-blue-100 truncate">
 						{pkg.description}
 					</span>
 				)}
 			</div>
 			<div class="flex items-center gap-2 shrink-0">
 				{pkg.latest && (
-					<span class="text-xs font-mono text-blue-500 dark:text-blue-400">
+					<span class="text-xs font-mono text-blue-400 group-hover:text-white">
 						v{pkg.latest}
 					</span>
 				)}
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
-					class="size-4 text-black/25 dark:text-white/25 group-hover:text-blue-500 dark:group-hover:text-blue-400 transition"
+					class="size-4 text-black/25 dark:text-white/60 group-hover:text-blue-500 dark:group-hover:text-blue-400 transition"
 					viewBox="0 0 24 24"
 					fill="none"
 					stroke="currentColor"
@@ -103,7 +103,7 @@ function SkeletonRow() {
 	return (
 		<div
 			aria-hidden="true"
-			class="flex items-center justify-between gap-3 px-4 py-3 bg-black/[0.02] dark:bg-white/[0.02]"
+			class="flex items-center justify-between gap-3 px-4 py-3.5 bg-gray-900"
 		>
 			<div class="min-w-0 flex-1 flex flex-col gap-2">
 				<SkeletonBar className="h-4 w-2/3 max-w-40" />
@@ -126,39 +126,13 @@ function Column({
 	/** Which date to show on each row. */
 	date?: (pkg: RegistryPackage) => string | null;
 }) {
-	// Always reserve COLUMN_SLOTS rows so columns stay balanced even when a
-	// section has fewer packages (or none at all) yet.
-	const rows: (RegistryPackage | null)[] = loading
-		? Array.from({ length: COLUMN_SLOTS }, () => null)
-		: [
-				...packages,
-				...Array.from(
-					{ length: Math.max(0, COLUMN_SLOTS - packages.length) },
-					() => null,
-				),
-			];
 	return (
 		<div class="flex flex-col min-w-0">
-			<h2 class="text-sm font-semibold mb-2">{title}</h2>
-			<div class="flex flex-col divide-y divide-black/8 dark:divide-white/8 border border-black/10 dark:border-white/10">
-				{rows.map((pkg, i) =>
-					loading ? (
-						<SkeletonRow key={`skeleton-${i}`} />
-					) : pkg ? (
-						<CompactCard
-							key={pkg.name}
-							pkg={pkg}
-							date={date ? date(pkg) : null}
-						/>
-					) : (
-						<div
-							key={`empty-${i}`}
-							class="flex items-center justify-center h-16 bg-black/[0.02] dark:bg-white/[0.02] text-black/30 dark:text-white/30 select-none"
-						>
-							—
-						</div>
-					),
-				)}
+			<h2 class="text-xl font-semibold mb-3">{title}</h2>
+			<div class="flex flex-col gap-px">
+				{loading
+					? Array.from({ length: COLUMN_SLOTS }, (_, i) => <SkeletonRow key={i} />)
+					: packages.map((pkg) => <CompactCard key={pkg.name} pkg={pkg} date={date ? date(pkg) : null} />)}
 			</div>
 		</div>
 	);
@@ -268,7 +242,7 @@ export default function Registry() {
 			<div ref={searchWrapRef} class="relative">
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
-					class="absolute left-4 top-1/2 -translate-y-1/2 size-5 text-black/40 dark:text-white/40 pointer-events-none"
+					class="absolute left-4 top-1/2 -translate-y-1/2 size-5 text-black/40 dark:text-white/60 pointer-events-none"
 					viewBox="0 0 24 24"
 					fill="none"
 					stroke="currentColor"
@@ -286,12 +260,12 @@ export default function Registry() {
 					value={query}
 					onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
 					onKeyDown={handleInputKeyDown}
-					class="w-full pl-12 pr-4 py-4 text-base border border-black/15 dark:border-white/15 bg-black/5 dark:bg-white/5 outline-none focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 transition placeholder:text-black/30 dark:placeholder:text-white/30"
+					class="w-full pl-12 pr-4 py-4 text-base border border-black/15 dark:border-white/15 bg-black/5 dark:bg-white/5 outline-none focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 transition placeholder:text-black/30 dark:placeholder:text-white/60"
 				/>
 				{searching && !loading && !error && (
 					<div class="absolute left-0 right-0 top-full z-20 bg-white dark:bg-gray-950 border border-black/15 dark:border-white/15 shadow-xl shadow-black/10 dark:shadow-black/40">
 						{filtered.length === 0 ? (
-							<div class="px-4 py-8 text-center text-sm text-black/40 dark:text-white/40">
+							<div class="px-4 py-8 text-center text-sm text-black/40 dark:text-white/60">
 								No packages found for "{query.trim()}"
 							</div>
 						) : (
@@ -312,13 +286,13 @@ export default function Registry() {
 													{pkg.name}
 												</span>
 												{pkg.latest && (
-													<span class="text-xs font-mono text-blue-500 dark:text-blue-400 shrink-0">
+													<span class="text-xs font-mono text-blue-400 group-hover:text-white shrink-0">
 														v{pkg.latest}
 													</span>
 												)}
 											</span>
 											{pkg.description && (
-												<span class="text-xs text-black/50 dark:text-white/50 truncate">
+												<span class="text-xs text-black/50 dark:text-white/70 truncate">
 													{pkg.description}
 												</span>
 											)}
@@ -332,10 +306,10 @@ export default function Registry() {
 			</div>
 
 			{/* Publish CTA + namespace request */}
-			<div class="flex flex-wrap items-center justify-center gap-4 mb-24">
+			<div class="flex flex-wrap items-center gap-3 mt-4 mb-16">
 				<a
 					href="/registry/manage?intent=publish"
-					class="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-blue-600 text-white hover:bg-blue-500 transition"
+					class="inline-flex items-center gap-2 px-5 py-3 font-medium bg-blue-600 text-white hover:bg-blue-700 transition"
 				>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
@@ -354,7 +328,7 @@ export default function Registry() {
 				</a>
 				<a
 					href="/registry/manage?intent=claim"
-					class="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium border border-blue-600/40 text-blue-600 dark:text-blue-400 hover:bg-blue-600/10 hover:border-blue-600/60 transition"
+					class="inline-flex items-center gap-2 px-5 py-3 font-medium border border-gray-600 text-white hover:border-white transition"
 				>
 					<svg
 						aria-hidden="true"
@@ -380,7 +354,7 @@ export default function Registry() {
 					aria-label="Loading registry"
 				>
 					<Column title="Featured" packages={[]} loading />
-					<Column title="Latest Updated" packages={[]} loading />
+					<Column title="Updated" packages={[]} loading />
 					<Column title="New" packages={[]} loading />
 				</div>
 			)}
@@ -398,7 +372,7 @@ export default function Registry() {
 						packages={featured.slice(0, COLUMN_SLOTS)}
 					/>
 					<Column
-						title="Latest Updated"
+						title="Updated"
 						packages={latestUpdated.slice(0, COLUMN_SLOTS)}
 						date={(pkg) => pkg.lastUpdated}
 					/>

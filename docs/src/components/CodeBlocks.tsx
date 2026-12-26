@@ -25,7 +25,7 @@ export default function CodeBlocks() {
 			const getText = () => (code ? code.innerText : pre.innerText);
 
 			const container = document.createElement("div");
-			container.className = "absolute right-2";
+			container.className = "absolute right-1.5 bg-gray-900";
 			// Sits just below the label strip (label height 1.5rem) and above
 			// the first code line, which starts at pre padding-top 2.25rem.
 			container.style.top = "calc(1.5rem + 0.5rem)";

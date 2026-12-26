@@ -3,7 +3,6 @@
 export interface TreeItem {
 	label: string;
 	href?: string;
-	icon?: string;
 	children?: TreeItem[];
 }
 
@@ -20,7 +19,7 @@ function isActive(href?: string): boolean {
 }
 ---
 
-<nav class="w-60 shrink-0 text-sm py-2">
+<nav aria-label="Documentation" class="w-full lg:w-56 shrink-0 text-sm py-2">
 	<ul class="flex flex-col gap-0.5">
 		{
 			items.map((item, i) => (
@@ -31,19 +30,19 @@ function isActive(href?: string): boolean {
 							class:list={[
 								"flex items-center gap-2 px-3 py-1.5 transition-colors",
 								isActive(item.href)
-									? "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium"
-									: "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800/60",
+									? "bg-blue-600 text-white font-medium"
+									: "text-gray-400 hover:text-white hover:bg-gray-900",
 							]}
 						>
 							{item.label}
 						</a>
 					) : (
 						<div class="px-3 py-1 mb-1">
-							<span class="text-sm font-extrabold text-gray-400 dark:text-gray-500">{item.label}</span>
+							<span class="font-semibold">{item.label}</span>
 						</div>
 					)}
 					{item.children && (
-						<ul class="flex flex-col gap-0.5 ml-2">
+						<ul class="flex flex-col gap-0.5">
 							{item.children.map((child) => (
 								<li>
 									{child.href ? (
@@ -52,8 +51,8 @@ function isActive(href?: string): boolean {
 											class:list={[
 												"flex items-center gap-2 px-3 py-1.5 transition-colors",
 												isActive(child.href)
-													? "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium"
-													: "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800/60",
+													? "bg-blue-600 text-white font-medium"
+													: "text-gray-400 hover:text-white hover:bg-gray-900",
 											]}
 										>
 											{child.label}

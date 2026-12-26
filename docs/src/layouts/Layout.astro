@@ -3,27 +3,29 @@ import Navbar from "../components/Navbar.astro";
 import Footer from "../components/Footer.astro";
 import CodeBlocks from "../components/CodeBlocks.tsx";
 import { SITE_URL } from "../data/info";
+import rubik from "@fontsource-variable/rubik/files/rubik-latin-wght-normal.woff2?url";
 import "../styles/global.css";
 
 interface Props {
 	title?: string;
 	description?: string;
 	hideFooter?: boolean;
-	hideGlow?: boolean;
+	/** The page draws behind the navigation. */
+	overlayNav?: boolean;
 	hasTabs?: boolean;
 }
 
 const DEFAULT_DESCRIPTION =
-	"An open-source package manager, runtime and test runner providing easy accessibility to lua.";
+	"Lua Done Easy: a runtime, package manager, test runner and compiler for Lua, in one download.";
 
 const {
 	title,
 	description = DEFAULT_DESCRIPTION,
 	hideFooter = false,
-	hideGlow = false,
+	overlayNav = false,
 	hasTabs = false,
 } = Astro.props;
-const pageTitle = title ? `${title} - lde` : "lde";
+const pageTitle = title ? `${title} - lde` : "lde: Lua Done Easy";
 const ogSlug = Astro.url.pathname.replace(/^\/|\/$/g, "") || "index";
 const ogImage = `${SITE_URL}/og/${ogSlug}.png`;
 // The canonical URL of this page: pages build as directories, but the served
@@ -35,48 +37,10 @@ const canonicalUrl = SITE_URL + Astro.url.pathname.replace(/(.)\/$/, "$1");
 	<head>
 		<meta charset="utf-8" />
 		<link rel="icon" type="image/svg+xml" href="/lde-text.svg" />
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<!-- Preload Lato (400/700 + italics) so fonts arrive before first paint --
-		     without this, display=swap swaps them in after paint and the whole
-		     hero jumps ~15px (layout shift). -->
-		<link
-			rel="preload"
-			as="font"
-			type="font/woff2"
-			crossorigin
-			href="https://fonts.gstatic.com/s/lato/v25/S6uyw4BMUTPHjx4wXg.woff2"
-		/>
-		<link
-			rel="preload"
-			as="font"
-			type="font/woff2"
-			crossorigin
-			href="https://fonts.gstatic.com/s/lato/v25/S6u9w4BMUTPHh6UVSwiPGQ.woff2"
-		/>
-		<link
-			rel="preload"
-			as="font"
-			type="font/woff2"
-			crossorigin
-			href="https://fonts.gstatic.com/s/lato/v25/S6u8w4BMUTPHjxsAXC-q.woff2"
-		/>
-		<link
-			rel="preload"
-			as="font"
-			type="font/woff2"
-			crossorigin
-			href="https://fonts.gstatic.com/s/lato/v25/S6u_w4BMUTPHjxsI5wq_Gwft.woff2"
-		/>
-		<link
-			href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&display=swap"
-			rel="stylesheet"
-		/>
-		<link
-			href="https://fonts.googleapis.com/css2?family=Rubik:wght@400..700&display=swap"
-			rel="stylesheet"
-		/>
-		<meta name="viewport" content="width=device-width" />
+		<!-- The font of the first paint: without it, text jumps when it arrives. -->
+		<link rel="preload" as="font" type="font/woff2" crossorigin href={rubik} />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#07071c" />
 		<meta name="generator" content={Astro.generator} />
 		<title>{pageTitle}</title>
 		<meta name="description" content={description} />
@@ -105,13 +69,7 @@ const canonicalUrl = SITE_URL + Astro.url.pathname.replace(/(.)\/$/, "$1");
 	<body
 		class={`relative overflow-x-clip antialiased bg-white dark:bg-gray-950 text-black dark:text-white flex flex-col min-h-screen${hasTabs ? " has-tabs" : ""}`}
 	>
-		<!-- Ambient page glow (hidden on index which has its own hero fx) -->
-		{!hideGlow && (
-			<div class="absolute inset-x-0 top-0 pointer-events-none select-none" aria-hidden="true">
-				<div class="absolute top-[-400px] left-1/2 -translate-x-1/2 w-[800px] h-[800px] rounded-full bg-blue-500/[0.07] dark:bg-blue-500/[0.09] blur-[60px]"></div>
-			</div>
-		)}
-		<Navbar hasTabs={hasTabs}><slot name="tabs" slot="default" /></Navbar>
+		<Navbar hasTabs={hasTabs} overlay={overlayNav}><slot name="tabs" slot="default" /></Navbar>
 		<slot />
 		{!hideFooter && <Footer />}
 		<CodeBlocks client:only="preact" />

@@ -1,659 +1,396 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import { Icon } from "astro-icon/components";
-import InstallTabs from "../components/InstallTabs";
-import TerminalDemo from "../components/TerminalDemo";
-import { GITHUB_RELEASES_URL, GITHUB_URL } from "../data/info";
-import BenchmarkChart from "../components/BenchmarkChart";
-import ComparisonTable from "../components/ComparisonTable";
+import Gem from "../components/Gem.astro";
 import { blogNewestFirst } from "../lib/contentOrder";
 
-const posts = await blogNewestFirst();
-const latestRelease = posts.find((p) => p.data.title.toLowerCase().startsWith("release"));
+const release = (await blogNewestFirst()).find((post) => post.data.tags?.includes("release"));
 
-const comparison = [
-	{ feature: "Written in", href: "/docs/general/getting-started/introduction", subtitle: "Performant fine-tuned LuaJIT", values: ["Lua", "Teal", "Rust"] },
-	{ feature: "Luarocks compatibility", href: "/docs/package-manager/getting-started/luarocks", subtitle: "Intends to provide full compatibility", values: ["wip", "y", "wip"] },
-	{ feature: "Built-in test runner", href: "/docs/test-runner/getting-started/introduction", subtitle: "Includes coverage reporting", values: ["y:lde-test", "n", "y:busted"] },
-	{ feature: "Ships with LuaJIT", href: "/docs/runtime/getting-started/runtime", subtitle: "No need to install lua on your system", values: ["y", "n", "n"] },
-	{ feature: "Comes with a compiler suite", href: "/docs/bundler/getting-started/introduction", subtitle: "Windows can compile rocks effortlessly", values: ["y", "n", "n"] },
-	{ feature: "Compile to executable", href: "/docs/bundler/getting-started/introduction", subtitle: "Compile <1mB programs that run anywhere", values: ["y", "n", "n"] },
-	{ feature: "Git deps", href: "/docs/package-manager/getting-started/introduction", subtitle: "Also supports monorepos", values: ["y", "n", "y"] },
-	{ feature: "Monorepo support", href: "/docs/general/misc/monorepos", subtitle: "Run commands across workspaces with proper package typings", values: ["y", "n", "y"] },
-	{ feature: "Custom Registry", href: "/docs/general/misc/custom-registry", subtitle: "A modern, fast registry", values: ["y", "y", "n"] },
-	{ feature: "Lua build scripts", href: "/docs/package-manager/features/build-scripts", subtitle: "Supports custom build scripts", values: ["a:build.lua", "rockspec", "rockspec"] },
-	{ feature: "Teal support", href: "/docs/runtime/getting-started/teal", subtitle: "First class support without configuration", values: ["y", "n", "n"] },
-	{ feature: "Interactive REPL", href: "/docs/general/features/repl", subtitle: "Works with project dependencies", values: ["y", "n", "n"] },
-	{ feature: "Hot reloading", href: "/docs/runtime/features/hot-reload", subtitle: "Reload changed modules without restarting the process", values: ["y", "n", "n"] },
+// What `lde compile` prints for each, and what comes out of it.
+const targets = [
+	{ name: "Linux", id: "linux-x86-64", blue: "--f3", output: "Executable created: hello", note: "One file. Hello world is 664 KB, with LuaJIT inside. Also for ARM64." },
+	{ name: "Windows", id: "windows-x86-64", blue: "--f4", output: "Executable created: hello.exe", note: "One .exe for x86-64 or ARM64. Nobody who runs it has to install anything." },
+	{ name: "macOS", id: "macos-aarch64", blue: "--f5", output: "Executable created: hello", note: "For Apple silicon and Intel." },
+	{ name: "FreeBSD", id: "freebsd-x86-64", blue: "--f6", output: "Executable created: hello", note: "For x86-64 and ARM64." },
+	{ name: "Android", id: "android-aarch64-apk", blue: "--f5", output: "APK created: hello.apk", note: "An app that starts at 353 KB, or a bundle for the Play Store." },
+	{ name: "iOS", id: "ios-aarch64-app", blue: "--f4", output: "App created: hello.app", note: "An app for iPhone and iPad. Building it needs a Mac with Xcode." },
+	{ name: "Web", id: "web", blue: "--f3", output: "Web app created: hello", note: "A folder for any web host. Hello world is 511 KB compressed, and people can install it like an app." },
+];
+const shown = targets.at(-1);
+
+// Real output, with the colours it has in a terminal.
+const tools = [
+	{
+		id: "packages",
+		name: "Packages",
+		note: "From lde and LuaRocks, locked, and kept in your project.",
+		output: `<i>$ </i><b>lde add rocks:lpeg rocks:inspect</b>
+Added luarocks dependency: lpeg
+Added luarocks dependency: inspect
+
+<i>$ </i><b>lde tree</b>
+app
+├── inspect <span class="d">(luarocks: inspect)</span>
+└── lpeg <span class="d">(luarocks: lpeg)</span>`,
+	},
+	{
+		id: "errors",
+		name: "Errors",
+		note: "They show the line, and the part of it that broke.",
+		output: `<i>$ </i><b>lde ./hello.lua</b>
+<span class="d">1 |</span> local user = { name = "Ada" }
+<span class="d">2 |</span>
+<span class="d">3 |</span> print("Hello, " .. user.nmae)
+                            <span class="r">^^^^</span>
+<span class="r">error:</span> attempt to concatenate field 'nmae' (a nil value)
+    <span class="d">at ./hello.lua:3:25</span>`,
+	},
+	{
+		id: "tests",
+		name: "Tests",
+		note: "A built-in test runner, with coverage.",
+		output: `<i>$ </i><b>lde test --coverage</b>
+  greet.test.lua
+  <span class="g">✓</span> greets by name <span class="d">(0ms)</span>
+  <span class="g">✓</span> says goodbye <span class="d">(0ms)</span>
+
+Tests:  <span class="g">2 passed</span>, 2 total
+
+  Coverage
+  src/init.lua          4/4 lines  <span class="g">100.0%</span>`,
+	},
+	{
+		id: "profiler",
+		name: "Profiler",
+		note: "Where time goes, and what the JIT made fast.",
+		output: `<i>$ </i><b>lde ./main.lua --profile</b>
+  Profile · ~979ms · 979 samples @ 1ms
+
+  VM State
+  <span class="g">JIT compiled  ███████████████████</span>░   96.9%
+  <span class="r">GC            █</span>░░░░░░░░░░░░░░░░░░░    3.1%
+
+  Hotspots
+  <span class="r"> 94.2%</span>  ~922ms   ./main.lua:5
+  <span class="w">  2.8%</span>  ~27ms    ./main.lua:3`,
+	},
+	{
+		id: "size",
+		name: "Size",
+		note: "What takes up space in your program, by package.",
+		output: `<i>$ </i><b>lde bloat</b>
+Lua: 6 files - 23.1 KB (bytecode)
+Native: 1 file - 88.1 KB
+Total: 111.3 KB embedded (7 files)
+
+<span style="color:#7c7cf5">███████████████████████████████</span><span class="g">███</span><span class="w">███</span><span class="r">███</span>
+
+lpeg      88.1 KB (79%)
+lde-test   8.6 KB (7.7%)
+inspect    7.3 KB (6.6%)
+re         6.8 KB (6.1%)`,
+	},
 ];
 
-const features = [
-	{
-		href: "/docs/runtime/getting-started/runtime",
-		icon: `<polyline points="4 17 10 11 4 5"></polyline><line x1="12" x2="20" y1="19" y2="19"></line>`,
-		title: "Runtime",
-		desc: "Cross platform latest LuaJIT served hot and ready.<br/>No painful build needed.",
-		cmd: "lde ./file.lua",
-	},
-	{
-		href: "/docs/package-manager/getting-started/introduction",
-		icon: `<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>`,
-		title: "Package Manager",
-		desc: "Download packages from lde or luarocks, build on any platform.<br/>Yes, even Windows.",
-		cmd: "lde add <package>",
-	},
-	{
-		href: "/docs/test-runner/getting-started/introduction",
-		icon: `<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>`,
-		title: "Test Runner",
-		desc: "A fast, minimal test runner with coverage, profiling, and monorepo support.",
-		cmd: "lde test",
-	},
-	{
-		href: "/docs/bundler/getting-started/introduction",
-		icon: `<path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path>`,
-		title: "Bundler & Compiler",
-		desc: "Compile to &lt;1mB binaries and run on any machine.<br/>It's that easy.",
-		cmd: "lde compile",
-	},
-];
+const session = `<i>$ </i><b>lde add rocks:inspect</b>
+Added luarocks dependency: inspect
+
+<i>$ </i><b>lde run</b>
+{ "Hello", "from", "Lua" }
+
+<i>$ </i><b>lde compile</b>
+Executable created: hello
+
+<i>$ </i><b>lde run --target web</b>
+App at http://localhost:8080`;
 ---
 
-<Layout hideGlow>
+<Layout overlayNav>
+<div class="home">
+<header class="hero">
+  <div class="moon"><Gem /></div>
+  <div class="wrap main">
+    <div>
+      {release && <a class="news" href={`/blog/${release.id}`}>{release.data.title} is out</a>}
+      <h1 class="name"><span><b>L</b>ua</span> <span><b>D</b>one</span> <span><b>E</b>asy</span></h1>
+      <p class="lead">Run it, test it, add packages, and turn it into a program under 1 MB. One download, and nothing else to set up.</p>
+      <div class="install" data-tabs data-by-system>
+        <div class="os" role="tablist" aria-label="Your system">
+          <button role="tab" id="t-unix" aria-controls="p-unix" aria-selected="true" tabindex="0">Linux and macOS</button>
+          <button role="tab" id="t-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
+        </div>
+        <div class="command" role="tabpanel" id="p-unix" aria-labelledby="t-unix"><code>curl -fsSL https://lde.sh/install | sh</code><button class="copy">Copy</button></div>
+        <div class="command" role="tabpanel" id="p-windows" aria-labelledby="t-windows" hidden><code>irm https://lde.sh/install.ps1 | iex</code><button class="copy">Copy</button></div>
+      </div>
+    </div>
+    <div class="term"><pre set:html={session} /></div>
+  </div>
+</header>
+
 <main>
-	<!-- ─── HERO ─────────────────────────────────────────────────────────── -->
-	<section class="relative flex flex-col items-center justify-center bg-gray-950 text-white min-h-[calc(100vh-72px)] px-6 py-24">
+<section class="chapter wrap" id="everywhere">
+  <div class="head">
+    <h2 class="name"><span><b>L</b>ua</span> <span><b>D</b>eployed</span> <span><b>E</b>verywhere</span></h2>
+    <p class="lead">Write it once and ship it to seven platforms, from the same code. What comes out needs no Lua on the other side.</p>
+  </div>
+  <div data-tabs>
+    <div class="targets" role="tablist" aria-label="Platform">
+      {targets.map((t) => <button role="tab" id={`t-${t.id}`} aria-controls={`p-${t.id}`} aria-selected={t === shown ? "true" : "false"} tabindex={t === shown ? 0 : -1} style={`--c:var(${t.blue})`}>{t.name}</button>)}
+    </div>
+    {targets.map((t) => (
+      <div class="ship" role="tabpanel" id={`p-${t.id}`} aria-labelledby={`t-${t.id}`} hidden={t !== shown}>
+        <div class="term"><pre><i>$ </i><b>lde compile --target {t.id}</b>{"\n"}{t.output}</pre></div>
+        <p>{t.note}</p>
+      </div>
+    ))}
+  </div>
+  <div class="proof">
+    <div class="shots">
+      <img loading="lazy" src="/home/beat-home.webp" width="1400" height="788" alt="beat on the desktop: a library of albums and a player">
+      <img loading="lazy" src="/home/beat-mobile.webp" width="600" height="1067" alt="beat on a phone">
+    </div>
+    <div>
+      <h3>beat is one Lua project</h3>
+      <p>A music player for Windows, macOS, Linux and Android, with its own interface, graphics and sound. It also runs in your browser, right now.</p>
+      <a class="go" href="https://try.beat.rocks">Try beat in your browser</a>
+    </div>
+  </div>
+</section>
 
-		<!-- Background glow blobs + star field (extends up behind the navbar) -->
-		<div class="absolute inset-x-0 -top-[72px] h-[calc(100%+72px)] pointer-events-none select-none" aria-hidden="true">
-			<!-- Top-center blue glow -->
-			<div class="absolute top-[-10%] left-1/2 -translate-x-1/2 w-[900px] h-[600px] rounded-full bg-blue-500/15 blur-[80px]"></div>
-			<!-- Bottom accent -->
-			<div class="absolute bottom-0 left-1/4 w-[500px] h-[300px] rounded-full bg-indigo-500/10 blur-[70px]"></div>
+<section class="chapter dev" id="environment"><div class="wrap">
+  <div class="head">
+    <h2 class="name"><span><b>L</b>ua</span> <span><b>D</b>evelopment</span> <span><b>E</b>nvironment</span></h2>
+    <p class="lead">Everything between an empty folder and a finished program, already working together.</p>
+  </div>
+  <div class="tools" data-tabs>
+    <div role="tablist" aria-label="Tools">
+      {tools.map((t, i) => (
+        <button role="tab" id={`t-${t.id}`} aria-controls={`p-${t.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
+          <strong>{t.name}</strong><span>{t.note}</span>
+        </button>
+      ))}
+    </div>
+    {tools.map((t, i) => (
+      <div class="term" role="tabpanel" id={`p-${t.id}`} aria-labelledby={`t-${t.id}`} hidden={i !== 0}><pre set:html={t.output} /></div>
+    ))}
+  </div>
+</div></section>
 
-			<!-- Star field -->
-			<svg class="absolute inset-0 w-full h-full opacity-100" viewBox="0 0 1400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-				<defs>
-					<pattern id="stars-a" width="97" height="83" patternUnits="userSpaceOnUse">
-						<circle cx="12" cy="18" r="0.8" fill="#94a3b8"></circle>
-						<circle cx="58" cy="8" r="0.6" fill="#94a3b8"></circle>
-						<circle cx="81" cy="47" r="0.9" fill="#94a3b8"></circle>
-						<circle cx="28" cy="65" r="0.7" fill="#94a3b8"></circle>
-						<circle cx="72" cy="71" r="0.6" fill="#94a3b8"></circle>
-						<circle cx="43" cy="38" r="0.5" fill="#94a3b8"></circle>
-					</pattern>
-					<pattern id="stars-b" width="113" height="97" patternUnits="userSpaceOnUse" x="37" y="25">
-						<circle cx="22" cy="44" r="0.7" fill="#94a3b8"></circle>
-						<circle cx="78" cy="12" r="0.9" fill="#94a3b8"></circle>
-						<circle cx="100" cy="73" r="0.6" fill="#94a3b8"></circle>
-						<circle cx="47" cy="82" r="0.8" fill="#94a3b8"></circle>
-						<circle cx="91" cy="55" r="0.6" fill="#94a3b8"></circle>
-						<circle cx="15" cy="30" r="0.5" fill="#94a3b8"></circle>
-						<circle cx="55" cy="55" r="0.5" fill="#94a3b8"></circle>
-					</pattern>
-				</defs>
-				<rect width="1400" height="800" fill="url(#stars-a)" opacity="0.5"></rect>
-				<rect width="1400" height="800" fill="url(#stars-b)" opacity="0.4"></rect>
-				<!-- Bright accent stars -->
-				<circle cx="148" cy="115" r="1.8" fill="#60a5fa" opacity="0.8"></circle>
-				<circle cx="375" cy="72" r="1.4" fill="#60a5fa" opacity="0.7"></circle>
-				<circle cx="595" cy="188" r="1.6" fill="#818cf8" opacity="0.75"></circle>
-				<circle cx="218" cy="478" r="1.5" fill="#60a5fa" opacity="0.7"></circle>
-				<circle cx="1295" cy="195" r="1.6" fill="#60a5fa" opacity="0.7"></circle>
-				<circle cx="1248" cy="548" r="1.5" fill="#818cf8" opacity="0.75"></circle>
-				<circle cx="732" cy="58" r="1.4" fill="#60a5fa" opacity="0.6"></circle>
-				<circle cx="955" cy="598" r="1.6" fill="#60a5fa" opacity="0.65"></circle>
-				<circle cx="88" cy="355" r="1.4" fill="#818cf8" opacity="0.65"></circle>
-				<circle cx="472" cy="528" r="1.3" fill="#60a5fa" opacity="0.6"></circle>
-				<circle cx="1100" cy="380" r="1.5" fill="#818cf8" opacity="0.6"></circle>
-				<circle cx="650" cy="700" r="1.4" fill="#60a5fa" opacity="0.55"></circle>
-			</svg>
-		</div>
+<section class="chapter wrap" id="everything">
+  <div class="head">
+    <h2 class="name"><span><b>L</b>ua</span> <span><b>D</b>oes</span> <span><b>E</b>verything</span></h2>
+    <p class="lead">The registry covers what Lua was missing. Start with one of these, or with any of thousands of rocks.</p>
+  </div>
+  <ul class="makes">
+    <li style="--c:var(--f3)"><h3><a href="/registry/wonderland">Apps with an interface</a></h3><p>Windows, text, layout and drawing that work the same on desktops, phones and the web.</p><code>lde add wonderland</code></li>
+    <li style="--c:var(--f4)"><h3><a href="/registry/hood">3D graphics</a></h3><p>One API over Vulkan, OpenGL and WebGPU.</p><code>lde add hood</code></li>
+    <li style="--c:var(--f6)"><h3><a href="/registry/lusl">Shaders in Lua</a></h3><p>Compiled to SPIR-V, GLSL and WGSL.</p><code>lde add lusl</code></li>
+    <li style="--c:var(--f5)"><h3><a href="/registry/treble">Sound</a></h3><p>Play and decode audio on every platform.</p><code>lde add treble</code></li>
+    <li style="--c:var(--f7)"><h3><a href="/registry/superfast">Web servers</a></h3><p>HTTP in pure LuaJIT, compiled to a single file you can copy to a server.</p><code>lde add superfast</code></li>
+    <li style="--c:var(--f4)"><h3><a href="/docs/runtime/getting-started/teal">Typed Lua</a></h3><p>Run Teal files directly. There is nothing to configure.</p><code>lde ./app.tl</code></li>
+  </ul>
+</section>
 
-		<!-- Shooting stars -->
-		<div class="absolute inset-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
-			<span class="shooting-star" style="left: 80%; top: -40px; animation-duration: 14s;"></span>
-			<span class="shooting-star" style="left: 92%; top: -80px; animation-duration: 18s; animation-delay: -6s;"></span>
-			<span class="shooting-star" style="left: 60%; top: -60px; animation-duration: 23s; animation-delay: -13s;"></span>
-			<span class="shooting-star" style="left: 70%; top: -25px; animation-duration: 29s; animation-delay: -21s;"></span>
-		</div>
-
-		<!-- Hero content -->
-		<div class="relative z-10 flex flex-col lg:flex-row items-center justify-center gap-16 xl:gap-24 w-full max-w-7xl mx-auto">
-
-			<!-- Left: text + install -->
-			<div class="flex flex-col items-center lg:items-start text-center lg:text-left max-w-2xl w-full">
-
-			<!-- Badge -->
-			{latestRelease && (
-				<a
-					href={`/blog/${latestRelease.id}`}
-					class="mb-6 inline-flex items-center gap-2 px-3 py-1.5 border border-blue-600/30 bg-blue-500/10 text-white text-sm font-medium hover:bg-blue-500/20 transition-colors"
-				>
-					{latestRelease.data.title} is out
-					<Icon name="lucide:arrow-right" class="shrink-0 text-blue-300" size={14} />
-				</a>
-			)}
-
-				<h1 class="text-5xl md:text-6xl xl:text-7xl font-extrabold tracking-tight leading-[1.05] text-white">
-					Lua Done{" "}
-					<span class="relative text-blue-600 inline-block">
-						Easy
-					</span>
-				</h1>
-
-				<p class="mt-6 text-xl text-white/70 leading-snug max-w-lg">
-					A cross platform <a href="/docs/package-manager/getting-started/introduction" class="text-blue-500 dark:text-blue-400 underline underline-offset-2 decoration-blue-500/40 dark:decoration-blue-400/40 hover:text-blue-400 dark:hover:text-blue-300 transition-colors">package manager</a>, <a href="/docs/runtime/getting-started/runtime" class="text-blue-500 dark:text-blue-400 underline underline-offset-2 decoration-blue-500/40 dark:decoration-blue-400/40 hover:text-blue-400 dark:hover:text-blue-300 transition-colors">runtime</a>, test runner and <a href="/docs/bundler/getting-started/introduction" class="text-blue-500 dark:text-blue-400 underline underline-offset-2 decoration-blue-500/40 dark:decoration-blue-400/40 hover:text-blue-400 dark:hover:text-blue-300 transition-colors">compiler</a> to turn your lua into &lt;<span class="text-white font-medium">1mB</span> executables.
-				</p>
-
-				<div class="mt-8 w-full">
-					<InstallTabs client:idle />
-				</div>
-			</div>
-
-			<!-- Right: terminal demo -->
-			<div class="relative hidden lg:flex items-center justify-center">
-				<!-- Glow behind terminal -->
-				<div class="absolute inset-0 bg-blue-500/15 dark:bg-blue-500/12 rounded-full blur-2xl scale-75 pointer-events-none"></div>
-				<div class="relative z-10">
-					<TerminalDemo client:load />
-				</div>
-			</div>
-		</div>
-
-		<!-- Scroll hint -->
-		<div class="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 text-white/25 animate-bounce">
-			<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-		</div>
-	</section>
-
-	<!-- ─── FEATURES ─────────────────────────────────────────────────────── -->
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-7xl mx-auto">
-			<div class="text-center mb-16">
-				<h2 id="features" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">One tool, <i>all</i> of Lua</h2>
-				<p class="mt-4 text-black/50 dark:text-white/60 text-lg max-w-xl mx-auto">
-					Write, test, and ship Lua in a single simple install.
-				</p>
-			</div>
-
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-				{features.map((f, i) => (
-					<a
-						href={f.href}
-						class="feature-card glow-card group relative border border-black/8 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02] p-8 hover:border-blue-600/40 hover:bg-blue-500/[0.04] transition-all duration-300 flex flex-col gap-5 overflow-hidden"
-					>
-						<!-- Top shimmer on hover -->
-						<div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/70 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-
-						<!-- Cursor glow -->
-						<div class="glow-spot pointer-events-none absolute size-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600/10 dark:bg-blue-600/15 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-
-						<!-- Icon top right -->
-						<div class="absolute top-8 right-8 size-11 bg-blue-500/10 border border-blue-600/20 flex items-center justify-center text-blue-400 group-hover:bg-blue-500/15 transition-colors">
-							<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" set:html={f.icon} />
-						</div>
-
-						<div class="min-w-0 pr-16">
-							<h3 class="text-lg font-semibold mb-1.5">{f.title}</h3>
-							<p class="text-md text-black/50 dark:text-white/40 leading-relaxed" set:html={f.desc} />
-						</div>
-
-						<code class="mt-auto text-sm text-blue-400 bg-blue-500/10 border border-blue-600/15 px-3 py-2 w-fit font-mono">
-							$ {f.cmd}
-						</code>
-					</a>
-				))}
-			</div>
-		</div>
-	</section>
-
-	<!-- ─── COMPARISON ───────────────────────────────────────────────────── -->
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-3xl mx-auto">
-			<div class="text-center mb-12">
-				<h2 id="compare" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">Can it compare?</h2>
-				<p class="mt-4 text-lg text-black/50 dark:text-white/60">
-					Everything you need and more comes out of the box.
-				</p>
-			</div>
-
-			<ComparisonTable rows={comparison} client:idle />
-		</div>
-	</section>
-
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-3xl mx-auto">
-			<div class="text-center mb-12">
-				<h2 id="windows" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">Fully cross platform</h2>
-				<p class="mt-4 text-lg text-black/50 dark:text-white/60">
-					This is a pain point for lua and luarocks. Not for lde.
-				</p>
-			</div>
-
-			<div class="relative">
-				<!-- Platform logos scattered around the bullets -->
-				<a href="/download" aria-label="Download for Windows" class="absolute left-0 top-2 -rotate-12 md:-left-20 md:-top-10">
-					<Icon name="simple-icons:windows" class="size-12 md:size-16 text-[#0078d4] transition-all duration-300 hover:scale-110 hover:drop-shadow-[0_0_16px_currentColor]" />
-				</a>
-				<a href="/download" aria-label="Download for macOS" class="absolute z-20 right-0 top-6 rotate-[14deg] md:-right-4 md:top-2">
-					<Icon name="simple-icons:apple" class="size-10 md:size-12 text-black dark:text-white transition-all duration-300 hover:scale-110 hover:drop-shadow-[0_0_16px_currentColor]" />
-				</a>
-				<a href="/download" aria-label="Download for Linux" class="absolute bottom-2 left-1 rotate-[8deg] md:bottom-10 md:-left-20">
-					<Icon name="simple-icons:linux" class="size-11 md:size-14 text-[#fcc624] transition-all duration-300 hover:scale-110 hover:drop-shadow-[0_0_16px_currentColor]" />
-				</a>
-				<a href="/download" aria-label="Download for Android" class="absolute z-20 bottom-0 right-1 -rotate-[10deg] md:bottom-6 md:-right-4">
-					<Icon name="simple-icons:android" class="size-10 md:size-13 text-[#3ddc84] transition-all duration-300 hover:scale-110 hover:drop-shadow-[0_0_16px_currentColor]" />
-				</a>
-
-				<ul class="relative z-10 space-y-4 text-lg">
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed">Tests are run on every platform to ensure conformance.</span>
-					</li>
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed">Compile your code to executables for users without any dependencies.</span>
-					</li>
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed">A small (&lt;30mb) toolchain is automatically installed to build packages on Windows.</span>
-					</li>
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed">Termux is supported and tested actively in CI.</span>
-					</li>
-				</ul>
-			</div>
-		</div>
-	</section>
-
-	<!-- ─── TOOLS ───────────────────────────────────────────────────────── -->
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-7xl mx-auto">
-			<div class="text-center mb-16">
-				<h2 id="tools" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">The tools you've always wanted</h2>
-				<p class="mt-4 text-black/50 dark:text-white/60 text-lg max-w-xl mx-auto">
-					Everything you need, built into one binary.
-				</p>
-			</div>
-
-			<div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-				<!-- Test Runner -->
-				<a
-					href="/docs/test-runner/getting-started/introduction"
-					class="glow-card group relative border border-black/8 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02] p-8 flex flex-col gap-6 overflow-hidden hover:border-blue-600/40 hover:bg-blue-500/[0.04] transition-all duration-300"
-				>
-					<div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/70 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-					<div class="glow-spot pointer-events-none absolute size-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600/10 dark:bg-blue-600/15 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-
-					<h3 class="text-lg font-semibold flex items-center gap-3">
-						<span class="size-8 bg-blue-500/10 border border-blue-600/20 flex items-center justify-center text-blue-400 shrink-0">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-						</span>
-						Test Runner
-					</h3>
-
-					<!-- test run in the background -->
-					<div class="absolute inset-x-0 inset-y-0 flex items-center opacity-20 pointer-events-none select-none" aria-hidden="true">
-						<div class="w-full px-8 font-mono text-[10px] leading-snug">
-							<div class="text-black/60 dark:text-white/60"><span class="text-emerald-600 dark:text-emerald-400">✓</span> <span class="font-semibold text-black/60 dark:text-white/60">add.test.lua</span></div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-emerald-600 dark:text-emerald-400">✓</span> lde add creates the dependencies field <span class="text-black/30 dark:text-white/30">(3ms)</span></div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-emerald-600 dark:text-emerald-400">✓</span> lde add --dev --git adds a git dep <span class="text-black/30 dark:text-white/30">(4ms)</span></div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-emerald-600 dark:text-emerald-400">✓</span> lde remove removes the dep entry <span class="text-black/30 dark:text-white/30">(3ms)</span></div>
-							<div class="mt-1 text-[11px]"><span class="font-semibold text-emerald-600 dark:text-emerald-400">3 passed</span>, <span class="text-cyan-600 dark:text-cyan-400">3 total</span></div>
-							<div class="mt-1 text-black/40 dark:text-white/40">coverage <span class="text-emerald-600 dark:text-emerald-400">100.0%</span> <span class="text-emerald-600 dark:text-emerald-400">████████████████</span><span class="text-black/20 dark:text-white/20">░░</span></div>
-						</div>
-					</div>
-
-					<ul class="relative mt-auto space-y-2.5">
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Runs fast</span>
-						</li>
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Coverage supported</span>
-						</li>
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Source output with errors</span>
-						</li>
-					</ul>
-				</a>
-
-				<!-- Profiler -->
-				<a
-					href="/docs/runtime/features/profiling"
-					class="glow-card group relative border border-black/8 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02] p-8 flex flex-col gap-6 overflow-hidden hover:border-blue-600/40 hover:bg-blue-500/[0.04] transition-all duration-300"
-				>
-					<div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/70 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-					<div class="glow-spot pointer-events-none absolute size-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600/10 dark:bg-blue-600/15 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-
-					<h3 class="text-lg font-semibold flex items-center gap-3">
-						<span class="size-8 bg-blue-500/10 border border-blue-600/20 flex items-center justify-center text-blue-400 shrink-0">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
-						</span>
-						Profiler
-					</h3>
-
-					<!-- profiler output + flamegraph in the background -->
-					<div class="absolute inset-x-0 inset-y-0 flex items-center opacity-20 pointer-events-none select-none" aria-hidden="true">
-						<div class="relative w-full px-8 font-mono text-[10px] leading-snug whitespace-pre">
-							<div class="text-black/40 dark:text-white/40">Profile · <span class="text-cyan-600 dark:text-cyan-400">~25ms</span> · 25 samples @ 1ms</div>
-							<div class="text-black/20 dark:text-white/20">──────────────────────────────────────────</div>
-							<div class="mt-0.5 font-semibold text-black/60 dark:text-white/60">VM State</div>
-							<div class="text-yellow-600 dark:text-yellow-400">Interpreted   <span class="text-yellow-600 dark:text-yellow-400">█</span><span class="text-black/20 dark:text-white/20">░░░░░░░░░░░░░░░░░░░</span>  <span class="text-black/40 dark:text-white/40">  4.0%</span></div>
-							<div class="text-cyan-600 dark:text-cyan-400">C code        <span class="text-cyan-600 dark:text-cyan-400">████████████████</span><span class="text-black/20 dark:text-white/20">░░░░</span>  <span class="text-black/40 dark:text-white/40"> 80.0%</span></div>
-							<div class="text-fuchsia-600 dark:text-fuchsia-400">JIT compiler  <span class="text-fuchsia-600 dark:text-fuchsia-400">███</span><span class="text-black/20 dark:text-white/20">░░░░░░░░░░░░░░░░░░░</span>  <span class="text-black/40 dark:text-white/40"> 16.0%</span></div>
-							<div class="mt-0.5 font-semibold text-black/60 dark:text-white/60">Hotspots</div>
-							<div class="text-black/20 dark:text-white/20">──────────────────────────────────────────</div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-red-600 dark:text-red-400"> 51.9%</span>  <span class="text-black/30 dark:text-white/30">~14ms</span>    init.lua</div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-yellow-600 dark:text-yellow-400">  7.4%</span>  <span class="text-black/30 dark:text-white/30">~2ms</span>     skipWS</div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-black/50 dark:text-white/50">  3.7%</span>  <span class="text-black/30 dark:text-white/30">~1ms</span>     materialise</div>
-						</div>
-						<!-- flamegraph atop the profiler output, bleeding to the card edges -->
-						<div class="absolute inset-x-0 bottom-0 flex h-24 items-end gap-[2px]">
-							{[
-								{ h: 35, c: "bg-amber-400/70" },
-								{ h: 55, c: "bg-orange-400/70" },
-								{ h: 40, c: "bg-amber-500/70" },
-								{ h: 75, c: "bg-orange-500/70" },
-								{ h: 50, c: "bg-amber-400/70" },
-								{ h: 65, c: "bg-orange-400/70" },
-								{ h: 35, c: "bg-amber-500/70" },
-								{ h: 85, c: "bg-orange-500/70" },
-								{ h: 45, c: "bg-amber-400/70" },
-								{ h: 60, c: "bg-orange-400/70" },
-								{ h: 30, c: "bg-amber-500/70" },
-								{ h: 70, c: "bg-orange-500/70" },
-								{ h: 40, c: "bg-amber-400/70" },
-								{ h: 80, c: "bg-orange-500/70" },
-								{ h: 50, c: "bg-amber-400/70" },
-								{ h: 60, c: "bg-orange-400/70" },
-								{ h: 35, c: "bg-amber-500/70" },
-								{ h: 70, c: "bg-orange-400/70" },
-								{ h: 45, c: "bg-amber-500/70" },
-								{ h: 78, c: "bg-orange-500/70" },
-							].map(({ h, c }) => <div class={`flex-1 ${c}`} style={`height:${h}%`}></div>)}
-						</div>
-					</div>
-
-					<ul class="relative mt-auto space-y-2.5">
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>No overhead with LuaJIT's profiler</span>
-						</li>
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Show hot loops and if code is JIT compiled</span>
-						</li>
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Generate flamegraphs</span>
-						</li>
-					</ul>
-				</a>
-
-			<!-- Interactive REPL -->
-			<a
-				href="/docs/general/features/repl"
-				class="glow-card group relative border border-black/8 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02] p-8 flex flex-col gap-6 overflow-hidden hover:border-blue-600/40 hover:bg-blue-500/[0.04] transition-all duration-300"
-			>
-					<div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/70 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-					<div class="glow-spot pointer-events-none absolute size-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600/10 dark:bg-blue-600/15 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-
-					<h3 class="text-lg font-semibold flex items-center gap-3">
-						<span class="size-8 bg-blue-500/10 border border-blue-600/20 flex items-center justify-center text-blue-400 shrink-0">
-							<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" x2="20" y1="19" y2="19"></line></svg>
-						</span>
-						Interactive REPL
-					</h3>
-
-					<!-- repl usage in the background -->
-					<div class="absolute inset-x-0 inset-y-0 flex items-center opacity-20 pointer-events-none select-none" aria-hidden="true">
-						<div class="w-full px-8 font-mono text-[10px] leading-snug">
-							<div class="text-[11px] text-black/60 dark:text-white/60"><span class="font-semibold text-blue-600 dark:text-blue-400">lde repl</span> — LuaJIT interactive shell</div>
-							<div class="text-black/40 dark:text-white/40">Type exit() or press Ctrl+C to quit.</div>
-							<div class="mt-0.5 text-black/60 dark:text-white/60"><span class="text-blue-600 dark:text-blue-400">></span> x = 40 + 2</div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-blue-600 dark:text-blue-400">></span> return x</div>
-							<div class="text-amber-600 dark:text-amber-300"><span class="text-black/30 dark:text-white/30">=</span> 42</div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-blue-600 dark:text-blue-400">></span> string.upp<span class="text-black/25 dark:text-white/25">er</span></div>
-							<div class="text-black/60 dark:text-white/60"><span class="text-blue-600 dark:text-blue-400">></span> string.upper("hello")</div>
-							<div class="text-emerald-600 dark:text-emerald-400"><span class="text-black/30 dark:text-white/30">=</span> "HELLO"</div>
-						</div>
-					</div>
-
-					<ul class="relative mt-auto space-y-2.5">
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Runs inside of your project</span>
-						</li>
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Autocompletion of values</span>
-						</li>
-						<li class="flex items-start gap-2.5 text-sm text-black/70 dark:text-white/60">
-							<span class="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-								<svg xmlns="http://www.w3.org/2000/svg" class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-							</span>
-							<span>Syntax highlighting</span>
-						</li>
-					</ul>
-				</a>
-			</div>
-		</div>
-	</section>
-
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-3xl mx-auto">
-			<div class="text-center mb-12">
-				<h2 id="lua" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">Written in Lua</h2>
-				<p class="mt-4 text-black/50 dark:text-white/60 text-lg">
-					Not in C, not in Rust, not in Zig.
-				</p>
-			</div>
-
-			<div class="flex flex-col items-center gap-12 md:flex-row-reverse md:items-center md:gap-16">
-				<!-- Glowing Lua logo -->
-				<div class="relative shrink-0">
-					<div class="lua-glow absolute -inset-8 rounded-full bg-blue-600/15 dark:bg-blue-600/20 blur-3xl" aria-hidden="true"></div>
-					<img
-						src="/lua-logo.svg"
-						alt="Lua logo"
-						class="relative w-36 md:w-44 drop-shadow-[0_0_24px_rgba(37,99,235,0.35)] dark:drop-shadow-[0_0_24px_rgba(59,130,246,0.45)]"
-						width="947"
-						height="947"
-						loading="lazy"
-					/>
-				</div>
-
-				<ul class="space-y-4 text-lg">
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed">We believe in Lua. Using any other language would be giving up.</span>
-					</li>
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed">Improvements to lde mean improvements to lua.</span>
-					</li>
-					<li class="flex items-start gap-4 p-6">
-						<span class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
-							<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-						</span>
-						<span class="text-black/75 dark:text-white/65 leading-relaxed"><a href={`${GITHUB_URL}/pulls`} target="_blank" rel="noopener noreferrer" class="text-blue-500 dark:text-blue-400 underline hover:text-blue-600 dark:hover:text-blue-300 transition-colors">Contribute</a> to the project in your favorite language.</span>
-					</li>
-				</ul>
-			</div>
-		</div>
-	</section>
-
-	<!-- ─── BENCHMARKS ───────────────────────────────────────────────────── -->
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-3xl mx-auto">
-			<div class="text-center mb-12">
-				<h2 id="benchmarks" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">Move fast. We'll keep up.</h2>
-				<p class="mt-4 text-lg text-black/50 dark:text-white/60">
-					You shouldn't wait on your tools. They should wait on you.
-				</p>
-			</div>
-			<BenchmarkChart client:idle />
-			<p class="mt-8 text-center text-xs text-black/35 dark:text-white/25">
-				Benchmarks run in GitHub CI according to{" "}
-				<a
-					class="underline text-blue-400 hover:text-blue-300 transition-colors"
-					href="https://github.com/lde-org/lde/blob/master/.github/workflows/benchmark.yml"
-					target="_blank"
-					rel="noopener noreferrer"
-				>
-					benchmarks.yml
-				</a>
-			</p>
-		</div>
-	</section>
-
-	<!-- ─── CTA ──────────────────────────────────────────────────────────── -->
-	<section class="w-full border-t border-black/8 dark:border-white/8 px-6 py-24">
-		<div class="max-w-5xl mx-auto">
-			<div class="text-center mb-12">
-				<h2 id="learn" class="text-4xl md:text-5xl font-bold tracking-tight scroll-mt-20">Take it for a spin.</h2>
-				<p class="mt-4 text-black/50 dark:text-white/50 text-lg">
-					Read the docs or catch up on the latest from the blog.
-				</p>
-			</div>
-
-			<div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-				<a
-					href="/docs/general/getting-started/introduction"
-					class="glow-card group relative border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] hover:border-blue-600/40 hover:bg-blue-500/[0.04] transition-all duration-300 p-6 flex flex-col overflow-hidden"
-				>
-					<div class="glow-spot pointer-events-none absolute size-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600/10 dark:bg-blue-600/15 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-					<div class="flex items-start justify-between gap-3">
-						<span class="text-xl font-semibold">
-							Documentation
-						</span>
-						<div class="size-10 bg-blue-500/10 border border-blue-600/20 flex items-center justify-center text-blue-400 shrink-0 self-start">
-							<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-						</div>
-					</div>
-					<span class="text-sm text-black/50 dark:text-white/40 leading-relaxed">Set up your first project and explore all features</span>
-					<span class="mt-2 text-blue-400 text-sm font-medium flex items-center gap-1.5 group-hover:gap-2.5 transition-all">
-						Read the docs
-						<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-					</span>
-				</a>
-
-				<a
-					href="/blog"
-					class="glow-card group relative border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] hover:border-blue-600/40 hover:bg-blue-500/[0.04] transition-all duration-300 p-6 flex flex-col overflow-hidden"
-				>
-					<div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-					<div class="glow-spot pointer-events-none absolute size-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600/10 dark:bg-blue-600/15 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-					<div class="flex items-start justify-between gap-3">
-						<span class="text-xl font-semibold">Blog</span>
-						<div class="size-10 bg-blue-600/10 border border-blue-600/20 flex items-center justify-center text-blue-400 shrink-0 self-start">
-							<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 0-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
-						</div>
-					</div>
-					<span class="text-sm text-black/50 dark:text-white/40 leading-relaxed">Release notes, updates, and announcements</span>
-					<span class="mt-2 text-blue-400 text-sm font-medium flex items-center gap-1.5 group-hover:gap-2.5 transition-all">
-						Read the blog
-						<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-					</span>
-				</a>
-			</div>
-		</div>
-	</section>
-
+<section class="chapter wrap move" id="compare" style="padding-top:0">
+  <div>
+    <h2>Bring what you already have</h2>
+    <p class="lead">lde installs packages from LuaRocks next to its own, so you don't start over.</p>
+    <ul>
+      <li><b>On Windows,</b> rocks with C code build without setting up a compiler.</li>
+      <li><b>For one-off tools,</b> <code>ldx rocks:tl</code> runs them without installing.</li>
+      <li><b>With LÖVE, Neovim or OpenResty,</b> it manages packages and leaves the rest alone.</li>
+    </ul>
+  </div>
+  <div>
+    <div class="race" role="img" aria-label="Installing busted from nothing: lde 1.5 seconds, lx 2.3 seconds, luarocks 6.1 seconds">
+      <div class="us"><span>lde <span>1.5 s</span></span><div class="bar" style="--n:25"></div></div>
+      <div><span>lx <span>2.3 s</span></span><div class="bar" style="--n:37.4"></div></div>
+      <div><span>luarocks <span>6.1 s</span></span><div class="bar" style="--n:100"></div></div>
+    </div>
+    <p>Installing busted with an empty cache, on GitHub's servers. <a href="https://github.com/lde-org/lde/tree/master/benchmarks">How it is measured</a> · <a href="/compare">Compare every feature</a></p>
+  </div>
+</section>
 </main>
 
-	<style>
-		.feature-card {
-			opacity: 0;
-			transform: translateY(20px);
-			transition:
-				opacity 0.45s ease,
-				transform 0.45s ease,
-				border-color 0.3s,
-				background-color 0.3s;
-		}
-		.feature-card.visible {
-			opacity: 1;
-			transform: translateY(0);
-		}
+<section class="end">
+  <div class="moon"><Gem /></div>
+  <div class="wrap">
+    <h2>Go easy.</h2>
+    <p class="lead">Make a first project in a few minutes.</p>
+    <a class="go" href="/docs/general/getting-started/introduction">Get started</a><a class="go quiet" href="/discord">Join the Discord</a>
+  </div>
+</section>
+</div>
+</Layout>
 
-		.lua-glow {
-			animation: lua-pulse 4s ease-in-out infinite;
-		}
-		@keyframes lua-pulse {
-			0%,
-			100% {
-				opacity: 0.3;
-				transform: scale(1);
+<style is:global>
+	.home {
+		--f2: #2a2aff; --f3: #1a1aff; --f4: #1212dd; --f5: #0000cc; --f6: #0000b0; --f7: #000090;
+		--ink: var(--color-gray-950); --panel: var(--color-gray-900); --raised: #17173d; --line: var(--color-gray-700);
+		--soft: var(--color-gray-400);
+		--t-lead: clamp(1.125rem, .5vw + 1rem, 1.375rem);
+		--t-chapter: clamp(3rem, 7.4vw, 6rem); --t-hero: clamp(4.5rem, 12vw, 10rem);
+		--gap: clamp(1rem, 4vw, 4rem); --space: clamp(5rem, 11vw, 10rem);
+		font-size: 1.0625rem; line-height: 1.6;
+	}
+	.wrap { width: 100%; max-width: 80rem; margin-inline: auto; padding-inline: 1rem; }
+	@media (min-width: 48rem) { .wrap { padding-inline: 2rem; } }
+	.lead { font-size: var(--t-lead); line-height: 1.5; color: var(--soft); max-width: 34rem; text-wrap: pretty; }
+	.home h3 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.01em; font-weight: 600; }
+	.home :is(h1, h2, h3) { text-wrap: balance; }
+	.move h2 { font-weight: 600; }
+	.home code { font-size: .875rem; }
+
+	.moon { position: absolute; z-index: -1; width: clamp(17rem, 60vw, 58rem); right: clamp(-20rem, -13vw, -5.5rem); top: clamp(-5rem, -3.5vw, -1rem); }
+	.end { position: relative; isolation: isolate; overflow: hidden; background: var(--f3); }
+	.end .moon { width: clamp(20rem, 62vw, 56rem); right: -9rem; top: -30%; }
+	.end .wrap { padding-block: var(--space); }
+	.end h2 { font-size: var(--t-chapter); line-height: .95; letter-spacing: -.045em; font-weight: 600; }
+	.end .lead { color: #dedeff; margin-block: 1.5rem 2rem; }
+	.end .go { margin: 0 .75rem .75rem 0; }
+	@media (max-width: 60rem) { .hero .moon { top: -5.5rem; right: -7.5rem; } }
+
+	/* The name, written downwards. The initials carry it. */
+	.name { font-size: var(--t-chapter); line-height: .94; letter-spacing: -.045em; font-weight: 500; color: #7c7cf5; }
+	.name span { display: block; }
+	.name b { font-weight: 700; color: #fff; }
+
+	/* Hero */
+	.hero { position: relative; isolation: isolate; overflow: hidden; }
+	.hero .wrap.main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 31rem); gap: 3rem var(--gap); align-items: end; min-height: min(56rem, 100svh); padding-block: 8.5rem clamp(3.5rem, 7vw, 6rem); }
+	.hero .name { font-size: var(--t-hero); line-height: .88; margin-left: -.05em; }
+	.hero .lead { color: #dedeff; margin-top: 2rem; }
+	.install { margin-top: 2rem; max-width: 34rem; }
+	.os { display: flex; gap: 1.25rem; margin-bottom: .5rem; }
+	.os button { min-height: 2.75rem; font-weight: 500; font-size: .875rem; color: #cfcfff; border-bottom: 3px solid transparent; }
+	.os button[aria-selected=true] { color: #fff; border-color: #fff; }
+	.command { display: flex; align-items: stretch; background: var(--raised); }
+	.command code { flex: 1; min-width: 0; padding: 1rem 1.1rem; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+	.command button { padding-inline: 1.1rem; font-weight: 500; font-size: .875rem; background: #fff; color: #1010c8; min-width: 5.25rem; }
+	.command button:hover { background: #dcdcff; }
+
+	/* Terminal */
+	.term { background: var(--ink); min-width: 0; }
+	.term pre { padding: 1.35rem 1.5rem; overflow-x: auto; line-height: 1.65; color: var(--soft); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+	.term i { font-style: normal; color: #7c7cf5; user-select: none; }
+	.term b { font-weight: 500; color: #fff; }
+	.g { color: #7fe0b0; } .w { color: #ffc978; } .r { color: #ff8f9c; } .d { color: #7d7dab; }
+
+	/* Chapters */
+	.chapter { padding-block: var(--space); }
+	.head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.75rem var(--gap); align-items: end; margin-bottom: clamp(2.5rem, 5vw, 4.5rem); }
+
+	/* Targets */
+	.targets { display: grid; grid-template-columns: repeat(7, 1fr); }
+	.targets button { min-height: 4.5rem; padding: .75rem .5rem; font-weight: 500; color: #fff; background: var(--c); transition: background .15s; }
+	.targets button:hover { background: var(--f2); }
+	.targets button[aria-selected=true] { background: #fff; color: #1010c8; }
+	.ship { background: var(--panel); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; }
+	.ship .term { background: none; }
+	.ship .term pre { padding: clamp(1.5rem, 3vw, 2.5rem); }
+	.ship p { padding: clamp(1.5rem, 3vw, 2.5rem); color: var(--soft); }
+	.proof { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: var(--gap); align-items: end; margin-top: clamp(3rem, 6vw, 5rem); }
+	.shots { position: relative; padding-right: 13%; padding-bottom: 7%; }
+	.shots img:last-child { position: absolute; right: 0; bottom: 0; width: 24%; outline: .5rem solid var(--ink); }
+	.proof p { margin-block: .75rem 1.5rem; color: var(--soft); }
+	.go { display: inline-flex; align-items: center; min-height: 3rem; padding-inline: 1.35rem; background: #fff; color: #1010c8; font-weight: 500; text-decoration: none; }
+	.go:hover { background: #dcdcff; color: #1010c8; }
+	.go.quiet { background: none; color: #fff; box-shadow: inset 0 0 0 1.5px #ffffff80; }
+	.go.quiet:hover { background: #ffffff1a; }
+
+	/* Environment */
+	.dev { background: var(--panel); }
+	.tools { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); gap: 0 clamp(1.5rem, 4vw, 3.5rem); align-items: stretch; }
+	.tools [role=tablist] { display: grid; align-content: start; }
+	.tools [role=tab] { text-align: left; padding: 1.1rem 1.25rem; border-left: 4px solid var(--line); }
+	.tools [role=tab] strong { display: block; font-size: 1.25rem; font-weight: 500; line-height: 1.35; }
+	.tools [role=tab] span { color: var(--soft); font-size: .9375rem; line-height: 1.45; display: block; }
+	.tools [role=tab]:hover { border-color: #6a6ae0; }
+	.tools [role=tab][aria-selected=true] { border-color: var(--f2); background: var(--raised); }
+	.tools .term { display: flex; flex-direction: column; }
+	.tools .term pre { flex: 1; padding: clamp(1.25rem, 3vw, 2.25rem); }
+
+	/* What people build */
+	.makes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; background: var(--ink); }
+	.makes li { grid-column: span 3; list-style: none; padding: clamp(1.5rem, 2.6vw, 2.25rem); background: var(--c); min-height: 14.5rem; display: flex; flex-direction: column; }
+	.makes li:is(:nth-child(1), :nth-child(5)) { grid-column: span 4; }
+	.makes li:is(:nth-child(2), :nth-child(6)) { grid-column: span 2; }
+	.makes p { color: #dcdcff; margin-top: .5rem; max-width: 30rem; }
+	.makes code { margin-top: auto; padding-top: 1.5rem; color: #fff; }
+	.makes ul, ul.makes { padding: 0; }
+
+	/* Moving over */
+	.move { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem var(--gap); align-items: start; }
+	.move h2 { font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.05; letter-spacing: -.03em; margin-bottom: 1.25rem; }
+	.move ul { list-style: none; padding: 0; margin-top: 2rem; }
+	.move li { padding-block: 1rem; border-top: 1px solid var(--line); color: var(--soft); }
+	.move li b { color: #fff; font-weight: 500; }
+	.race { display: grid; gap: 1.6rem; }
+	.race div > span { display: flex; justify-content: space-between; font-weight: 500; margin-bottom: .4rem; }
+	.race .bar { height: 2.75rem; background: var(--line); width: calc(var(--n) * 1%); }
+	.race .us .bar { background: var(--f3); }
+	.race + p { margin-top: 1.5rem; font-size: .875rem; color: var(--soft); }
+
+	@media (max-width: 60rem) {
+	  .hero .wrap.main { grid-template-columns: minmax(0, 1fr); align-items: start; min-height: 0; padding-top: 7.5rem; }
+	  .head, .proof, .move, .ship { grid-template-columns: minmax(0, 1fr); }
+	  .ship p { padding-top: 0; }
+	  .targets { display: flex; flex-wrap: wrap; }
+	  .targets button { min-height: 3.25rem; flex: 1 1 21%; }
+	  .tools { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+	  .tools [role=tablist] { display: flex; flex-wrap: wrap; gap: .5rem; }
+	  .tools [role=tab] { flex: 1 1 28%; padding: .8rem 1rem; border-left: 0; background: var(--ink); }
+	  .tools [role=tab] strong { font-size: 1.0625rem; }
+	  .tools [role=tab] span { display: none; }
+	  .tools [role=tab][aria-selected=true] { background: var(--f3); }
+	  .makes li:nth-child(n) { grid-column: span 3; min-height: 12rem; }
+	}
+	@media (max-width: 40rem) {
+	  .hero .name { font-size: clamp(4.5rem, 25vw, 8rem); }
+	  .makes li:nth-child(n) { grid-column: span 6; min-height: 0; }
+	  .term pre, .ship .term pre, .tools .term pre { font-size: .8125rem; padding: 1.15rem; }
+	  .ship p { padding-inline: 1.15rem; }
+	    .shots { padding-right: 9%; padding-bottom: 14%; }
+	  .shots img:last-child { width: 30%; outline-width: .3rem; }
+	}
+	.hero .term { box-shadow: 0 0 0 1px var(--line); }
+	[role=tabpanel][hidden] { display: none; }
+	.home button { cursor: pointer; }
+	.news { display: inline-block; margin-bottom: 1.5rem; padding-block: .5rem; font-weight: 500; color: var(--color-blue-300); text-decoration: underline; text-underline-offset: .3em; text-decoration-thickness: 1px; }
+	.news:hover { color: #fff; }
+	.makes h3 a:hover { text-decoration: underline; text-underline-offset: .2em; }
+	.move a, .race + p a { color: var(--color-blue-400); text-decoration: underline; text-underline-offset: .2em; }
+</style>
+
+<script>
+	// Tabs that also work with the arrow keys.
+	for (const group of document.querySelectorAll<HTMLElement>("[data-tabs]")) {
+		const tabs = [...group.querySelectorAll<HTMLElement>("[role=tab]")];
+		const choose = (chosen: HTMLElement) => {
+			for (const tab of tabs) {
+				tab.setAttribute("aria-selected", String(tab === chosen));
+				tab.tabIndex = tab === chosen ? 0 : -1;
+				document.getElementById(tab.getAttribute("aria-controls")!)!.hidden = tab !== chosen;
 			}
-			50% {
-				opacity: 0.65;
-				transform: scale(1.05);
-			}
-		}
-	</style>
-
-	<script>
-		const cards = document.querySelectorAll(".feature-card");
-		const observer = new IntersectionObserver(
-			(entries) => {
-				entries.forEach((e) => {
-					if (e.isIntersecting) {
-						e.target.classList.add("visible");
-						observer.unobserve(e.target);
-					}
-				});
-			},
-			{ threshold: 0.1 },
-		);
-		cards.forEach((c, i) => {
-			(c as HTMLElement).style.transitionDelay = `${i * 70}ms`;
-			observer.observe(c);
-		});
-
-		// Cursor-following glow on cards
-		const glowCards = document.querySelectorAll(".glow-card");
-		glowCards.forEach((card) => {
-			const spot = card.querySelector<HTMLElement>(".glow-spot");
-			if (!spot) return;
-			card.addEventListener("mousemove", (e) => {
-				const rect = card.getBoundingClientRect();
-				spot.style.left = `${e.clientX - rect.left}px`;
-				spot.style.top = `${e.clientY - rect.top}px`;
+		};
+		tabs.forEach((tab, i) => {
+			tab.addEventListener("click", () => choose(tab));
+			tab.addEventListener("keydown", (event) => {
+				const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+				if (!step) return;
+				event.preventDefault();
+				const next = tabs[(i + step + tabs.length) % tabs.length];
+				choose(next);
+				next.focus();
 			});
 		});
-	</script>
-</Layout>
+		if ("bySystem" in group.dataset && /Win/.test(navigator.platform)) choose(tabs[1]);
+	}
+
+	for (const button of document.querySelectorAll<HTMLElement>(".copy")) {
+		button.addEventListener("click", async () => {
+			await navigator.clipboard.writeText(button.previousElementSibling!.textContent!);
+			button.textContent = "Copied";
+			setTimeout(() => (button.textContent = "Copy"), 1500);
+		});
+	}
+</script>

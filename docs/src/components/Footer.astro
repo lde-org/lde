@@ -1,5 +1,4 @@
 ---
-import { Icon } from "astro-icon/components";
 import { GITHUB_URL, GITHUB_RELEASES_URL, LICENSE_URL } from "../data/info";
 
 const columns: { header: string; links: { label: string; href: string; external?: boolean }[] }[] = [
@@ -17,7 +16,7 @@ const columns: { header: string; links: { label: string; href: string; external?
 		links: [
 			{ label: "Getting started", href: "/docs/general/getting-started/introduction" },
 			{ label: "Installation", href: "/docs/general/getting-started/installation" },
-			{ label: "Project structure", href: "/docs/general/misc/project-structure" },
+			{ label: "Compared to others", href: "/compare" },
 			{ label: "Porting to lde", href: "/docs/general/guides/porting-to-lde" },
 		],
 	},
@@ -36,68 +35,43 @@ const columns: { header: string; links: { label: string; href: string; external?
 			{ label: "Discord", href: "/discord", external: true },
 			{ label: "GitHub", href: GITHUB_URL, external: true },
 			{ label: "Releases", href: GITHUB_RELEASES_URL, external: true },
+			{ label: "RSS", href: "/rss.xml" },
 			{ label: "License", href: LICENSE_URL, external: true },
 		],
 	},
 ];
 
-const socials = [
-	{ label: "GitHub", href: GITHUB_URL, icon: "simple-icons:github" },
-	{ label: "Discord", href: "/discord", icon: "simple-icons:discord" },
-	{ label: "RSS", href: "/rss.xml", icon: "simple-icons:rss" },
-];
 ---
 
-<footer class="border-t border-black/10 dark:border-white/10 mt-auto">
-	<div class="max-w-[90em] mx-auto px-4 md:px-8 py-12 md:py-16">
-		<!-- Logo + link columns (columns start to the right of the logo) -->
-		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
-			<div>
-				<a href="/" class="inline-flex items-center gap-2.5">
-					<img src="/lde.svg" alt="lde logo" class="size-8 object-contain" />
-					<span class="font-brand font-semibold text-xl tracking-tight">lde</span>
-				</a>
-				<div class="flex items-center gap-1 mt-4">
-					{
-						socials.map((s) => (
-							<a
-								href={s.href}
-								target={s.href.startsWith("http") ? "_blank" : undefined}
-								rel={s.href.startsWith("http") ? "noopener noreferrer" : undefined}
-								aria-label={s.label}
-								class="inline-flex size-9 items-center justify-center opacity-60 hover:opacity-100 hover:text-blue-500 dark:hover:text-blue-400 transition-all"
-							>
-								<Icon name={s.icon} class="size-5" />
-							</a>
-						))
-					}
-				</div>
-			</div>
-			{
-				columns.map((col) => (
-					<div>
-						<h3 class="text-sm font-semibold text-blue-500 dark:text-blue-400 mb-4">
-							{col.header}
-						</h3>
-						<ul class="space-y-1">
-							{
-								col.links.map((link) => (
-									<li>
-										<a
-											href={link.href}
-											target={link.external ? "_blank" : undefined}
-											rel={link.external ? "noopener noreferrer" : undefined}
-											class="text-sm text-black/60 dark:text-white/55 hover:text-blue-500 dark:hover:text-blue-400 transition-colors"
-										>
-											{link.label}
-										</a>
-									</li>
-								))
-							}
-						</ul>
-					</div>
-				))
-			}
+<footer class="border-t border-gray-800 mt-auto">
+	<div class="max-w-7xl mx-auto px-4 md:px-8 py-12 md:py-16 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-[1.4fr_repeat(4,1fr)] gap-x-6 gap-y-10">
+		<div class="col-span-full lg:col-span-1">
+			<a href="/" class="inline-flex items-center gap-2.5 text-[1.75rem] leading-none font-semibold tracking-[-0.04em]">
+				<img src="/lde-nospace.svg" alt="" width="28" height="29" loading="lazy" />
+				lde
+			</a>
+			<p class="mt-4 text-sm text-gray-400 max-w-56">Free, open source, and written in Lua.</p>
 		</div>
+		{
+			columns.map((col) => (
+				<div>
+					<h2 class="font-semibold mb-2">{col.header}</h2>
+					<ul>
+						{col.links.map((link) => (
+							<li>
+								<a
+									href={link.href}
+									target={link.external ? "_blank" : undefined}
+									rel={link.external ? "noopener noreferrer" : undefined}
+									class="block py-1.5 text-sm text-gray-400 hover:text-white hover:underline underline-offset-4"
+								>
+									{link.label}
+								</a>
+							</li>
+						))}
+					</ul>
+				</div>
+			))
+		}
 	</div>
 </footer>

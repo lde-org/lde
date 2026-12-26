@@ -1,10 +1,13 @@
 ---
+import { Icon } from "astro-icon/components";
 import Search from "./Search.tsx";
+import { GITHUB_URL } from "../data/info";
 
 interface Props {
 	hasTabs?: boolean;
+	overlay?: boolean;
 }
-const { hasTabs = false } = Astro.props;
+const { hasTabs = false, overlay = false } = Astro.props;
 
 const entries = [
 	{ display: "Docs", href: "/docs/general/getting-started/introduction" },
@@ -22,57 +25,51 @@ function isActive(href: string) {
 ---
 
 <nav
-	class={`sticky top-0 z-50 bg-white/70 dark:bg-gray-950/0 backdrop-blur-md px-4 lg:px-6 flex flex-col items-center justify-start border-b border-black/10 dark:border-white/10${hasTabs ? " min-h-[7rem]" : ""}`}
+	aria-label="Main"
+	class:list={[
+		"top-0 inset-x-0 z-50 flex flex-col items-center",
+		overlay ? "absolute" : "sticky bg-gray-950 border-b border-gray-800",
+		hasTabs && "min-h-[7rem]",
+	]}
 >
-	<div class="flex flex-row items-center h-[4.5rem] w-full max-w-[90em]">
-		<a
-			href="/"
-			class="font-brand font-semibold text-2xl tracking-tight p-2 md:p-3 lg:p-4 flex items-center gap-2.5"
-		>
-			<span class="relative inline-flex">
-				<span class="absolute inset-0 rounded-full bg-white/20 blur-xl" aria-hidden="true"></span>
-				<img
-					src="/lde.svg"
-					alt="lde logo"
-					class="relative size-9 object-contain"
-				/>
-			</span>
+	<div class="flex items-center gap-2 md:gap-7 h-[4.5rem] w-full max-w-7xl px-4 md:px-8">
+		<a href="/" class="flex items-center gap-2.5 py-2 text-[1.75rem] leading-none font-semibold tracking-[-0.04em] mr-auto md:mr-4">
+			<img src="/lde-nospace.svg" alt="" width="28" height="29" />
 			lde
 		</a>
 
-		<!-- Desktop nav links -->
-		<div class="hidden md:flex ml-10 lg:ml-16 h-full flex-row items-stretch">
-			{
-				entries.map((entry) => (
-					<a
-						href={entry.href}
-						class={`group relative flex h-full items-center overflow-hidden px-3 lg:px-4 font-medium transition-colors duration-200 ${isActive(entry.href) ? "text-white" : "hover:text-white"}`}
-					>
-						<span
-							class={`absolute inset-0 bg-blue-600 transition-transform duration-200 ease-out ${isActive(entry.href) ? "translate-y-0" : "translate-y-full group-hover:translate-y-0"}`}
-							aria-hidden="true"
-						></span>
-						<span class="relative font-bold">{entry.display}</span>
-					</a>
-				))
-			}
-		</div>
+		{
+			entries.map((entry) => (
+				<a
+					href={entry.href}
+					aria-current={isActive(entry.href) ? "page" : undefined}
+					class:list={[
+						"hidden md:block py-2 font-medium underline-offset-8 decoration-2 hover:underline",
+						isActive(entry.href) && "underline decoration-blue-500",
+					]}
+				>
+					{entry.display}
+				</a>
+			))
+		}
 
-		<div class="ml-auto mr-2 lg:mr-4">
+		<div class="md:ml-auto">
 			<Search client:load />
 		</div>
+		<a href={GITHUB_URL} aria-label="GitHub" class="hidden md:block p-2 -mr-2 hover:text-blue-300">
+			<Icon name="simple-icons:github" class="size-5" />
+		</a>
 
-		<div class="flex items-center gap-0 md:gap-2">
-			<!-- Burger button (mobile only) -->
+		<!-- Burger button (mobile only) -->
 			<button
 				id="nav-burger"
 				aria-label="Toggle menu"
 				aria-expanded="false"
-				class="md:hidden opacity-60 hover:opacity-100 p-2 transition-opacity cursor-pointer"
+				class="md:hidden size-11 -mr-2.5 flex items-center justify-center cursor-pointer"
 			>
 				<svg
 					id="burger-icon"
-					class="size-5"
+					class="size-6"
 					xmlns="http://www.w3.org/2000/svg"
 					viewBox="0 0 24 24"
 					fill="none"
@@ -87,7 +84,7 @@ function isActive(href: string) {
 				</svg>
 				<svg
 					id="close-icon"
-					class="size-5 hidden"
+					class="size-6 hidden"
 					xmlns="http://www.w3.org/2000/svg"
 					viewBox="0 0 24 24"
 					fill="none"
@@ -100,19 +97,18 @@ function isActive(href: string) {
 					<line x1="6" y1="6" x2="18" y2="18"></line>
 				</svg>
 			</button>
-		</div>
 	</div>
 
 	<!-- Mobile dropdown -->
 	<div
 		id="mobile-menu"
-		class="hidden md:hidden w-full border-t border-black/10 dark:border-white/10 py-2"
+		class="hidden md:hidden w-full bg-gray-950 border-y border-gray-800 px-4 py-2"
 	>
 		{
 			entries.map((entry) => (
 				<a
 					href={entry.href}
-					class={`flex items-center px-2 py-3 font-medium rounded-md transition ${isActive(entry.href) ? "bg-blue-500/15 text-blue-500" : "hover:bg-black/5 dark:hover:bg-white/5"}`}
+					class="block py-3 text-lg font-medium"
 				>
 					{entry.display}
 				</a>

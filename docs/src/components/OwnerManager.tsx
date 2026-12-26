@@ -81,11 +81,11 @@ export default function OwnerManager({ packageName, namespace }: Props) {
 
 	return (
 		<div class="flex flex-col gap-2">
-			<h3 class="text-sm font-semibold text-black/40 dark:text-white/40">{label}</h3>
+			<h3 class="text-sm font-semibold text-black/40 dark:text-white/60">{label}</h3>
 			{owners === null ? (
-				<p class="text-sm text-black/30 dark:text-white/30">Loading…</p>
+				<p class="text-sm text-black/30 dark:text-white/60">Loading…</p>
 			) : owners.length === 0 ? (
-				<p class="text-sm text-black/40 dark:text-white/40">No recorded owner.</p>
+				<p class="text-sm text-black/40 dark:text-white/60">No recorded owner.</p>
 			) : (
 				<p class="text-sm flex flex-wrap gap-x-2 gap-y-1">
 					{owners.map((owner) =>
@@ -124,12 +124,12 @@ export default function OwnerManager({ packageName, namespace }: Props) {
 							type="button"
 							onClick={submit}
 							disabled={submitting || !login.trim()}
-							class="cursor-pointer px-2.5 py-1.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-500 transition disabled:opacity-40"
+							class="cursor-pointer px-2.5 py-1.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition disabled:opacity-40"
 						>
 							{submitting ? "Adding…" : "Add owner"}
 						</button>
 					</div>
-					<p class="text-[11px] text-black/35 dark:text-white/35">
+					<p class="text-xs text-black/35 dark:text-white/60">
 						Opens a pull request for {scopeName}. A maintainer must merge it.
 					</p>
 				</div>

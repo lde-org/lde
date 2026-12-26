@@ -20,24 +20,16 @@ for (const post of posts) {
 ---
 
 <Layout title="Blog">
-    <div class="w-full max-w-4xl mx-auto px-4 py-12">
-        <div class="mb-8">
-            <h1 class="text-4xl font-bold">Blog</h1>
-        </div>
+    <main class="w-full max-w-5xl mx-auto px-4 md:px-8 pt-16 md:pt-24 pb-24">
+        <h1 class="text-page font-semibold">Blog</h1>
 
-        <div class="flex flex-wrap gap-2">
-            <a
-                href="/blog"
-                data-tag=""
-                class="text-base font-semibold transition border border-gray-800 px-2 py-1 text-gray-500 dark:text-gray-400 hover:bg-blue-600 hover:text-white"
-                >All</a
-            >
+        <div class="flex flex-wrap gap-2 mt-8">
             {
-                tags.map((tag) => (
+                [{ name: "All", slug: "" }, ...tags].map((tag) => (
                     <a
-                        href={`/blog?tag=${tag.slug}`}
+                        href={tag.slug ? `/blog?tag=${tag.slug}` : "/blog"}
                         data-tag={tag.slug}
-                        class="text-base font-semibold transition border border-gray-800 px-2 py-1 text-gray-500 dark:text-gray-400 hover:bg-blue-600 hover:text-white"
+                        class="px-4 py-2.5 font-medium bg-gray-900 hover:bg-gray-800 aria-[current=true]:bg-blue-600"
                     >
                         {tag.name}
                     </a>
@@ -45,78 +37,31 @@ for (const post of posts) {
             }
         </div>
 
-        <p
-            id="blog-empty"
-            class="mt-8 text-base text-gray-500 dark:text-gray-400"
-            hidden
-        >
-            No posts.
-        </p>
+        <p id="blog-empty" class="mt-10 text-gray-400" hidden>No posts.</p>
 
-        <ul
-            class="flex flex-col gap-8 divide-y divide-gray-200 dark:divide-gray-800 mt-8"
-        >
+        <ul class="mt-10">
             {
-                posts.map((post) => {
-                    const postTags = (post.data.tags ?? [])
-                        .map((tag) => tag.toLowerCase())
-                        .join(" ");
-                    return (
-                        <li data-tags={postTags}>
-                            <a
-                                href={`/blog/${post.id}`}
-                                class="flex flex-row gap-4 mb-4"
-                            >
-                                <div class="w-1/4 flex flex-col gap-6">
-                                    <div class="h-1/4">
-                                        {post.data.published.toLocaleDateString(
-                                            "en-US",
-                                            {
-                                                year: "numeric",
-                                                month: "short",
-                                                day: "numeric",
-                                            },
-                                        )}
-                                    </div>
-
-                                    <ul class="flex flex-wrap gap-1 h-3/4">
-                                        {post.data.tags?.map((tag) => (
-                                            <li
-                                                class="text-sm px-2 py-1 h-8 border border-gray-800 text-gray-600 dark:text-gray-500"
-                                            >
-                                                {tag[0].toUpperCase() +
-                                                    tag.slice(1)}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-
-                                <div class="flex flex-col group gap-1 w-3/4">
-                                    <span
-                                        class="text-xl font-semibold group-hover:text-blue-500 transition-colors"
-                                    >
-                                        {post.data.title}
-                                    </span>
-                                    <span
-                                        class="text-base text-gray-600 dark:text-gray-500"
-                                    >
-                                        {post.data.author}
-                                    </span>
-                                    {post.data.description && (
-                                        <div
-                                            class="text-base text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-2"
-                                        >
-                                            {post.data.description}
-                                        </div>
-                                    )}
-                                </div>
-                            </a>
-                        </li>
-                    );
-                })
+                posts.map((post) => (
+                    <li
+                        data-tags={(post.data.tags ?? []).map((tag) => tag.toLowerCase()).join(" ")}
+                        class="border-t border-gray-800"
+                    >
+                        <a href={`/blog/${post.id}`} class="group grid sm:grid-cols-[10rem_1fr] gap-x-8 gap-y-2 py-7">
+                            <time datetime={post.data.published.toISOString().slice(0, 10)} class="text-gray-400 sm:pt-1">
+                                {post.data.published.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}
+                            </time>
+                            <div>
+                                <h2 class="text-2xl font-semibold tracking-tight group-hover:underline underline-offset-4 decoration-2">
+                                    {post.data.title}
+                                </h2>
+                                {post.data.description && <p class="mt-2 text-gray-400">{post.data.description}</p>}
+                            </div>
+                        </a>
+                    </li>
+                ))
             }
         </ul>
-    </div>
+    </main>
 
     <script>
         // /blog?tag=<tag> filtering, in the style of deno.com/blog?tag=...
@@ -128,11 +73,6 @@ for (const post of posts) {
             ...document.querySelectorAll<HTMLAnchorElement>("[data-tag]"),
         ];
         const empty = document.getElementById("blog-empty")!;
-
-        const chipIdle =
-            "text-base font-semibold transition border border-gray-800 px-2 py-1 text-gray-500 dark:text-gray-400 hover:bg-blue-600 hover:text-white";
-        const chipActive =
-            "text-base font-semibold transition border border-blue-600 bg-blue-600 px-2 py-1 text-white";
 
         function displayName(slug: string): string {
             const chip = chips.find((c) => c.dataset.tag === slug);
@@ -161,7 +101,7 @@ for (const post of posts) {
             }
 
             for (const chip of chips) {
-                chip.className = chip.dataset.tag === tag ? chipActive : chipIdle;
+                chip.setAttribute("aria-current", String(chip.dataset.tag === tag));
             }
         }
 

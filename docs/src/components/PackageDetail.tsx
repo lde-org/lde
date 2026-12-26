@@ -614,7 +614,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 		return (
 			<div class="flex flex-col gap-4 py-12 text-center">
 				<p class="text-2xl font-semibold">Package not found</p>
-				<p class="text-black/50 dark:text-white/50">
+				<p class="text-black/50 dark:text-white/70">
 					<code class="font-mono text-sm">{nameProp}</code> doesn't exist
 					in the registry.
 				</p>
@@ -685,7 +685,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						aria-hidden="true"
-						class="size-3.5 shrink-0 text-black/35 dark:text-white/30"
+						class="size-3.5 shrink-0 text-black/35 dark:text-white/60"
 						viewBox="0 0 24 24"
 						fill="none"
 						stroke="currentColor"
@@ -700,7 +700,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 						{node.path.split("/").pop()}
 					</span>
 					{node.size != null && (
-						<span class="ml-auto pl-3 text-[11px] text-black/30 dark:text-white/30 shrink-0">
+						<span class="ml-auto pl-3 text-xs text-black/30 dark:text-white/60 shrink-0">
 							{formatSize(node.size)}
 						</span>
 					)}
@@ -712,7 +712,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 					target="_blank"
 					rel="noopener noreferrer"
 					aria-label="Open file on host"
-					class="shrink-0 text-black/30 dark:text-white/30 hover:text-blue-500 transition-colors"
+					class="shrink-0 text-black/30 dark:text-white/60 hover:text-blue-500 transition-colors"
 				>
 					<span class="sr-only">Open file on host</span>
 					<svg
@@ -763,17 +763,17 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 		<div class="flex flex-col gap-8">
 			{/* Header */}
 			<div class="flex flex-col gap-3">
-				<h1 class="text-3xl font-bold flex items-baseline gap-3">
+				<h1 class="text-page font-semibold flex flex-wrap items-baseline gap-x-4 break-all">
 					{nameProp}
 					{latest && (
-						<span class="text-gray-500 dark:text-gray-400 font-medium">
+						<span class="text-2xl tracking-normal text-gray-400 font-normal">
 							v{latest}
 						</span>
 					)}
 				</h1>
 
 				{description && (
-					<p class="text-black/60 dark:text-white/60 leading-relaxed">
+					<p class="text-xl text-gray-400 max-w-3xl">
 						{description}
 					</p>
 				)}
@@ -783,7 +783,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 						{tags.map((tag) => (
 							<span
 								key={tag}
-								class="text-[11px] font-medium px-2 py-0.5 border border-black/10 dark:border-white/10 text-black/50 dark:text-white/50"
+								class="text-xs font-medium px-2 py-0.5 border border-black/10 dark:border-white/10 text-black/50 dark:text-white/70"
 							>
 								{tag}
 							</span>
@@ -810,8 +810,8 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 								onClick={() => setTab(t.id)}
 								class={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
 									tab === t.id
-										? "border-blue-600 text-black dark:text-white"
-										: "border-transparent text-black/45 dark:text-white/40 hover:text-black dark:hover:text-white"
+										? "border-blue-500 text-black dark:text-white"
+										: "border-transparent text-black/45 dark:text-white/60 hover:text-black dark:hover:text-white"
 								}`}
 							>
 								{t.label}
@@ -825,14 +825,14 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 							{repo && (pkgDir === null || readmeLoading) ? (
 								<div class="h-32 animate-pulse bg-black/5 dark:bg-white/5" />
 							) : readme ? (
-								<div class="border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] px-6 py-5">
+								<div class="max-w-3xl">
 									<div
 										class="markdown readme"
 										dangerouslySetInnerHTML={{ __html: readmeHtml ?? "" }}
 									/>
 								</div>
 							) : (
-								<p class="text-sm text-black/40 dark:text-white/40">
+								<p class="text-sm text-black/40 dark:text-white/60">
 									No README found for this package.
 								</p>
 							)}
@@ -843,11 +843,11 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 					{tab === "versions" && (
 						<div class="pt-6">
 							{versions === null ? (
-								<p class="text-sm text-black/30 dark:text-white/30">
+								<p class="text-sm text-black/30 dark:text-white/60">
 									Loading…
 								</p>
 							) : versions.length === 0 ? (
-								<p class="text-sm text-black/30 dark:text-white/30">
+								<p class="text-sm text-black/30 dark:text-white/60">
 									No versions published.
 								</p>
 							) : (
@@ -872,18 +872,18 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 													v{version}
 												</span>
 												{version === latest && !isRevoked && (
-													<span class="text-[10px] font-medium px-1.5 py-0.5 bg-green-500/10 text-green-500 border border-green-500/20">
+													<span class="text-xs font-medium px-1.5 py-0.5 bg-green-500/10 text-green-500 border border-green-500/20">
 														latest
 													</span>
 												)}
 												{isRevoked && (
-													<span class="text-[10px] font-medium px-1.5 py-0.5 bg-red-500/10 text-red-500 border border-red-500/20">
+													<span class="text-xs font-medium px-1.5 py-0.5 bg-red-500/10 text-red-500 border border-red-500/20">
 														revoked
 													</span>
 												)}
 												{movedSource && (
 													<span
-														class="text-[10px] text-black/35 dark:text-white/35"
+														class="text-xs text-black/35 dark:text-white/60"
 														title={source}
 													>
 														source changed
@@ -894,7 +894,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 												href={archive ?? `${source.replace(/\.git$/, "")}/commit/${commit ?? ""}`}
 												target="_blank"
 												rel="noopener noreferrer"
-												class="font-mono text-xs text-black/30 dark:text-white/30 hover:text-blue-500 transition-colors"
+												class="font-mono text-xs text-black/30 dark:text-white/60 hover:text-blue-500 transition-colors"
 											>
 												{archive ? `sha256:${(hash ?? "").slice(0, 7)}` : (commit ?? "").slice(0, 7)}
 											</a>
@@ -943,7 +943,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 											target="_blank"
 											rel="noopener noreferrer"
 											aria-label="Open file on host"
-											class="shrink-0 text-black/30 dark:text-white/30 hover:text-blue-500 transition-colors"
+											class="shrink-0 text-black/30 dark:text-white/60 hover:text-blue-500 transition-colors"
 										>
 											<span class="sr-only">Open file on host</span>
 											<svg
@@ -973,7 +973,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 										<div class="flex max-h-[32rem] overflow-auto">
 											<pre
 												aria-hidden="true"
-												class="shrink-0 select-none py-4 pl-4 pr-3 text-right font-mono text-xs leading-relaxed text-black/25 dark:text-white/25 border-r border-black/5 dark:border-white/5"
+												class="shrink-0 select-none py-4 pl-4 pr-3 text-right font-mono text-xs leading-relaxed text-black/25 dark:text-white/60 border-r border-black/5 dark:border-white/5"
 											>
 												{Array.from({ length: fileLines }, (_, i) => i + 1).join("\n")}
 											</pre>
@@ -992,7 +992,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 										}
 									</div>
 								) : !repo ? (
-								<p class="text-sm text-black/40 dark:text-white/40">
+								<p class="text-sm text-black/40 dark:text-white/60">
 									File browsing is only available for GitHub-, GitLab-,
 									Codeberg-, and Bitbucket-hosted packages.
 								</p>
@@ -1007,7 +1007,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 									{treeNodes.flatMap((node) => renderTreeNode(node, 0))}
 								</div>
 							) : (
-								<p class="text-sm text-black/40 dark:text-white/40">
+								<p class="text-sm text-black/40 dark:text-white/60">
 									This repository has no files.
 								</p>
 							)}
@@ -1016,14 +1016,15 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 				</div>
 
 				{/* Sidebar */}
-				<aside class="lg:w-56 shrink-0 flex flex-col gap-6">
+				<aside class="order-first lg:order-none lg:w-64 shrink-0 grid grid-cols-2 lg:flex lg:flex-col gap-6">
+
 					{/* Install */}
-					<div class="flex flex-col gap-2">
-						<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+					<div class="col-span-2 flex flex-col gap-2">
+						<h2 class="font-semibold">
 							Install
 						</h2>
-						<div class="flex items-center gap-2 bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 px-3 py-2">
-							<code class="text-xs font-mono flex-1 break-all">
+						<div class="flex items-center gap-2 bg-gray-900 px-4 py-3">
+							<code class="text-sm font-mono flex-1 break-all">
 								{installCmd}
 							</code>
 							<CopyButton getText={() => installCmd} />
@@ -1038,7 +1039,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 						<div class="flex flex-col gap-3">
 							{authors.length > 0 && (
 								<div class="flex flex-col gap-1">
-									<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+									<h2 class="font-semibold">
 										Authors
 									</h2>
 									<p class="text-sm">
@@ -1066,7 +1067,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 							)}
 							{license && (
 								<div class="flex flex-col gap-1">
-									<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+									<h2 class="font-semibold">
 										License
 									</h2>
 									<p class="text-sm font-mono">{license}</p>
@@ -1074,7 +1075,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 							)}
 							{lastUpdated && (
 								<div class="flex flex-col gap-1">
-									<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+									<h2 class="font-semibold">
 										Updated
 									</h2>
 									<p
@@ -1089,7 +1090,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 							{firstPublished &&
 								firstPublished !== lastUpdated && (
 									<div class="flex flex-col gap-1">
-										<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+										<h2 class="font-semibold">
 											First published
 										</h2>
 										<p
@@ -1110,7 +1111,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 					{/* Repository */}
 					{git && (
 						<div class="flex flex-col gap-2">
-							<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+							<h2 class="font-semibold">
 								Repository
 							</h2>
 							<a
@@ -1136,7 +1137,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 					{/* Dependencies */}
 					{deps && deps.length > 0 && (
 						<div class="flex flex-col gap-2">
-							<h2 class="text-sm font-semibold text-black/40 dark:text-white/40">
+							<h2 class="font-semibold">
 								Dependencies
 							</h2>
 							<div class="flex flex-wrap gap-2">
@@ -1147,7 +1148,7 @@ export default function PackageDetail({ name: nameProp }: { name: string }) {
 										class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 hover:border-blue-600/40 hover:text-blue-500 transition-colors"
 									>
 										{depName}
-										<span class="text-black/30 dark:text-white/30">
+										<span class="text-black/30 dark:text-white/60">
 											{version}
 										</span>
 									</a>

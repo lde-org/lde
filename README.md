@@ -59,4 +59,4 @@ ldx gh:triangle@bycruz/hood
 
 ## How does lde compare to other tools?
 
-See [this table](https://lde.sh#compare) for a comparison with other common tools.
+See [this table](https://lde.sh/compare) for a comparison with other common tools.

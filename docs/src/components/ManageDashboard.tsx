@@ -87,7 +87,7 @@ function PackageCard({ pkg }: { pkg: ManagedPackage }) {
 				<a href={`/registry/${pkg.name}`} class="text-lg font-semibold hover:text-blue-500">
 					{pkg.name}
 				</a>
-				<span class="text-xs font-mono text-black/40 dark:text-white/40">
+				<span class="text-xs font-mono text-black/40 dark:text-white/60">
 					{pkg.latest ? `latest v${pkg.latest}` : "no published version"}
 				</span>
 			</div>
@@ -98,7 +98,7 @@ function PackageCard({ pkg }: { pkg: ManagedPackage }) {
 					return (
 						<span
 							key={candidate}
-							class={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-mono border ${
+							class={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-mono border ${
 								isRevoked
 									? "border-red-500/20 text-red-500 line-through"
 									: "border-black/10 dark:border-white/10 text-black/60 dark:text-white/60"
@@ -110,7 +110,7 @@ function PackageCard({ pkg }: { pkg: ManagedPackage }) {
 									type="button"
 									onClick={() => revoke(candidate)}
 									disabled={busy}
-									class="cursor-pointer text-[10px] text-red-500/70 hover:text-red-500"
+									class="cursor-pointer text-xs text-red-500/70 hover:text-red-500"
 								>
 									revoke
 								</button>
@@ -124,7 +124,7 @@ function PackageCard({ pkg }: { pkg: ManagedPackage }) {
 
 			{canUpload ? (
 			<div class="border-t border-black/5 dark:border-white/5 pt-3 flex flex-col gap-2">
-				<h3 class="text-sm font-semibold text-black/40 dark:text-white/40">
+				<h3 class="text-sm font-semibold text-black/40 dark:text-white/60">
 					Upload a tarball
 				</h3>
 				<div class="flex flex-wrap items-center gap-2">
@@ -141,25 +141,25 @@ function PackageCard({ pkg }: { pkg: ManagedPackage }) {
 						onChange={(event) =>
 							setFile((event.target as HTMLInputElement).files?.[0] ?? null)
 						}
-						class="min-w-0 text-xs text-black/50 dark:text-white/50 file:mr-2 file:px-2 file:py-1 file:border-0 file:bg-black/5 dark:file:bg-white/10 file:text-xs"
+						class="min-w-0 text-xs text-black/50 dark:text-white/70 file:mr-2 file:px-2 file:py-1 file:border-0 file:bg-black/5 dark:file:bg-white/10 file:text-xs"
 					/>
 					<button
 						type="button"
 						onClick={upload}
 						disabled={busy || !file || !version.trim()}
-						class="cursor-pointer px-3 py-1.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-500 transition disabled:opacity-40"
+						class="cursor-pointer px-3 py-1.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition disabled:opacity-40"
 					>
 						{busy ? "Working…" : "Upload"}
 					</button>
 				</div>
-				<p class="text-[11px] text-black/35 dark:text-white/35">
+				<p class="text-xs text-black/35 dark:text-white/60">
 					Uploads to a GitHub release in the package repository, then opens a registry PR.
 				</p>
 				{message && <p class="text-xs text-green-600 dark:text-green-400">{message}</p>}
 				{error && <p class="text-xs text-red-500">{error}</p>}
 			</div>
 			) : (
-				<p class="text-[11px] text-black/35 dark:text-white/35">
+				<p class="text-xs text-black/35 dark:text-white/60">
 					Tarball uploads require a GitHub package repository. Publish this version from the CLI with --archive instead.
 				</p>
 			)}
@@ -227,18 +227,18 @@ export default function ManageDashboard({ user }: { user: ManageData["user"] }) 
 	};
 
 	return (
-		<div class="px-4 md:px-6 py-12 max-w-5xl mx-auto w-full flex flex-col gap-10">
+		<div class="px-4 md:px-8 pt-16 md:pt-24 pb-24 max-w-5xl mx-auto w-full flex flex-col gap-10">
 			<div class="flex flex-wrap items-start justify-between gap-4">
 				<div>
-					<h1 class="text-3xl font-bold tracking-tight">Manage registry</h1>
-					<p class="mt-2 text-sm text-black/50 dark:text-white/50">
+					<h1 class="text-page font-semibold">Manage registry</h1>
+					<p class="mt-2 text-sm text-black/50 dark:text-white/70">
 						Signed in as <span class="font-mono">@{user.login}</span>.
 					</p>
 				</div>
 				<button
 					type="button"
 					onClick={signOut}
-					class="cursor-pointer text-xs text-black/40 dark:text-white/40 hover:text-red-500"
+					class="cursor-pointer text-xs text-black/40 dark:text-white/60 hover:text-red-500"
 				>
 					Sign out
 				</button>
@@ -249,9 +249,9 @@ export default function ManageDashboard({ user }: { user: ManageData["user"] }) 
 			<section id="packages" class="flex flex-col gap-4">
 				<h2 class="text-xl font-semibold">Your packages</h2>
 				{!data ? (
-					<p class="text-sm text-black/40 dark:text-white/40">Loading…</p>
+					<p class="text-sm text-black/40 dark:text-white/60">Loading…</p>
 				) : data.packages.length === 0 ? (
-					<p class="text-sm text-black/40 dark:text-white/40">
+					<p class="text-sm text-black/40 dark:text-white/60">
 						No packages yet. Publish one from the CLI, then manage it here.
 					</p>
 				) : (
@@ -262,7 +262,7 @@ export default function ManageDashboard({ user }: { user: ManageData["user"] }) 
 			<section id="namespaces" class="flex flex-col gap-4">
 				<h2 class="text-xl font-semibold">Namespaces</h2>
 				{!data ? null : data.namespaces.length === 0 ? (
-					<p class="text-sm text-black/40 dark:text-white/40">
+					<p class="text-sm text-black/40 dark:text-white/60">
 						You do not own a namespace yet.
 					</p>
 				) : (
@@ -273,7 +273,7 @@ export default function ManageDashboard({ user }: { user: ManageData["user"] }) 
 						>
 							<div class="flex flex-wrap items-baseline justify-between gap-2">
 								<h3 class="font-semibold">{ns.name}</h3>
-								<span class="text-xs text-black/40 dark:text-white/40">
+								<span class="text-xs text-black/40 dark:text-white/60">
 									{ns.packages.length} package{ns.packages.length === 1 ? "" : "s"}
 								</span>
 							</div>
@@ -296,7 +296,7 @@ export default function ManageDashboard({ user }: { user: ManageData["user"] }) 
 				)}
 
 				<div class="border-t border-black/5 dark:border-white/5 pt-4 flex flex-col gap-2">
-					<h3 class="text-sm font-semibold text-black/40 dark:text-white/40">
+					<h3 class="text-sm font-semibold text-black/40 dark:text-white/60">
 						Request a namespace
 					</h3>
 					<div class="flex flex-wrap items-center gap-2">
@@ -311,12 +311,12 @@ export default function ManageDashboard({ user }: { user: ManageData["user"] }) 
 							type="button"
 							onClick={requestNamespace}
 							disabled={requesting || !namespace.trim()}
-							class="cursor-pointer px-3 py-1.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-500 transition disabled:opacity-40"
+							class="cursor-pointer px-3 py-1.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition disabled:opacity-40"
 						>
 							{requesting ? "Requesting…" : "Request"}
 						</button>
 					</div>
-					<p class="text-[11px] text-black/35 dark:text-white/35">
+					<p class="text-xs text-black/35 dark:text-white/60">
 						A moderator must approve the request.
 					</p>
 					{requestUrl && (

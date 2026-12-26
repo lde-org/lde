@@ -43,10 +43,10 @@ export default function RegistryPage({ name }: { name?: string }) {
 
 	if (packageName) {
 		return (
-			<div class="px-4 md:px-6 py-12 max-w-5xl mx-auto w-full">
+			<div class="px-4 md:px-8 pt-10 pb-24 max-w-7xl mx-auto w-full">
 				<a
 					href="/registry"
-					class="inline-flex items-center gap-1.5 text-sm text-black/50 dark:text-white/50 hover:text-blue-500 transition-colors mb-8"
+					class="inline-flex items-center gap-1.5 text-sm text-black/50 dark:text-white/70 hover:text-blue-500 transition-colors mb-8"
 				>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
@@ -68,16 +68,16 @@ export default function RegistryPage({ name }: { name?: string }) {
 	}
 
 	return (
-		<div class="px-4 md:px-6 pt-32 pb-16 max-w-5xl mx-auto w-full">
+		<div class="px-4 md:px-8 pt-16 md:pt-24 pb-24 max-w-7xl mx-auto w-full">
 			{/* Hero */}
-			<div class="text-center mb-10">
-				<h1 class="text-4xl md:text-5xl font-bold tracking-tight">
-					The official lde registry
+			<div class="mb-10">
+				<h1 class="text-page font-semibold">
+					Registry
 				</h1>
-				<p class="mt-4 text-black/60 dark:text-white/55 max-w-xl mx-auto leading-relaxed">
-					Publish and install packages for easy access.
+				<p class="mt-5 text-xl text-gray-400">
+					Packages for lde. Rocks from LuaRocks work next to them.
 				</p>
-				<div class="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+				<div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
 					{DOC_LINKS.map((link) => (
 						<a
 							key={link.href}
@@ -106,36 +106,17 @@ export default function RegistryPage({ name }: { name?: string }) {
 			<Registry />
 
 			{/* Comparison */}
-			<section class="mt-16 border-t border-black/8 dark:border-white/8 pt-12">
-				<div class="text-center mb-8">
-					<h2 class="text-2xl font-bold tracking-tight">
+			<section class="mt-24">
+				<div class="mb-8">
+					<h2 class="text-3xl font-semibold tracking-tight">
 						Why another registry?
 					</h2>
-					<p class="mt-2 text-black/50 dark:text-white/40">
-						In a nutshell...
-					</p>
 				</div>
-				<div class="max-w-2xl mx-auto flex flex-col divide-y divide-black/8 dark:divide-white/8 border border-black/10 dark:border-white/10">
+				<ul class="grid md:grid-cols-2 gap-px">
 					{COMPARISON.map((point) => (
-						<div class="flex items-start gap-3 px-4 py-4">
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="size-4 mt-0.5 shrink-0 text-blue-500"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2.5"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							>
-								<polyline points="20 6 9 17 4 12" />
-							</svg>
-							<p class="text-sm text-black/70 dark:text-white/70 leading-relaxed">
-								{point}
-							</p>
-						</div>
+						<li key={point} class="bg-gray-900 p-6 text-gray-300 leading-relaxed">{point}</li>
 					))}
-				</div>
+				</ul>
 			</section>
 		</div>
 	);

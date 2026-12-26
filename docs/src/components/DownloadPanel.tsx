@@ -250,9 +250,9 @@ export default function DownloadPanel() {
 	}
 
 	return (
-		<div class="w-full lg:w-3xl">
+		<div class="w-full">
 			{/* Platform picker */}
-			<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
+			<div class="grid grid-cols-2 sm:grid-cols-4 gap-px">
 				{platforms.map((pl) => (
 					<button
 						key={pl.id}
@@ -261,10 +261,10 @@ export default function DownloadPanel() {
 							setPlatform(pl.id);
 							setArch(detectArch(pl.id));
 						}}
-						class={`cursor-pointer flex flex-col items-center gap-2 p-4 border transition-all text-sm font-medium ${
+						class={`cursor-pointer flex items-center justify-center gap-3 min-h-16 p-3 font-medium ${
 							platform === pl.id
-								? "border-blue-600/50 bg-blue-500/[0.06] text-blue-400"
-								: "border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] text-black/60 dark:text-white/50 hover:border-blue-600/30 hover:bg-blue-500/[0.03]"
+								? "bg-white text-blue-700"
+								: "bg-blue-600 text-white hover:bg-blue-700"
 						}`}
 					>
 						{pl.icon}
@@ -274,18 +274,18 @@ export default function DownloadPanel() {
 			</div>
 
 			{/* Panel */}
-			<div class="border border-black/10 dark:border-white/10 overflow-hidden">
+			<div class="bg-gray-900">
 				{/* Arch + nightly row */}
-				<div class="flex flex-wrap items-center gap-2 px-6 py-4 border-b border-black/8 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02]">
+				<div class="flex flex-wrap items-center gap-2 px-5 md:px-7 py-4 border-b border-gray-800">
 					{p.arches.map((a) => (
 						<button
 							key={a}
 							type="button"
 							onClick={() => setArch(a)}
-							class={`cursor-pointer px-3 py-1 text-sm border transition-all ${
+							class={`cursor-pointer px-4 min-h-11 text-sm font-medium border ${
 								arch === a
-									? "border-blue-600/50 bg-blue-500/[0.06] text-blue-400"
-									: "border-black/10 dark:border-white/10 text-black/50 dark:text-white/40 hover:border-blue-600/30 hover:text-blue-400"
+									? "border-white text-white"
+									: "border-gray-700 text-gray-400 hover:text-white"
 							}`}
 						>
 							{a}
@@ -294,10 +294,10 @@ export default function DownloadPanel() {
 					<button
 						type="button"
 						onClick={() => setNightly((n) => !n)}
-						class={`cursor-pointer ml-auto px-3 py-1 text-sm border transition-all ${
+						class={`cursor-pointer ml-auto px-4 min-h-11 text-sm font-medium border ${
 							nightly
-								? "border-amber-500/50 bg-amber-500/[0.06] text-amber-400"
-								: "border-black/10 dark:border-white/10 text-black/50 dark:text-white/40 hover:border-amber-500/30 hover:text-amber-400"
+								? "border-[#ffc978] text-[#ffc978]"
+								: "border-gray-700 text-gray-400 hover:text-white"
 						}`}
 					>
 						nightly
@@ -309,12 +309,12 @@ export default function DownloadPanel() {
 					{ms.map((m) => {
 						const cmd = applyNightly(m.command);
 						return (
-							<div key={m.id} class="p-6 flex flex-col gap-3">
-								<div class="flex items-center gap-2 text-sm font-semibold">
+							<div key={m.id} class="p-5 md:p-7 flex flex-col gap-3">
+								<div class="flex items-center gap-2 font-medium">
 									{m.icon}
 									{m.label}
 								</div>
-								<div class="flex items-center gap-2 px-4 py-3 bg-black/5 dark:bg-white/5 border border-black/8 dark:border-white/8 font-mono text-sm min-w-0">
+								<div class="flex items-center gap-2 px-4 py-3 bg-gray-950 font-mono text-sm min-w-0">
 									<span class="text-blue-400 select-none shrink-0">
 										$
 									</span>
@@ -323,11 +323,11 @@ export default function DownloadPanel() {
 									</code>
 									<CopyButton
 										getText={() => cmd}
-										className="shrink-0 ml-2 text-black/30 dark:text-white/30 hover:text-black/70 dark:hover:text-white/70 transition-colors"
+										className="shrink-0 ml-2 text-black/30 dark:text-white/60 hover:text-black/70 dark:hover:text-white/70 transition-colors"
 									/>
 								</div>
 								{m.note && (
-									<p class="text-xs text-black/40 dark:text-white/35">
+									<p class="text-sm text-black/40 dark:text-white/60">
 										{m.note}
 									</p>
 								)}
@@ -338,26 +338,26 @@ export default function DownloadPanel() {
 
 				{/* Docker — skipped on Termux, which has no Docker runtime */}
 				{platform !== "android" && (
-					<div class="p-6 flex flex-col gap-3 border-t border-black/8 dark:border-white/8">
-						<div class="flex items-center gap-2 text-sm font-semibold">
+					<div class="p-5 md:p-7 flex flex-col gap-3 border-t border-black/8 dark:border-white/8">
+						<div class="flex items-center gap-2 font-medium">
 							<DockerIcon />
 							Docker
 						</div>
-						<div class="flex items-start gap-2 px-4 py-3 bg-black/5 dark:bg-white/5 border border-black/8 dark:border-white/8 font-mono text-sm min-w-0">
+						<div class="flex items-start gap-2 px-4 py-3 bg-gray-950 font-mono text-sm min-w-0">
 							<code
 								class="hljs flex-1 min-w-0 whitespace-pre text-gray-800 dark:text-white"
 								dangerouslySetInnerHTML={{ __html: dockerHtml ?? dockerSnippet }}
 							/>
 							<CopyButton
 								getText={() => dockerSnippet}
-								className="shrink-0 ml-2 text-black/30 dark:text-white/30 hover:text-black/70 dark:hover:text-white/70 transition-colors"
+								className="shrink-0 ml-2 text-black/30 dark:text-white/60 hover:text-black/70 dark:hover:text-white/70 transition-colors"
 							/>
 						</div>
 					</div>
 				)}
 
 				{/* Footer */}
-				<div class="px-6 py-4 border-t border-black/8 dark:border-white/8 flex flex-wrap items-center justify-between gap-2 text-xs text-black/35 dark:text-white/30">
+				<div class="px-5 md:px-7 py-4 border-t border-black/8 dark:border-white/8 flex flex-wrap items-center justify-between gap-2 text-sm text-black/35 dark:text-white/60">
 					<span>
 						Already installed? Run{" "}
 						<code class="text-blue-400">lde upgrade</code>
@@ -366,7 +366,7 @@ export default function DownloadPanel() {
 						href={GITHUB_RELEASES_URL}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="flex items-center gap-1 hover:text-black/60 dark:hover:text-white/50 transition-colors"
+						class="flex items-center gap-1 hover:text-black/60 dark:hover:text-white/70 transition-colors"
 					>
 						Manual download
 						<svg
