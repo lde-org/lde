@@ -48,13 +48,13 @@ Linux, macOS and Windows on x86-64 and ARM64. There are builds for Android and F
 
 ## Why lde
 
-**It is fast.** Time to install `busted` with everything it needs, from nothing and again, on one Linux machine ([benchmark](./tools/benchmarks)):
+**It is fast.** Time to install `busted` with everything it needs, on one machine with Ubuntu 22.04 ([benchmark](./tools/benchmarks)). What has C code is built once for all your projects:
 
-| | First time | Again |
-| --- | --- | --- |
-| **lde** | **0.95 s** | **0.004 s** |
-| Lux | 12.0 s | 0.007 s |
-| LuaRocks | 13.6 s | 3.2 s |
+| | First time, empty caches | In another project | Installed already |
+| --- | --- | --- | --- |
+| **lde** | **3.5 s** | **0.8 s** | **0.007 s** |
+| Lux | 3.8 s | 4.3 s | 0.007 s |
+| LuaRocks | 12.1 s | 5.2 s | 1.4 s |
 
 **Your rocks work.** C modules, `make`, CMake, patches and all. We install the 500 most popular rocks, without those for Neovim, with lde and with LuaRocks, and [compare every module](./tools/crater). 3 of them work better with LuaRocks, 17 with lde.
 

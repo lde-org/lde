@@ -1,4 +1,7 @@
 --- How long lde, LuaRocks and Lux take to install the same rocks, and how much memory they need for that.
+---
+--- Each has a home of its own, so that nothing is in a cache which it did not put there itself. The Lua it installs for
+--- is always 5.1, from this machine: `lx` compiles one if it finds none, which would be most of its time.
 const ansi = require("ansi")
 const env = require("env")
 const fs = require("fs")
@@ -10,14 +13,14 @@ const bytes = require("tui").format.bytes
 ---@class bench.Case
 ---@field label string
 ---@field rock string
----@field warmups integer
 ---@field runs integer
----@field isCold boolean # Whether the tree is removed before each run.
+---@field state string # What is left of the run before: "nothing", "cache" or "installed".
 
 const CASES = {
-	{ label = "busted (cold)", rock = "busted", warmups = 0, runs = 5, isCold = true },
-	{ label = "busted (warm)", rock = "busted", warmups = 2, runs = 10, isCold = false },
-	{ label = "luafilesystem (C)", rock = "luafilesystem", warmups = 0, runs = 5, isCold = true },
+	{ label = "busted, first time", rock = "busted", runs = 5, state = "nothing" },
+	{ label = "another project", rock = "busted", runs = 5, state = "cache" },
+	{ label = "installed already", rock = "busted", runs = 10, state = "installed" },
+	{ label = "luafilesystem (C)", rock = "luafilesystem", runs = 5, state = "nothing" },
 } ---@type bench.Case[]
 
 const TOOLS = { "lde", "luarocks", "lx" }
@@ -30,14 +33,29 @@ const WIDTH = 22
 
 ---@param tool string
 ---@param tree string
----@param case bench.Case
+---@param rock string
 ---@return string[]
-local function getArguments(tool, tree, case)
-	const args = { "--tree", tree, "install", (tool == "lde" and "rocks:" or "") .. case.rock }
+local function getArguments(tool, tree, rock)
+	if tool == "lde" then return { "--tree", tree, "install", "rocks:" .. rock } end
+	if tool == "luarocks" then return { "--lua-version", "5.1", "--tree", tree, "install", rock } end
 	-- Otherwise it asks before it installs the same thing again.
-	if tool == "lx" and not case.isCold then table.insert(args, 1, "--no-prompt") end
-	return args
+	return { "--no-prompt", "--lua-version", "5.1", "--tree", tree, "install", rock }
 end
+
+--- Where the three keep what they download and build.
+---@param home string
+---@return table<string, string>
+local function getEnvironment(home)
+	return {
+		HOME = home, LDE_HOME = path.join(home, ".lde"), XDG_CACHE_HOME = path.join(home, ".cache"),
+		XDG_DATA_HOME = path.join(home, ".local", "share"), XDG_CONFIG_HOME = path.join(home, ".config"),
+	}
+end
+
+--- Whether `lx` had to compile Lua. It puts that in the tree.
+---@param tree string
+---@return boolean
+local function hasBuiltLua(tree) return fs.exists(path.join(tree, "5.1", ".lua")) end
 
 ---@param values number[]
 ---@return number
@@ -49,16 +67,27 @@ local function getMedian(values)
 end
 
 ---@param tool string
----@param tree string
+---@param dir string
 ---@param case bench.Case
 ---@return bench.Summary?
-local function measure(tool, tree, case)
+local function measure(tool, dir, case)
+	const home, tree = path.join(dir, "home"), path.join(dir, "tree")
 	const times, peaks = {}, {} ---@type number[], number[]
-	for run = 1 - case.warmups, case.runs do
-		if case.isCold then fs.rmdir(tree) end
-		const result = harness.exec(tool, getArguments(tool, tree, case), { seconds = LIMIT_SECONDS })
+	-- The first run fills what the others need.
+	for run = case.state == "nothing" and 1 or 0, case.runs do
+		if case.state ~= "installed" then fs.rmdir(tree) end
+		if case.state == "nothing" then fs.rmdir(home) end
+		fs.mkdirAll(home)
+		const result = harness.exec(tool, getArguments(tool, tree, case.rock), {
+			env = getEnvironment(home), seconds = LIMIT_SECONDS,
+		})
 		if result.code ~= 0 then
 			print(ansi.colorize("red", ("%s, %s: %s"):format(tool, case.label, result.isTimeout and "took too long" or result.errors)))
+			return nil
+		end
+		if hasBuiltLua(tree) then
+			print(ansi.colorize("red", tool .. " found no Lua 5.1 and compiled one, so its time would not be fair. "
+				.. "Install the development files of Lua 5.1, and pkg-config."))
 			return nil
 		end
 		if run > 0 then
@@ -89,7 +118,7 @@ harness.each(TOOLS, 1, function(tool)
 	const dir = path.join(env.tmpdir(), "lde-benchmark-" .. tool)
 	const times, peaks = { tool }, { "" } ---@type string[], string[]
 	for _, case in ipairs(CASES) do
-		const summary = measure(tool, path.join(dir, "tree"), case)
+		const summary = measure(tool, dir, case)
 		times[#times + 1] = summary and ("%.3f s"):format(summary.seconds) or "-"
 		peaks[#peaks + 1] = summary?.peak and bytes(summary.peak) or "-"
 	end
