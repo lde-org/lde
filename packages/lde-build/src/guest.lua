@@ -12,10 +12,18 @@ const guest = {}
 ---@param gccBin string
 ---@param target string
 ---@param features string
+---@param about fun(field: string): string? # What lde.json says.
 ---@param names string # Of the functions that follow.
 ---@param ... fun(...: unknown): ...
-local function setup(outDir, cacheDir, gccBin, target, features, names, ...)
+local function setup(outDir, cacheDir, gccBin, target, features, about, names, ...)
 	const build = { outDir = outDir, cacheDir = cacheDir, gccBin = gccBin, target = target }
+	const manifest = { ---@type table<string, string | string[] | nil>
+		name = about("name"), version = about("version"), description = about("description"), license = about("license"),
+	}
+	const authors = {} ---@type string[]
+	for author in (about("authors") or ""):gmatch("[^\n]+") do authors[#authors + 1] = author end
+	manifest.authors = authors
+	build.manifest = manifest
 	const isEnabled = {} ---@type table<string, boolean>
 	for feature in features:gmatch("[^\n]+") do isEnabled[feature] = true end
 	build.features = isEnabled
@@ -52,8 +60,17 @@ function guest.install(state, build)
 	const names = { "feature", "dependency", "fetch", "write", "read", "extract", "copy", "delete", "move", "exists",
 		"scan", "sh", "cc" }
 
+	const manifest = build.manifest
+	const about = { ---@type table<string, string?>
+		name = manifest.name, version = manifest.version, description = manifest.description, license = manifest.license,
+		authors = table.concat(manifest.authors, "\n"),
+	}
+
 	state:load(string.dump(setup), "@lde-build"):call(
 		build.outDir, build.cacheDir, build.gccBin, build.target, table.concat(features, "\n"),
+		---@param field string
+		---@return string?
+		field -> about[field],
 		table.concat(names, "\n"),
 		---@param name string
 		name -> build:feature(name),

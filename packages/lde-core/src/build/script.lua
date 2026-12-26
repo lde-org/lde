@@ -75,6 +75,10 @@ local function getVariables(outputDir, compiler)
 	return variables
 end
 
+--- Not in the options themselves, as loading the module takes time.
+---@return string
+local function ensureWasm() return require("lde-core.native.wasmcc").ensure() end
+
 ---@param package lde.Package
 ---@param outputDir string
 ---@param dependencies table<string, string>
@@ -82,9 +86,12 @@ end
 ---@param capture lde.buildLog.Capture?
 ---@return lde.build.Options
 local function getBuildOptions(package, outputDir, dependencies, compiler, capture)
-	const target = toolchain.getTarget()
+	const target, config = toolchain.getTarget(), package:readConfig()
 	return {
-		packageName = package:getName(),
+		manifest = {
+			name = config.name, version = config.version or "0.0.0",
+			description = config.description, license = config.license, authors = config.authors or {},
+		},
 		outDir = outputDir,
 		compiler = compiler,
 		target = toolchain.getTargetTriple(),
@@ -98,10 +105,6 @@ local function getBuildOptions(package, outputDir, dependencies, compiler, captu
 		ensureWasm = target?.kind == "web" and ensureWasm or nil,
 	}
 end
-
---- Not in the options themselves, as loading the module takes time.
----@return string
-local function ensureWasm() return require("lde-core.native.wasmcc").ensure() end
 
 --- With `capture`, what the script prints goes there and not to the terminal.
 ---@param package lde.Package

@@ -40,6 +40,16 @@ build:cc({ "-shared", "-fPIC", "native/mylib.c", "-o", "mylib.so" })
 build:copy("mylib.so", cached)
 ```
 
+### `Build.manifest: table`
+
+What your `lde.json` says: `name`, `version`, `description`, `license` and `authors`. With it, a version is only written once:
+
+```lua
+build:write("version.lua", ("return %q"):format(build.manifest.version))
+```
+
+`require("mypackage.version")` then returns the version in `lde.json`.
+
 ### `Build.target: string`
 
 The compiler target triple of the current build: the target platform's triple when cross-compiling with `lde compile --target`, the host triple otherwise. Useful for naming artifacts, e.g. `build:write("lib-" .. build.target .. ".so", ...)`.

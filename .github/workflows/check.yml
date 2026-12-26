@@ -1,6 +1,6 @@
 name: Check
 
-# Types and the hierarchy of the code. It needs no build, so it is done long before the tests are.
+# Types and the hierarchy of the code.
 permissions:
   contents: read
 
@@ -33,5 +33,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Layers
         run: lde -C tools run
+      # lye reads the types of dependencies from target/.
+      - name: Install dependencies
+        run: for package in packages/*/ tools/; do lde -C "$package" sync; done
       - name: Types
         run: lye check packages tools

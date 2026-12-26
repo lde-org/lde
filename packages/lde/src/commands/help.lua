@@ -22,7 +22,7 @@ local function printOptions(title, shown)
 		width = math.max(width, #left)
 	end
 	table.sort(rows, |a, b| -> a.left < b.left)
-	for _, row in ipairs(rows) do print("  " .. ansi.colorize("cyan", ansi.pad(row.left, width)) .. "  " .. row.text) end
+	for _, row in ipairs(rows) do print("  " .. ansi.pad(row.left, width) .. "  " .. ansi.colorize("gray", row.text)) end
 end
 
 ---@param command lde.Command
@@ -51,7 +51,7 @@ local function printOverview()
 	for _, group in ipairs(list.groups) do
 		heading(group.title)
 		for _, name in ipairs(group.commands) do
-			print("  " .. ansi.colorize("cyan", ansi.pad(name, NAME_WIDTH)) .. "  " .. list.get(name).summary)
+			print("  " .. ansi.pad(name, NAME_WIDTH) .. "  " .. ansi.colorize("gray", list.get(name).summary))
 		end
 	end
 	print("\n" .. ansi.colorize("gray", "https://lde.sh  https://lde.sh/discord"))

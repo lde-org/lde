@@ -9,8 +9,16 @@ const Files = require("lde-build.files")
 ---@class lde.build.Capture
 ---@field append fun(self: lde.build.Capture, ...: string?)
 
+--- What the lde.json of the package says.
+---@class lde.build.Manifest
+---@field name string
+---@field version string
+---@field description string?
+---@field license string?
+---@field authors string[] # Empty if there are none.
+
 ---@class lde.build.Options
----@field packageName string
+---@field manifest lde.build.Manifest
 ---@field outDir string
 ---@field compiler string
 ---@field target string # What clang calls the platform that is built for.
@@ -25,6 +33,7 @@ const Files = require("lde-build.files")
 ---@class lde.build.Instance: lde.build.Files
 ---@field cacheDir string # Kept when the output directory is cleared for the next build, and never part of a bundle.
 ---@field gccBin string
+---@field manifest lde.build.Manifest
 ---@field target string # What clang calls the platform that is built for.
 ---@field features table<string, boolean>
 ---@field private options lde.build.Options
@@ -41,6 +50,7 @@ function Instance.new(options)
 		-- A name with a dot in target/ is ignored by everything that looks for modules.
 		cacheDir = "../.lde-cache/" .. path.basename(options.outDir),
 		gccBin = options.compiler,
+		manifest = options.manifest,
 		target = options.target,
 		features = features,
 		options = options,
@@ -60,7 +70,7 @@ function Instance:dependency(alias)
 	const options = self.options
 	const dir = options.dependencies[alias]
 	if not dir then
-		error("lde-build: '" .. tostring(alias) .. "' is not a dependency of " .. options.packageName, 0)
+		error("lde-build: '" .. tostring(alias) .. "' is not a dependency of " .. options.manifest.name, 0)
 	end ---@cast dir -nil
 	return dir
 end

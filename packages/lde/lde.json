@@ -1,21 +1,21 @@
 {
 	"name": "lde",
-	"version": "0.1.0",
+	"version": "0.11.2",
 	"dependencies": {
-		"json": { "version": "^0.1.5" },
-		"ansi": { "path": "../../../ansi" },
-		"path": { "version": "^0.1.0" },
+		"json": { "version": "^0.1.6" },
+		"ansi": { "version": "^0.1.0" },
+		"path": { "version": "^0.1.1" },
 		"process": { "version": "^0.1.1" },
 		"clap": { "version": "^0.1.0" },
-		"fs": { "version": "0.3" },
+		"fs": { "version": "^0.3.7" },
 		"env": { "version": "0.1" },
-		"curl-sys": { "version": "0.1" },
-		"semver": { "path": "../../../semver" },
+		"curl-sys": { "version": "^0.1.10" },
+		"semver": { "version": "^0.1.0" },
 		"lde-core": { "path": "../lde-core" },
 		"winapi": { "version": "^0.1.0", "optional": true },
-		"git2-sys": { "path": "../../../git2-sys" },
-		"luarocks": { "path": "../../../luarocks" },
-		"tui": { "path": "../../../tui" }
+		"git2-sys": { "version": "^0.2.4" },
+		"luarocks": { "version": "^0.1.0" },
+		"tui": { "version": "^0.1.0" }
 	},
 	"features": {
 		"windows": ["winapi"]

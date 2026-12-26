@@ -8,7 +8,23 @@ permissions:
   contents: write
 
 jobs:
+  # The version is written in packages/lde/lde.json only.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compare the tag with lde.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(jq -r .version packages/lde/lde.json)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::the tag is $TAG, but packages/lde/lde.json has $version"
+            exit 1
+          fi
+
   build:
+    needs: version
     uses: ./.github/workflows/_build.yml
     with:
       publish: release

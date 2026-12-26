@@ -3,9 +3,9 @@
 	"version": "0.1.0",
 	"dependencies": {
 		"env": { "version": "0.1" },
-		"fs": { "version": "0.3" },
-		"json": { "version": "^0.1.5" },
-		"path": { "version": "^0.1.0" },
+		"fs": { "version": "^0.3.7" },
+		"json": { "version": "^0.1.6" },
+		"path": { "version": "^0.1.1" },
 		"process": { "version": "^0.1.1" },
 		"rapidhash": {
 			"version": "^0.1.1"

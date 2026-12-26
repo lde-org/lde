@@ -215,3 +215,17 @@ test.it("features of the root reach a build.lua", function()
 	build.run(package)
 	test.equal(fs.read(path.join(package:getTargetDir(), "flags.txt")), "truefalse")
 end)
+
+test.it("a build.lua knows what its lde.json says", function()
+	const package = project.create("told", { version = "1.2.3", description = "about", authors = { "me" } }, {
+		["build.lua"] = [[
+			local build = require("lde-build")
+			local about = build.manifest
+			build:write("version.lua", ("return %q"):format(about.version))
+			build:write("about.txt", table.concat({ about.name, about.description, about.authors[1], tostring(about.license) }, "|"))
+		]],
+	})
+	build.run(package)
+	test.equal(fs.read(path.join(package:getTargetDir(), "version.lua")), 'return "1.2.3"')
+	test.equal(fs.read(path.join(package:getTargetDir(), "about.txt")), "told|about|me|nil")
+end)

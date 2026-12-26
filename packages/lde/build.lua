@@ -1,12 +1,20 @@
--- build.lua — generates target/lde/version.lua with the build version string.
+-- Makes version.lua of the version in lde.json, which is the only place to change it:
 --
--- Format: "<semver>-nightly+<short-hash>"  (e.g. "0.9.1-nightly+a1b2c3d")
--- Falls back to "<semver>-dev" if git is unavailable (e.g. in a source tarball).
--- When LDE_RELEASE is set, emits the bare "<semver>" with no commit hash.
-
+--   0.11.2                    if LDE_RELEASE is set
+--   0.11.2-nightly+a1b2c3d    otherwise, with the commit
+--   0.11.2-dev                without git, e.g. from an archive
 const build = require("lde-build")
 
-const BASE_VERSION = "0.11.2"
+--- lde up to 0.11 and minilde.lua build this one, too, and do not tell anything about the package.
+local function readVersion()
+	const file = assert(io.open("lde.json"))
+	const content = file:read("*a")
+	file:close()
+	return assert(content:match('"version"%s*:%s*"([^"]+)"'))
+end
+
+const manifest = (build --[[@as unknown]] --[[@as { manifest: { version: string }? }]]).manifest
+const BASE_VERSION = manifest and manifest.version or readVersion()
 
 const releaseEnv = os.getenv("LDE_RELEASE")
 const release = releaseEnv ~= nil and releaseEnv ~= ""

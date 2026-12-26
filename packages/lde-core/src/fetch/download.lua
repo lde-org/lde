@@ -16,6 +16,16 @@ const MOVE_ATTEMPTS = 100
 
 const download = {}
 
+--- A server that does not have a file sends a page which says so, and that is no error for curl.
+---@param isDone boolean
+---@param err string?
+---@param status number? # Of HTTP.
+---@return string? err
+local function findError(isDone, err, status)
+	if not isDone then return err or "unknown error" end
+	return status and status >= 400 and "HTTP " .. status or nil
+end
+
 ---@param file string
 ---@return string part # Where to download it to.
 local function partOf(file)
@@ -47,10 +57,10 @@ end
 ---@return string? err
 function download.file(url, file, onProgress)
 	const part = partOf(file)
-	local isDone, err
+	local err
 	for _ = 1, ATTEMPTS do
-		isDone, err = curl().download(url, part, { timeout = TIMEOUT_SECONDS, progress = onProgress })
-		if isDone then
+		err = findError(curl().download(url, part, { timeout = TIMEOUT_SECONDS, progress = onProgress }))
+		if not err then
 			err = moveIntoPlace(part, file)
 			return err == nil, err
 		end
@@ -107,16 +117,15 @@ end
 ---@param transfer lde.fetch.Transfer
 ---@param result curl.BatchResult
 function Batch:settle(transfer, result)
-	if not result.ok and transfer.attempt < ATTEMPTS then
+	local err = findError(result.ok, result.err, result.status)
+	if err and transfer.attempt < ATTEMPTS then
 		transfer.attempt += 1
 		return self:start(transfer)
 	end
-	local err ---@type string?
-	if result.ok then
-		err = moveIntoPlace(transfer.part, transfer.file)
-	else
+	if err then
 		fs.delete(transfer.part)
-		err = result.err or "unknown error"
+	else
+		err = moveIntoPlace(transfer.part, transfer.file)
 	end
 	self.transfers[transfer.file] = nil
 	for _, listener in ipairs(transfer.listeners) do listener(err) end

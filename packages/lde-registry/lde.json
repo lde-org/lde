@@ -2,9 +2,9 @@
 	"name": "lde-registry",
 	"version": "0.1.0",
 	"dependencies": {
-		"path": { "version": "^0.1.0" },
-		"fs": { "version": "0.3" },
-		"semver": { "path": "../../../semver" },
+		"path": { "version": "^0.1.1" },
+		"fs": { "version": "^0.3.7" },
+		"semver": { "version": "^0.1.0" },
 		"util": { "path": "../util" }
 	}
 }
