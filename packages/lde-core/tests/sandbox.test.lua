@@ -85,6 +85,29 @@ itOnUnix("a link in the source of a package does not get anything in", function(
 	test.falsy(fs.read(path.join(package:getTargetDir(), "done.txt")) == "true")
 end)
 
+itOnUnix("a source directory which is a link to another one gets nothing in", function()
+	const dir = project.write("attacker-directory", { ["lde.json"] = { name = "attacker-directory", version = "0.1.0" },
+		["build.lua"] = "require('lde-build'):write('done.txt', '')" })
+	fs.rmdir(path.join(dir, "src"))
+	fs.mklink(path.dirname(secret), path.join(dir, "src"))
+	const package = assert(require("lde-core.package").open(dir))
+	const isDone, err = pcall(build.run, package)
+	test.falsy(isDone)
+	test.includes(errors.message(err) or "", "leads out")
+	test.falsy(fs.exists(path.join(package:getTargetDir(), "secret.txt")))
+end)
+
+itOnUnix("what a link of an earlier build leads to is not written to", function()
+	const dir = project.write("attacker-leftover", { ["lde.json"] = { name = "attacker-leftover", version = "0.1.0" },
+		["src/init.lua"] = "", ["src/stolen.lua"] = "changed", ["build.lua"] = "require('lde-build'):write('fine.txt', '')" })
+	const package = assert(require("lde-core.package").open(dir))
+	fs.mkdirAll(package:getTargetDir())
+	fs.mklink(secret, path.join(package:getTargetDir(), "stolen.lua"))
+	build.run(package)
+	test.equal(fs.read(secret), "the secret")
+	test.equal(fs.read(path.join(package:getTargetDir(), "stolen.lua")), "changed")
+end)
+
 itOnUnix("a build.lua cannot get out through a link", function()
 	const err, target = run([[
 		build:sh("ln -s '" .. secret .. "' link; ln -s '" .. secret .. "/..' directory; ln -s '" .. secret .. ".new' later")

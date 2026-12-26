@@ -161,24 +161,32 @@ function confinement.forTools(confined, variables)
 	return { write = write, read = read, shared = shared, hasNetwork = false, variables = visible }
 end
 
---- A link in the output which leads to something else. It would be read later by lde, which is not locked in, and could
---- become a part of a program.
+---@param link string
+---@param tools lde.sandbox.Policy
+---@return boolean
+local function leadsOut(link, tools)
+	const real = fs.realpath(link)
+	if not real then return false end
+	for _, list in ipairs({ tools.write, tools.read }) do
+		for _, root in ipairs(list) do
+			const place = fs.realpath(root)
+			if place and (real == place or real:sub(1, #place + 1) == place .. path.separator) then return false end
+		end
+	end
+	return true
+end
+
+--- A link which leads to something a build may not see: the directory itself, or one in it. lde would follow it, and is
+--- not locked in everywhere, so that file could become a part of a program.
 ---@param dir string
 ---@param tools lde.sandbox.Policy
 ---@return string?
 function confinement.findEscape(dir, tools)
+	if fs.islink(dir) and leadsOut(dir, tools) then return dir end
 	for entry in fs.readdir(dir) or || -> nil do
 		const file = path.join(dir, entry.name)
 		if fs.islink(file) then
-			const real = fs.realpath(file)
-			local isFine = real == nil
-			for _, list in ipairs({ tools.write, tools.read }) do
-				for _, root in ipairs(list) do
-					const place = fs.realpath(root)
-					isFine = isFine or place ~= nil and (real == place or real:sub(1, #place + 1) == place .. path.separator)
-				end
-			end
-			if not isFine then return file end
+			if leadsOut(file, tools) then return file end
 		elseif entry.type == "dir" then
 			const found = confinement.findEscape(file, tools)
 			if found then return found end

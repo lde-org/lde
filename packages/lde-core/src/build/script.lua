@@ -216,7 +216,12 @@ function script.run(package, job)
 	if not isReady then return false, errors.message(notReady) end
 	const instance = require("lde-build.build").new(options)
 	const policy = confine(options, job, temporaryDir)
-	-- Only now, as a link in there may lead to anything.
+	-- Only now, as a link in there may lead to anything. On macOS this process is not locked in, and would follow it.
+	const sourceEscape = policy and confinement.findEscape(package:getSrcDir(), policy)
+	if sourceEscape then return false, "a link in its source leads out of its directory: " .. sourceEscape end
+	local leftover = policy and confinement.findEscape(job.outDir, policy)
+	while policy and leftover and fs.delete(leftover) do leftover = confinement.findEscape(job.outDir, policy) end
+	if leftover then return false, "it cannot remove a link which leads out of its directory: " .. leftover end
 	if fs.isdir(package:getSrcDir()) then fs.copy(package:getSrcDir(), job.outDir) end
 
 	const state = require("lua-sys").new()

@@ -14,8 +14,10 @@ const SERVICES = {
 	"com.apple.xcrun.cache", "com.apple.system.DirectoryService.libinfo_v1",
 }
 
---- Where secrets are. Everything else belongs to the system.
-const PRIVATE = { "/Users", "/Volumes", "/private/var/root", "/Library/Keychains" }
+--- Where secrets are, and what programs keep for a while. Everything else belongs to the system.
+const PRIVATE = {
+	"/Users", "/Volumes", "/private/var/root", "/Library/Keychains", "/private/tmp", "/private/var/tmp", "/private/var/folders",
+}
 
 ---@param paths string[]
 ---@return string

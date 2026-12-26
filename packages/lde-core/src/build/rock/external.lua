@@ -3,6 +3,7 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
+const process = require("process")
 
 const external = {}
 
@@ -28,9 +29,32 @@ const OTHER_PREFIXES = { "/usr/local", "/usr", "" }
 --- Without a version: a program cannot be linked with "libyaml-0.so.2".
 const LIBRARY_FILES = { ---@type table<string, string[]>
 	Windows = { "lib%s.dll.a", "%s.dll.a", "lib%s.a", "cyg%s.dll", "lib%s.dll", "%s.dll", "%s.lib" },
-	OSX = { "lib%s.a", "lib%s.so", "lib%s.dylib" },
+	OSX = { "lib%s.a", "lib%s.so", "lib%s.dylib", "lib%s.tbd" },
 }
 const OTHER_LIBRARY_FILES = { "lib%s.a", "lib%s.so" }
+
+local sdk ---@type string?
+
+--- What macOS itself has, like zlib and expat, has its headers only in the SDK of Xcode.
+---@return string? prefix
+local function getSdkPrefix()
+	if jit.os ~= "OSX" then return nil end
+	if not sdk then
+		const code, output = process.exec("xcrun", { "--show-sdk-path" })
+		sdk = env.var("SDKROOT") or code == 0 and output and output:match("^%s*(.-)%s*$") or ""
+	end
+	return sdk ~= "" and path.join(sdk, "usr") or nil
+end
+
+---@param name string # Of the dependency.
+---@return string[]
+local function getPrefixes(name)
+	const chosen = env.var(name .. "_DIR")
+	if chosen then return { (chosen:gsub("/+$", "")) } end
+	const prefixes = { unpack(PREFIXES[jit.os] or OTHER_PREFIXES) } ---@type string[]
+	prefixes[#prefixes + 1] = getSdkPrefix()
+	return prefixes
+end
 
 --- A rockspec may also write "libfoo.so", or only the end of a name that has a version in it.
 ---@param name string
@@ -134,10 +158,9 @@ function external.find(dependencies, packageName)
 	const variables = {} ---@type table<string, string>
 	for name, entry in pairs(dependencies) do
 		const wanted = type(entry) == "table" and entry or {} ---@cast wanted lde.build.External
-		const chosen = env.var(name .. "_DIR")
 		const failure = { tried = {} } ---@type { kind: string?, tried: string[] }
 		local found
-		for _, prefix in ipairs(chosen and { (chosen:gsub("/+$", "")) } or PREFIXES[jit.os] or OTHER_PREFIXES) do
+		for _, prefix in ipairs(getPrefixes(name)) do
 			found = findBelow(prefix, wanted, failure)
 			if found then break end
 		end
