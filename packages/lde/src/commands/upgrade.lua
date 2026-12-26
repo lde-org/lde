@@ -126,7 +126,6 @@ end
 return {
 	name = "upgrade",
 	usage = "lde upgrade",
-	summary = "Upgrade lde",
 	description = "Upgrade lde to the latest version, and the compilers it has downloaded.",
 	options = {
 		{ name = "--force", text = "Upgrade even when already on the latest version" },

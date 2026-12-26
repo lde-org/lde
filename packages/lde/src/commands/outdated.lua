@@ -80,7 +80,6 @@ end
 return {
 	name = "outdated",
 	usage = "lde outdated",
-	summary = "Show what has a newer version",
 	description = "Show dependencies with newer versions available.",
 	run = run,
 }

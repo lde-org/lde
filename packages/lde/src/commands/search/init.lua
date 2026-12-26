@@ -75,7 +75,6 @@ end
 return {
 	name = "search",
 	usage = USAGE,
-	summary = "Find packages",
 	description = "Search names, descriptions and tags in the lde registry, and names on LuaRocks.",
 	arguments = "<query>  Part of a name, description or tag; rocks:<query> searches LuaRocks only",
 	options = { { name = "--all", text = "Show every match instead of the first 10" } },

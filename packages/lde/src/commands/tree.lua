@@ -147,7 +147,6 @@ end
 return {
 	name = "tree",
 	usage = "lde tree [--why <name>]",
-	summary = "Show which package needs which",
 	description = "Show the dependency tree. --why highlights the chain that pulls in <name> and dims the rest.",
 	options = {
 		{

@@ -75,7 +75,6 @@ end
 return {
 	name = "publish",
 	usage = "lde publish [--dry-run] [--archive <url> [--sha256 <hash>]]",
-	summary = "Publish this package to the registry",
 	description = "Open a pull request to the lde registry for the current commit, or for an archive. Needs `lde login`.",
 	options = {
 		{ name = "--dry-run", text = "Show the pull request without opening it" },

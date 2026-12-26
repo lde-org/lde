@@ -168,7 +168,6 @@ end
 return {
 	name = "completion",
 	usage = "lde completion <bash|zsh|fish>",
-	summary = "Print completions for bash, zsh or fish",
 	description = "Print a shell completion script. Add it to your shell rc, e.g. eval \"$(lde completion bash)\".",
 	arguments = "<shell>  One of: bash, zsh, fish",
 	complete = || -> { "bash", "zsh", "fish" },

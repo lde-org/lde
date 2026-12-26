@@ -26,7 +26,6 @@ end
 return {
 	name = "init",
 	usage = "lde init [<path>] [--type <blank|library>] [--language <lua|teal>] [--name <pkg>]",
-	summary = "Make this directory a project",
 	description = "Initialize a directory as an lde project (defaults to the current directory). Prompts for project type, language, and package name interactively, unless flags are given.",
 	arguments = "<path>  Directory to initialize (default: current directory)",
 	options = project.options,

@@ -50,7 +50,6 @@ end
 return {
 	name = "bundle",
 	usage = "lde bundle [--outfile <path>] [--target <target>] [--bytecode]",
-	summary = "Make one Lua file",
 	description = "Bundle the current project into a single Lua file.",
 	options = {
 		{

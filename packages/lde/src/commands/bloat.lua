@@ -218,7 +218,6 @@ end
 return {
 	name = "bloat",
 	usage = "lde bloat [--binary [<path>]] [--json [<path>]]",
-	summary = "Show what takes the space",
 	description = "Build the project and show what makes up the compiled bundle: a proportional bar and per-dependency, per-file sizes as a percentage of the total. Interactive in a terminal (↑/↓ select, enter expands a dependency).",
 	options = {
 		{

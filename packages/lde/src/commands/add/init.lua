@@ -118,7 +118,6 @@ end
 return {
 	name = "add",
 	usage = "lde add <name>[@<version>]... [--git <url> | --path <dir>]",
-	summary = "Add a package: json, rocks:lpeg, gh:owner/repo",
 	description = "Add a dependency to lde.json. Always use this instead of editing the manifest by hand, so the lockfile stays in sync.",
 	arguments = "<name>  Dependency key; rocks:<name> adds a luarocks dep, and a git shorthand (gh:owner/repo or gh:<pkg>@owner/repo) adds a git dep",
 	options = {

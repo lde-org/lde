@@ -85,7 +85,7 @@ local function runApp(pkg, options)
 		for _, watcher in ipairs(watchers) do watcher.poll() end
 	end
 
-	console.success("Running at " .. ansi.colorize("cyan", "http://localhost:" .. server.port),
+	console.success("Running at " .. ansi.colorize("blue", "http://localhost:" .. server.port),
 		#watchers > 0 and "watching for changes" or nil)
 	while true do
 		io.stdout:flush()

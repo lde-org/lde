@@ -22,7 +22,7 @@ local function printOptions(title, shown)
 		width = math.max(width, #left)
 	end
 	table.sort(rows, |a, b| -> a.left < b.left)
-	for _, row in ipairs(rows) do print("  " .. ansi.pad(row.left, width) .. "  " .. ansi.colorize("gray", row.text)) end
+	for _, row in ipairs(rows) do print("  " .. ansi.colorize("blue", ansi.pad(row.left, width)) .. "  " .. row.text) end
 end
 
 ---@param command lde.Command
@@ -50,11 +50,11 @@ local function printOverview()
 	print("  lde <command> --help")
 	for _, group in ipairs(list.groups) do
 		heading(group.title)
-		for _, name in ipairs(group.commands) do
-			print("  " .. ansi.pad(name, NAME_WIDTH) .. "  " .. ansi.colorize("gray", list.get(name).summary))
+		for _, command in ipairs(group.commands) do
+			print("  " .. ansi.colorize("blue", ansi.pad(command.name, NAME_WIDTH)) .. "  " .. command.summary)
 		end
 	end
-	print("\n" .. ansi.colorize("gray", "https://lde.sh  https://lde.sh/discord"))
+	print("\n" .. ansi.colorize("blue", "https://lde.sh") .. "  " .. ansi.colorize("blue", "https://lde.sh/discord"))
 end
 
 ---@param args clap.Args
@@ -67,7 +67,6 @@ end
 return {
 	name = "help",
 	usage = "lde help [<command>]",
-	summary = "Show how to use a command",
 	description = "Show help for a command, or the full command list.",
 	arguments = "<command>  Show detailed help for this command",
 	complete = || -> list.names(true),

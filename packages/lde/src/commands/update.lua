@@ -53,7 +53,6 @@ end
 return {
 	name = "update",
 	usage = "lde update [<name>]",
-	summary = "Move to newer versions",
 	description = "Update dependencies, and those they have themselves, to their latest versions.",
 	arguments = "<name>  Only update this dependency, which may be an indirect one",
 	run = run,

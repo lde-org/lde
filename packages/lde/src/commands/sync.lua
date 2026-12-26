@@ -65,7 +65,6 @@ end
 return {
 	name = "sync",
 	usage = "lde sync [--locked] [--production] [--timings [--json]]",
-	summary = "Install what lde.json asks for",
 	description = "Install the project's dependencies. In a directory without a package, those of all packages below it.",
 	options = {
 		{ name = "--locked", text = "Install only what is recorded in the lockfile" },

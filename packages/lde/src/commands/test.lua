@@ -86,7 +86,6 @@ end
 return {
 	name = "test",
 	usage = "lde test [<filter>...]",
-	summary = "Run the tests",
 	description = "Run all *.test.lua files (Teal .tl tests are compiled first), or every package's tests when run outside a package.",
 	arguments = "<filter>  Optional glob patterns limiting which test files run",
 	options = {

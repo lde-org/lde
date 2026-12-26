@@ -25,7 +25,6 @@ end
 return {
 	name = "uninstall",
 	usage = "lde uninstall <name>",
-	summary = "Remove a program",
 	description = "Uninstall a tool from PATH.",
 	arguments = "<name>  Name of the installed tool",
 	run = run,

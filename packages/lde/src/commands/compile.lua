@@ -117,7 +117,6 @@ end
 return {
 	name = "compile",
 	usage = "lde compile [--outfile <path>] [--target <target>] [--shared] [--timings [--json]]",
-	summary = "Make an executable, an app or a web page",
 	description = "Compile the current project into a single executable, or a shared library with --shared.",
 	options = {
 		{ name = "--outfile", value = "path", kind = "file", text = "Output path (defaults to ./<project-name>)" },
