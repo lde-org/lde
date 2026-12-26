@@ -14,7 +14,7 @@ If no compiler is found on your `PATH`, lde downloads and sets up a full toolcha
 
 It consists of [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) and [busybox](https://busybox.net/), and is installed into `~/.lde/mingw`
 
-This is a one-time setup that happens on first use. After that, lde reuses the cached toolchain for every subsequent build.
+This happens on first use. After that, lde reuses the toolchain, and looks for a newer one once a week. `lde upgrade` does so right away.
 
 ## Toolchain
 

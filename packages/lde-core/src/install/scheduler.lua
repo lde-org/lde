@@ -3,7 +3,6 @@
 const fs = require("fs")
 const path = require("path")
 
-const dirlock = require("dirlock")
 const sleep = require("util.system").sleep
 
 const errors = require("lde-core.base.error")
@@ -96,7 +95,6 @@ function Scheduler:poll()
 		const job = node.build
 		if job and job.poll() == nil then
 			isBusy = true
-			dirlock.touch(job.lock)
 		elseif job then
 			node.build = nil
 			const isDone, err = job.finalize()
@@ -146,10 +144,7 @@ function Scheduler:abort()
 	for _, node in ipairs(self.nodes) do
 		const job = node.build
 		if job then
-			while job.poll() == nil do
-				dirlock.touch(job.lock)
-				sleep(POLL_MILLISECONDS)
-			end
+			while job.poll() == nil do sleep(POLL_MILLISECONDS) end
 			-- The first error is the one that is reported.
 			pcall(job.finalize)
 			node.build = nil

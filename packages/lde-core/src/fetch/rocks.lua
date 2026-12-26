@@ -1,7 +1,7 @@
 --- Asks luarocks.org which rocks and versions there are. What it learns is kept in the user's lde directory, so
 --- that all trees share it.
 const fs = require("fs")
-const luarocks = require("luarocks")
+const manifests = require("rocked.manifest")
 const path = require("path")
 const util = require("util")
 
@@ -9,6 +9,7 @@ const json = require("lde-core.base.json")
 const progress = require("lde-core.base.progress")
 const dirs = require("lde-core.home.dirs")
 const cache = require("lde-core.fetch.cache")
+const freshness = require("lde-core.fetch.freshness")
 const collectNames = require("lde-core.fetch.rock-names")
 
 const curl = util.lazy(|| -> require("curl-sys"))
@@ -20,11 +21,14 @@ const client = {}
 const MANIFEST_URL = "https://luarocks.org/manifest-5.1.zip"
 const MANIFEST_ENTRY = "manifest-5.1"
 const MANIFEST_SECONDS = 60 * 60 * 24
+--- For those who need the newest one. Several commands in a row need not all ask.
+const NEWEST_SECONDS = 60
 
 ---@alias lde.RockArch "src" | "rockspec"
 ---@alias lde.RockUrl { url: string, arch: lde.RockArch }
 
 local function manifestPath() return path.join(dirs.getUserDir(), "luarocks-manifest.raw") end
+local function manifestReleasePath() return path.join(dirs.getUserDir(), "luarocks-manifest.json") end
 local function urlCachePath() return path.join(dirs.getUserDir(), "luarocks-url-cache-5.1.json") end
 local function namesPath() return path.join(dirs.getUserDir(), "luarocks-names-5.1.json") end
 
@@ -53,25 +57,50 @@ local function downloadManifest()
 	return raw
 end
 
-local loadedManifest ---@type luarocks.Manifest?
+local loadedManifest ---@type rocked.Manifest?
+local isNewest = false
 
----@return luarocks.Manifest?
+--- The list of all rocks. It is only downloaded if there is another one than before.
+---@param isNewestNeeded boolean? # Asks for changes, also if that was done today.
+---@return rocked.Manifest?
 ---@return string? err
-function client.getManifest()
-	if loadedManifest then return loadedManifest end
+function client.getManifest(isNewestNeeded)
+	if loadedManifest and (isNewest or not isNewestNeeded) then return loadedManifest end
+	isNewest = isNewestNeeded == true
 
-	const file = manifestPath()
-	local raw = os.time() - modifiedAt(file) < MANIFEST_SECONDS and fs.read(file) or nil
-	if not raw then
+	const file, release = manifestPath(), manifestReleasePath()
+	const known = fs.read(file)
+	local raw = known
+	if not known or freshness.isOutdated(release, MANIFEST_URL, isNewestNeeded and NEWEST_SECONDS or MANIFEST_SECONDS) then
 		const activity = progress.start("Reading the list of rocks")
-		local err
-		raw, err = downloadManifest()
-		activity:finish(raw and "Read the list of rocks" or nil)
+		const fingerprint = freshness.getFingerprint(MANIFEST_URL)
+		const downloaded, err = downloadManifest()
+		activity:finish(downloaded and "Read the list of rocks" or nil)
+		-- An old list is better than none.
+		raw = downloaded or known
 		if not raw then return nil, err end
-		cache.write(file, raw)
+		if downloaded then
+			cache.write(file, downloaded)
+			freshness.remember(release, fingerprint)
+		end
 	end
-	loadedManifest = luarocks.Manifest.new(raw)
+	if not loadedManifest or raw ~= known then loadedManifest = manifests.Manifest.new(assert(raw)) end
 	return loadedManifest
+end
+
+--- What a manifest says about a rock. If it does not know it, there may be a newer one that does.
+---@param name string
+---@param constraint string?
+---@param isNewestNeeded boolean
+---@return { version: string, rockspecUrl: string?, srcUrl: string? }?
+---@return string? err
+local function findBest(name, constraint, isNewestNeeded)
+	const manifest, err = client.getManifest(isNewestNeeded)
+	if not manifest then return nil, err end
+	const best = manifests.listBest(manifest, name, constraint)[1]
+	if best then return best end
+	if not isNewestNeeded then return findBest(name, constraint, true) end
+	return nil, "No version of '" .. name .. "'" .. (constraint and " satisfies: " .. constraint or " found")
 end
 
 --- Where the newest version of a rock was, for each name that was looked up without a version. They outlive the
@@ -130,10 +159,10 @@ function client.resolveSource(name, version, isOffline)
 	if known and not version and isFresh then return known.url, known.arch end
 	if isOffline then return nil, nil, "offline: '" .. name .. "' is not cached (run once online to cache it)" end
 
-	const manifest, err = client.getManifest()
-	if not manifest then return nil, nil, err end
-	const url, arch, urlError = luarocks.getUrl(manifest, name, version)
-	if not url or not arch then return nil, nil, urlError end
+	const best, err = findBest(name, version, false)
+	const url = best?.srcUrl or best?.rockspecUrl
+	if not best or not url then return nil, nil, err or "'" .. name .. "' cannot be downloaded" end
+	const arch = best.srcUrl and "src" or "rockspec" ---@type lde.RockArch
 	if not version then rememberUrl(name, url, arch) end
 	return url, arch
 end
@@ -163,13 +192,9 @@ function client.resolveBest(name, constraint)
 		if version then return version, (known.url:gsub("%.src%.rock$", ".rockspec")), known.url end
 	end
 
-	const manifest, err = client.getManifest()
-	if not manifest then return nil, nil, nil, err end
 	const wanted = constraint ~= "latest" and constraint or nil
-	const best = luarocks.listBest(manifest, name, wanted)[1]
-	if not best then
-		return nil, nil, nil, "No version of '" .. name .. "'" .. (wanted and " satisfies: " .. wanted or " found")
-	end
+	const best, err = findBest(name, wanted, constraint == "latest")
+	if not best then return nil, nil, nil, err end
 
 	const url = best.srcUrl or best.rockspecUrl
 	if not wanted and url then rememberUrl(name, url, best.srcUrl and "src" or "rockspec") end

@@ -79,7 +79,7 @@ end
 ---@return lde.add.Found
 local function fromRegistry(request)
 	const name, wanted = request.name, request.version
-	registry.syncRegistry()
+	registry.syncRegistry(true)
 	const portfile, err = registry.lookupRegistryPackage(name)
 	if not portfile then errors.raise(err, { hint = suggestPackage(name, false) }) end ---@cast portfile -nil
 	const version, commit, git, branch, archive, sha256 = registry.resolveRegistryVersion(portfile, wanted)

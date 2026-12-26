@@ -8,7 +8,8 @@ const uniqueSuffix = require("util.system").uniqueSuffix
 
 --- How long the local copy is used without asking for a newer one, in seconds. Each command is a process of its own,
 --- and most of them sync.
-const MAX_AGE = 10 * 60
+const MAX_AGE = 60 * 60
+const LOCK_SECONDS = 30
 
 ---@class lde.Registry.Repository
 ---@field updateSubmodules fun(self: lde.Registry.Repository): unknown
@@ -27,7 +28,8 @@ const MAX_AGE = 10 * 60
 ---@field raise fun(message: string): never
 
 ---@class lde.Registry: lde.Registry.Options
----@field private isSynced boolean?
+---@field private isSynced boolean? # Whether it may use the network, and has a local copy.
+---@field private isNewest boolean? # Whether it asked for changes already.
 const Registry = {}
 Registry.__index = Registry
 
@@ -75,21 +77,45 @@ function Registry:clone(dir, isReplacing)
 	if not fs.exists(dir) then self.raise("Failed to move the cloned lde registry into " .. dir) end
 end
 
---- Makes the local copy, or brings it up to date. Without network the old one is used.
-function Registry:sync()
-	if self.isSynced then return end
+--- Gets what is new. If nothing is, that costs one small request.
+---@private
+function Registry:pull()
+	if self.isNewest then return end
+	self.isNewest = true
+	const dir = self:getDir()
+	const lastFetch = self:getLastFetch()
+	-- Several processes may want this at the same time. The others then have what the first one got.
+	const lock = fs.lock(dir, { timeout = LOCK_SECONDS })
+	if self:getLastFetch() == lastFetch then
+		const repo = self.git().open(dir)
+		if repo then repo:pull() end
+	end
+	if lock then lock:unlock() end
+end
+
+---@private
+---@return number # When git asked for changes the last time.
+function Registry:getLastFetch()
+	-- Each fetch of git writes this file.
+	const stat = fs.stat(path.join(self:getDir(), ".git", "FETCH_HEAD"))
+	return stat and tonumber(stat.modifyTime) or 0
+end
+
+--- Makes the local copy, or brings it up to date if it is old. Without network the old one is used.
+---@param isNewestNeeded boolean? # For commands which look for new versions. All others only do if something is missing.
+function Registry:sync(isNewestNeeded)
+	if self.isSynced and not isNewestNeeded then return end
+	const isFirst = not self.isSynced
 	self.isSynced = true
 
 	const dir = self:getDir()
-	if not fs.exists(dir) then return self:clone(dir, false) end
-	const origin = readOrigin(dir)
-	if origin and origin ~= self.url then return self:clone(dir, true) end
-	-- Each fetch of git writes this file.
-	const lastFetch = fs.stat(path.join(dir, ".git", "FETCH_HEAD"))
+	const origin = isFirst and readOrigin(dir)
+	if not fs.exists(dir) or origin and origin ~= self.url then
+		self.isNewest = true
+		return self:clone(dir, fs.exists(dir))
+	end
 	-- A registry on this machine costs nothing to ask, and whoever has one is working on it.
-	if lastFetch and not fs.isdir(self.url) and os.time() - lastFetch.modifyTime < MAX_AGE then return end
-	const repo = self.git().open(dir)
-	if repo then repo:pull() end
+	if isNewestNeeded or fs.isdir(self.url) or os.time() - self:getLastFetch() >= MAX_AGE then self:pull() end
 end
 
 --- What is wrong with the name of a package, if something is.
@@ -107,7 +133,12 @@ function Registry:lookup(name)
 	if problem then return nil, "Invalid package name '" .. name .. "': " .. problem end
 
 	const file = path.join(self:getDir(), "packages", (name:gsub("/", path.separator))) .. ".json"
-	const content = fs.read(file)
+	local content = fs.read(file)
+	if not content and self.isSynced and not self.isNewest then
+		-- It may have been published since.
+		self:pull()
+		content = fs.read(file)
+	end
 	if not content then return nil, "Package '" .. name .. "' not found in lde registry" end
 	const portfile, err = self.decodeJson(content)
 	if not portfile then return nil, "Invalid portfile for '" .. name .. "': " .. (err or "invalid JSON") end
@@ -124,8 +155,13 @@ end
 ---@return string? archive
 ---@return string? sha256
 function Registry:resolveVersion(portfile, wanted)
-	const version, err = portfiles.select(portfile, wanted)
-	if not version then self.raise(err or "No version found") end
+	local version, err = portfiles.select(portfile, wanted)
+	if not version and self.isSynced and not self.isNewest then
+		self:pull()
+		portfile = self:lookup(portfile.name) or portfile
+		version, err = portfiles.select(portfile, wanted)
+	end
+	if not version then self.raise(err or "No version found") end ---@cast version -nil
 	const source = portfiles.getSource(portfile, version)
 	return version, source.commit, source.git, source.branch, source.archive, source.sha256
 end

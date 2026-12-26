@@ -117,10 +117,10 @@ function compiler.find(target)
 	return findClang() or findBundled("gcc.exe") or "gcc"
 end
 
---- For what surely needs a compiler: gets one if this machine has none.
+--- For what surely needs a compiler: gets one if this machine has none, and keeps the one of lde up to date.
 function compiler.ensure()
-	if jit.os ~= "Windows" or ownCompiler.find() or findClang() or findBundled("gcc.exe") or hasGcc() then return end
-	mingw.ensureMingw()
+	if jit.os ~= "Windows" or ownCompiler.find() then return end
+	if mingw.isInstalled() or not findClang() and not hasGcc() then mingw.ensureMingw() end
 end
 
 ---@param target sea.Target?

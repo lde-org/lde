@@ -1,13 +1,13 @@
 --- Builds a package into a directory. What that means depends on the package: a link to its source, or what its
 --- build.lua, its rockspec or the compiler for Teal make of it. Nothing is done if nothing has changed.
 const fs = require("fs")
-const lock = require("dirlock")
 const path = require("path")
 const util = require("util")
 
 const errors = require("lde-core.base.error")
 const inputs = require("lde-core.build.inputs")
 const link = require("lde-core.build.link")
+const lock = require("lde-core.base.lock")
 const progress = require("lde-core.base.progress")
 const stamp = require("lde-core.build.stamp")
 const teal = require("lde-core.language.teal")
@@ -25,7 +25,6 @@ const WAIT_MILLISECONDS = 5
 ---@class lde.build.Deferred
 ---@field poll fun(): boolean? # True when it has ended, nothing before.
 ---@field finalize fun(): boolean?, string? # Has to be called then: finishes the build, or says why it failed.
----@field lock dirlock.Lock? # Held until then, so it has to be touched now and then.
 
 const build = {}
 
@@ -145,9 +144,9 @@ function build.run(package, destination, options)
 	end
 
 	-- Packages in the cache are built there, by whoever needs them first.
-	const held = lock.acquire(dest)
+	const held = lock(dest)
 	const isDone, hasBuilt, deferred = pcall(buildInto, package, dest, options?.async == true)
-	if not isDone or not deferred then lock.release(held) end
+	if not isDone or not deferred then held:unlock() end
 	if not isDone then error(hasBuilt, 0) end
 	if not deferred then return hasBuilt == true end
 
@@ -156,10 +155,9 @@ function build.run(package, destination, options)
 		poll = deferred.poll,
 		finalize = function()
 			const isFinalized, err = finalize()
-			lock.release(held)
+			held:unlock()
 			return isFinalized, err
 		end,
-		lock = held,
 	}
 end
 
@@ -173,10 +171,10 @@ function build.isStale(package, dest)
 	if current.hasChanged or not current.isOutdated then return current.hasChanged end
 	-- Only times are different, after a checkout for example. The stamp is brought up to date, or each file would be
 	-- read again every time.
-	const held = lock.acquire(dest)
+	const held = lock(dest)
 	current = inputs.check(package, dest)
 	if not current.hasChanged then stamp.write(current) end
-	lock.release(held)
+	held:unlock()
 	return current.hasChanged
 end
 

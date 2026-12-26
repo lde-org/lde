@@ -1,4 +1,4 @@
---- Finds the packages with tests below a directory.
+--- Finds the packages below a directory.
 const fs = require("fs")
 const path = require("path")
 
@@ -20,32 +20,33 @@ local function isFixture(root, manifest)
 	return false
 end
 
---- Whether it lies in a directory like .git.
----@param manifest string
+--- Nobody works on what is in there.
+---@param name string
 ---@return boolean
-local function isHidden(manifest)
-	return manifest:match("^%.[^/\\]*[/\\]") ~= nil or manifest:match("[/\\]%.[^/\\]*[/\\]") ~= nil
+local function isIgnored(name)
+	return name == "target" or name == "node_modules" or name:sub(1, 1) == "."
 end
 
+--- Sorted by their directory.
 ---@param root string
+---@param hasTests boolean? # Leaves out those without tests.
 ---@return lde.Package[]
-local function find(root)
+local function find(root, hasTests)
 	const packages = {} ---@type lde.Package[]
 
 	---@param pattern string
-	---@param hasTests fun(dir: string): boolean
-	local function scan(pattern, hasTests)
-		for manifest in fs.scan(root, "**/" .. pattern) do
-			if not isHidden(manifest) and not isFixture(root, manifest) then
-				const dir = path.dirname(path.join(root, manifest))
-				packages[#packages + 1] = hasTests(dir) and Package.open(dir) or nil
-			end
+	---@param isWanted fun(dir: string): boolean
+	local function scan(pattern, isWanted)
+		for manifest in fs.scan(root, "**/" .. pattern, { ignore = isIgnored }) do
+			const dir = path.dirname(path.join(root, manifest))
+			if not isFixture(root, manifest) and isWanted(dir) then packages[#packages + 1] = Package.open(dir) end
 		end
 	end
 
-	scan("lde.json", dir -> fs.isdir(path.join(dir, "tests")))
+	scan("lde.json", dir -> not hasTests or fs.isdir(path.join(dir, "tests")))
 	scan("*.rockspec", dir -> not fs.exists(path.join(dir, "lde.json"))
-		and (fs.isdir(path.join(dir, "spec")) or fs.exists(path.join(dir, ".busted"))))
+		and (not hasTests or fs.isdir(path.join(dir, "spec")) or fs.exists(path.join(dir, ".busted"))))
+	table.sort(packages, |a, b| -> a:getDir() < b:getDir())
 	return packages
 end
 

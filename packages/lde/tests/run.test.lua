@@ -10,12 +10,15 @@ const project = require("tests.lib.project")
 const LOOP = "local function work() local sum = 0 for i = 1, 3000000 do sum = sum + i % 7 end return sum end for _ = 1, 30 do work() end"
 
 test.it("runs the package, a file of it or a script, and hands over the arguments", function()
-	const dir = project.create("runs", { scripts = { say = "echo said" } }, {
+	-- No `echo`: that of cmd.exe also prints the quotes around an argument.
+	const program = '"' .. assert(env.execPath()):gsub("\\", "/") .. '"'
+	const dir = project.create("runs", { scripts = { say = program .. " own.lua said" } }, {
 		["src/init.lua"] = "print('main', ...)", ["own.lua"] = "print('own', arg[0]:match('[^/\\\\]+$'), ...)",
 	})
 	const cases = {
 		[{ "run", "--", "--a", "b" }] = "main\t--a\tb\n", [{ "run", "own.lua", "--", "x" }] = "own\town.lua\tx\n",
-		[{ "own.lua", "x" }] = "own\town.lua\tx\n", [{ "say" }] = "said\n", [{ "run", "say", "--", "x y" }] = "said x y\n",
+		[{ "own.lua", "x" }] = "own\town.lua\tx\n", [{ "say" }] = "own\town.lua\tsaid\n",
+		[{ "run", "say", "--", "x y" }] = "own\town.lua\tsaid\tx y\n",
 	}
 	for args, expected in pairs(cases) do
 		const result = cli(args, dir)

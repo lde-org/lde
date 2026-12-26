@@ -4,7 +4,7 @@
 const fs = require("fs")
 const path = require("path")
 
-const dirlock = require("dirlock")
+const lock = require("lde-core.base.lock")
 const uniqueSuffix = require("util.system").uniqueSuffix
 
 const MARKER = ".lde-complete"
@@ -26,13 +26,13 @@ end
 ---@param dir string
 ---@return boolean
 local function moveIntoPlace(staged, dir)
-	const lock = dirlock.acquire(dir)
+	const held = lock(dir)
 	local isThere = cache.isComplete(dir)
 	if not isThere then
 		fs.rmdir(dir)
 		isThere = fs.move(staged, dir)
 	end
-	dirlock.release(lock)
+	held:unlock()
 	return isThere
 end
 

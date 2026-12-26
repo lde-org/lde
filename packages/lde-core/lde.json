@@ -2,7 +2,6 @@
 	"name": "lde-core",
 	"version": "0.1.0",
 	"dependencies": {
-		"dirlock": { "version": "^0.1.0" },
 		"json": { "version": "^0.1.6" },
 		"ansi": { "version": "^0.1.0" },
 		"tui": { "version": "^0.1.0" },
@@ -31,7 +30,6 @@
 		},
 		"git2-sys": { "version": "^0.2.4" },
 		"rocked": { "version": "^0.1.0" },
-		"luarocks": { "version": "^0.1.0" },
 		"luaprof": { "version": "^0.1.0" },
 		"lde-registry": {
 			"path": "../lde-registry"

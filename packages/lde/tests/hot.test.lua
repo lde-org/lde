@@ -86,18 +86,37 @@ test.it("--hot goes on after an error in the program, with a new state", functio
 	test.includes(output, path.join("src", "init.lua:5"))
 end)
 
+test.it("--hot compiles Teal again", function()
+	const dir, log = create("typed", {
+		["src/word.tl"] = "local word: string = 'one'\nreturn word", ["src/part.lua"] = "return require('typed.word')",
+	})
+	session({ "run", "--hot" }, dir, function(waitFor)
+		waitFor(log, "one run 1")
+		replace(path.join(dir, "src", "word.tl"), "local word: string = 'two'\nreturn word")
+		waitFor(log, "two run 2")
+	end)
+end)
+
 test.it("--hot keeps the program while the build is broken", function()
-	const dir, log = create("typed", { ["src/part.lua"] = nil, ["src/word.tl"] = "local word: string = 'one'\nreturn word",
-		["src/part.lua"] = "return require('typed.word')" })
+	const dir, log = create("refusing", { ["build.lua"] = [[
+		local file = assert(io.open("src/part.lua")) local part = file:read("*a") file:close()
+		require("lde-build"):write("part.lua", part)
+		require("lde-build"):write("init.lua", assert(io.open("src/init.lua")):read("*a"))
+		if part:find("bad") then
+			local log = assert(io.open("log.txt", "a")) log:write("refused\n") log:close()
+			error("a bad word")
+		end
+	]] })
 	const output = session({ "run", "--hot" }, dir, function(waitFor)
 		waitFor(log, "one run 1")
-		replace(path.join(dir, "src", "word.tl"), "local word: = 'two'")
-		-- Nothing is written to the log, so the next change may come before lde has seen this one.
-		require("util.system").sleep(200)
-		replace(path.join(dir, "src", "word.tl"), "local word: string = 'three'\nreturn word")
+		replace(path.join(dir, "src", "part.lua"), "return 'bad'")
+		waitFor(log, "refused")
+		replace(path.join(dir, "src", "part.lua"), "return 'three'")
 		waitFor(log, "three run 2")
 	end)
 	test.includes(output, "The reload failed")
+	test.includes(output, "a bad word")
+	test.falsy((fs.read(log) or ""):find("bad run", 1, true))
 end)
 
 const LOOSE = "local log = assert(io.open('log.txt', 'a')) log:write('%s\\n') log:close() %s"

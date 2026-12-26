@@ -11,6 +11,9 @@ const ownCompiler = require("lde-core.native.own-compiler")
 
 const M = {}
 
+--- How long a build of LuaJIT is used without asking for a newer one, in seconds.
+const LUAJIT_MAX_AGE = 7 * 24 * 60 * 60
+
 --- What a person sets for an option of sea, by the name which sea's messages use for it.
 --- `others` are the names which Android's own tools use.
 ---@type { option: string, variable: string, others: string[]? }[]
@@ -107,6 +110,7 @@ end
 local function create(cacheDir, set)
 	return sea.new({
 		cacheDir = cacheDir,
+		maxAge = LUAJIT_MAX_AGE,
 		compiler = ownCompiler.find(),
 		onWarning = showWarning,
 		onDownload = showDownload,

@@ -1,4 +1,5 @@
 --- The compiler for Windows, which has none of its own.
+const fs = require("fs")
 const path = require("path")
 const process = require("process")
 const util = require("util")
@@ -20,14 +21,19 @@ end)
 
 --- Installs it on Windows if it is missing, even if there is a `gcc` or `clang`: those often use the libraries of
 --- Microsoft, and cannot link lde's LuaJIT.
----@param options { arch?: string }? # An architecture as in `jit.arch`.
-function mingw.ensureMingw(options)
-	if jit.os ~= "Windows" or hasOwnCompiler() then return end
-	const wanted = options and options.arch or jit.arch
-	const architecture = ARCHITECTURES[wanted]
-	if not architecture then errors.raise("Unsupported architecture for toolchain: " .. wanted) end
+---@param maxAge number? # In seconds, see `installToolchain`.
+---@return boolean hasChanged
+function mingw.ensureMingw(maxAge)
+	if jit.os ~= "Windows" or hasOwnCompiler() then return false end
+	const architecture = ARCHITECTURES[jit.arch]
+	if not architecture then errors.raise("Unsupported architecture for toolchain: " .. jit.arch) end
 	const dir = dirs.getMingwDir()
-	installToolchain({ name = "toolchain-windows-" .. architecture, dir = dir, marker = path.join(dir, "bin", "gcc.exe") })
+	return installToolchain({
+		name = "toolchain-windows-" .. architecture, dir = dir, marker = path.join(dir, "bin", "gcc.exe"),
+	}, maxAge)
 end
+
+---@return boolean
+function mingw.isInstalled() return fs.exists(path.join(dirs.getMingwDir(), "bin", "gcc.exe")) end
 
 return mingw

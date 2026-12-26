@@ -11,7 +11,7 @@ const registry = require("lde-core.fetch.registry")
 ---@return boolean isUpdated
 ---@return string message
 return function(package, name, entry)
-	registry.syncRegistry()
+	registry.syncRegistry(true)
 	const portfile, err = registry.lookupRegistryPackage(entry.name or name)
 	if not portfile then return false, "registry error: " .. (err or "unknown error") end
 

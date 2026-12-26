@@ -86,6 +86,11 @@ local function replace(staged, program)
 	fs.delete(old)
 end
 
+--- The compilers and LuaJIT builds which lde has downloaded.
+local function updateToolchains()
+	for _, name in ipairs(require("lde-core.native.update")()) do console.success("Updated " .. name) end
+end
+
 ---@param args clap.Args
 local function run(args)
 	if env.var("BOOTSTRAP") then errors.raise("Cannot run upgrade during bootstrap") end
@@ -97,7 +102,8 @@ local function run(args)
 	if not isNightly then
 		if not latest then errors.raise("Invalid version format in release tag") end ---@cast latest -nil
 		if not isForced and not wanted and semver.compare(latest, ldeVersion) <= 0 then
-			return console.success("Up to date", "lde " .. ldeVersion)
+			console.success("Up to date", "lde " .. ldeVersion)
+			return updateToolchains()
 		end
 	end
 
@@ -108,7 +114,8 @@ local function run(args)
 		if asset.name == program .. ".zip" then
 			download(asset.browser_download_url, program, running .. ".new")
 			replace(running .. ".new", running)
-			return console.success("Upgraded to " .. (isNightly and "the nightly build" or "lde " .. tostring(latest)))
+			console.success("Upgraded to " .. (isNightly and "the nightly build" or "lde " .. tostring(latest)))
+			return updateToolchains()
 		end
 	end
 	errors.raise("Could not find download URL for artifact: " .. program .. ".zip")
@@ -119,7 +126,7 @@ return {
 	name = "upgrade",
 	usage = "lde upgrade",
 	summary = "Upgrade lde",
-	description = "Upgrade lde to the latest version.",
+	description = "Upgrade lde to the latest version, and the compilers it has downloaded.",
 	options = {
 		{ name = "--force", text = "Upgrade even when already on the latest version" },
 		{ name = "--nightly", text = "Upgrade to the nightly build" },

@@ -31,7 +31,7 @@ local function start(args)
 	if chosen.luaArgs then return require("lde.cli.evaluate").interpreter(chosen.luaArgs) end
 	if chosen.code then return require("lde.cli.evaluate").code(chosen.code) end
 	if chosen.wantsSetup then return require("lde.cli.setup")() end
-	if chosen.wantsMingw then return require("lde-core.native.mingw").ensureMingw() end
+	if chosen.wantsMingw then return require("lde-core.native.mingw").ensureMingw(0) end
 	require("lde.cli.dispatch")(assert(args:pop()), args)
 end
 

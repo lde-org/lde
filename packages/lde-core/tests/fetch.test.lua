@@ -1,4 +1,5 @@
 const test = require("lde-test")
+const freshness = require("lde-core.fetch.freshness")
 const fs = require("fs")
 const env = require("env")
 const path = require("path")
@@ -185,4 +186,18 @@ repository = {
 	test.equal(rocks.resolveSource("del-ta", nil, true), nil)
 	test.equal(rocks.resolveBest("missing"), nil)
 	test.equal(rocks.resolveBest("gamma", ">= 3"), nil)
+end)
+
+test.it("asks a server for a file again only if there is another one", function()
+	const release, url = path.join(env.tmpdir(), "release.json"), "https://x/tool"
+	server.fingerprints[url] = "one"
+	test.truthy(freshness.isOutdated(release, url, 60), "nothing is known about it")
+	freshness.remember(release, "one")
+	server.fingerprints[url] = "two"
+	test.falsy(freshness.isOutdated(release, url, 60), "it was compared a moment ago")
+	test.truthy(freshness.isOutdated(release, url, 0))
+	server.fingerprints[url] = nil
+	test.falsy(freshness.isOutdated(release, url, 0), "no network")
+	server.fingerprints[url] = "one"
+	test.falsy(freshness.isOutdated(release, url, 0))
 end)

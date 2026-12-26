@@ -5,7 +5,7 @@ const process = require("process")
 
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
-const findPackages = require("lde.testing.packages")
+const findPackages = require("lde.util.find-packages")
 const Package = require("lde-core.package")
 const sleep = require("util.system").sleep
 
@@ -41,7 +41,7 @@ local function runWatch(filters, hasCoverage)
 	local hasChanged = false
 	const package = Package.open()
 	const watchers = {} ---@type fs.Watcher[]
-	for _, pkg in ipairs(package and { package } or findPackages(env.cwd())) do
+	for _, pkg in ipairs(package and { package } or findPackages(env.cwd(), true)) do
 		for _, watcher in ipairs(watch(pkg, function() hasChanged = true end)) do watchers[#watchers + 1] = watcher end
 	end
 	if #watchers == 0 then

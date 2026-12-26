@@ -1,5 +1,5 @@
 const ansi = require("ansi")
-const luarocks = require("luarocks")
+const manifests = require("rocked.manifest")
 const semver = require("semver")
 
 const console = require("lde-core.base.console")
@@ -28,13 +28,13 @@ end
 ---@return lde.outdated.Versions?
 ---@return string? err
 local function checkRock(name, info)
-	const manifest, err = rocksClient.getManifest()
+	const manifest, err = rocksClient.getManifest(true)
 	if not manifest then return nil, err end
 	const rock = info.name or info.luarocks or name
 	return {
 		-- lde.json may have a range. What is installed is in the lockfile.
 		current = versionIn(info.archive, rock),
-		latest = versionIn((luarocks.getRockspecUrl(manifest, rock)), rock),
+		latest = manifests.listBest(manifest, rock)[1]?.version,
 		source = "luarocks",
 	}
 end
@@ -44,7 +44,7 @@ end
 ---@return lde.outdated.Versions?
 ---@return string? err
 local function checkRegistry(name, info)
-	registry.syncRegistry()
+	registry.syncRegistry(true)
 	const portfile, err = registry.lookupRegistryPackage(info.name or name)
 	if not portfile then return nil, err end
 	-- A range installs the newest version it allows.

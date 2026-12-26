@@ -66,7 +66,7 @@ local function show(profile, title, options)
 	if options.memoryGraph then
 		save("Memory graph", options.memoryGraph, luaprof.memoryGraph(profile, title, { shorten = shorten }))
 	end
-	if options.flamegraph then save("Flamegraph", options.flamegraph, luaprof.flamegraph(profile, title)) end
+	if options.flamegraph then save("Flamegraph", options.flamegraph, luaprof.flamegraph(profile, title, { shorten = shorten })) end
 	if options.json then save("Profile", options.json, luaprof.toJson(profile)) end
 end
 

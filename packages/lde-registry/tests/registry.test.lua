@@ -97,6 +97,34 @@ test.it("replaces the copy of another registry, and always asks one on this mach
 	fs.rmdir(dir)
 end)
 
+test.it("looks for changes if something is missing, but only once", function()
+	local pulls = 0
+	local dir = ""
+	const registry, place = create({
+		clone = || -> error("there is a copy"),
+		open = || -> { updateSubmodules = || -> nil, free = || -> nil, pull = function()
+			pulls += 1
+			fs.write(path.join(dir, "packages", "new.json"), "{}")
+		end },
+	})
+	dir = place
+	fs.mkdirAll(path.join(dir, "packages"))
+	fs.mkdirAll(path.join(dir, ".git"))
+	fs.write(path.join(dir, ".git", "FETCH_HEAD"), "")
+	fs.write(path.join(dir, "packages", "a.json"), "{}")
+
+	test.equal(registry:lookup("new"), nil)
+	test.equal(pulls, 0, "without sync it stays offline")
+	registry:sync()
+	test.truthy(registry:lookup("a"))
+	test.equal(pulls, 0, "the copy is new enough")
+	test.truthy(registry:lookup("new"))
+	test.equal(registry:lookup("other"), nil)
+	registry:sync(true)
+	test.equal(pulls, 1)
+	fs.rmdir(dir)
+end)
+
 test.it("makes a copy once, and leaves nothing behind if that fails", function()
 	local clones = 0
 	const git = {

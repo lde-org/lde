@@ -1,4 +1,4 @@
-const luarocks = require("luarocks")
+const manifests = require("rocked.manifest")
 
 const registry = require("lde-core.fetch.registry")
 const rocksClient = require("lde-core.fetch.rocks")
@@ -14,8 +14,7 @@ local function suggestPackage(name, wasRock)
 		end
 	else
 		const manifest = rocksClient.getManifest()
-		const urls = manifest and luarocks.getRockspecUrls(manifest, name)
-		if urls and next(urls) then return "This package exists on luarocks: `lde add rocks:" .. name .. "`" end
+		if manifest and manifests.listBest(manifest, name)[1] then return "This package exists on luarocks: `lde add rocks:" .. name .. "`" end
 	end
 	return "Search available packages with: `lde search " .. name .. "`"
 end

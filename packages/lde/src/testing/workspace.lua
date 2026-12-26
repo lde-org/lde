@@ -8,7 +8,7 @@ const coverage = require("lde.testing.coverage")
 const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
 const exchange = require("lde.testing.exchange")
-const findPackages = require("lde.testing.packages")
+const findPackages = require("lde.util.find-packages")
 const Report = require("lde.testing.report")
 const runTests = require("lde-core.testing")
 
@@ -84,7 +84,7 @@ end
 --- Does not return if a test failed.
 ---@param request lde.testing.Request
 local function runWorkspace(request)
-	const packages = findPackages(env.cwd())
+	const packages = findPackages(env.cwd(), true)
 	if #packages == 0 then
 		errors.raise("No packages with tests found", { hint = "Add tests/*.test.lua to a package to get started." })
 	end

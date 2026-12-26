@@ -24,8 +24,9 @@ const registry = {}
 ---@return string
 function registry.getRegistryDir() return getRegistry():getDir() end
 
---- Gets what is new. Does nothing if that was done a moment ago.
-function registry.syncRegistry() getRegistry():sync() end
+--- Gets what is new, if the local copy is old. If something is not in there, it looks for changes by itself.
+---@param isNewestNeeded boolean? # For commands which look for new versions.
+function registry.syncRegistry(isNewestNeeded) getRegistry():sync(isNewestNeeded) end
 
 ---@param name string
 ---@return lde.Portfile?

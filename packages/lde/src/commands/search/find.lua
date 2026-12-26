@@ -1,6 +1,6 @@
 --- Finds packages by a part of their name, description or tags.
 const fs = require("fs")
-const luarocks = require("luarocks")
+const manifests = require("rocked.manifest")
 const path = require("path")
 const semver = require("semver")
 
@@ -38,7 +38,7 @@ end
 ---@param into lde.search.Result[]
 local function searchRegistry(query, into)
 	-- Without a network, what is known from the last time is better than nothing.
-	pcall(registry.syncRegistry)
+	pcall(registry.syncRegistry, true)
 	const directory = path.join(registry.getRegistryDir(), "packages")
 	if not fs.isdir(directory) then return end
 	for file in fs.scan(directory, "**/*.json") do
@@ -88,7 +88,7 @@ end
 function finder.getLatest(result)
 	if not result.latest then
 		const manifest = result.isRock and rocksClient.getManifest() or nil
-		const best = manifest and luarocks.listBest(manifest, result.name)[1] or nil
+		const best = manifest and manifests.listBest(manifest, result.name)[1] or nil
 		result.latest = best?.version or ""
 	end
 	return result.latest or ""

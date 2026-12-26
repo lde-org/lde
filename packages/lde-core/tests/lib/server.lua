@@ -3,9 +3,10 @@ const curl = require("curl-sys")
 const fs = require("fs")
 
 ---@class tests.Server
+---@field fingerprints table<string, string?> # By URL.
 ---@field files table<string, string> # By URL.
 ---@field requests string[]
-const server = { files = {}, requests = {} }
+const server = { files = {}, requests = {}, fingerprints = {} }
 
 ---@param url string
 ---@return string content # A page about it if there is no such file, as real servers send.
@@ -28,6 +29,9 @@ curl.download = function(url, file)
 	const content, status = request(url)
 	return fs.write(file, content), nil, status
 end
+
+---@param url string
+curl.fingerprint = function(url) return server.fingerprints[url] end
 
 ---@class tests.Transfer
 ---@field url string

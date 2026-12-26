@@ -55,7 +55,7 @@ end
 ---@return string? hint
 local function fromRegistry(name, version, isOffline)
 	if not isOffline then
-		registry.syncRegistry()
+		registry.syncRegistry(version == "latest")
 	elseif not fs.exists(registry.getRegistryDir()) then
 		return nil, "offline: lde registry is not cached (run `lde x " .. name .. "` online once to cache it)"
 	end

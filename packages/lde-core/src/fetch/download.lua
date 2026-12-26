@@ -53,13 +53,14 @@ end
 ---@param url string
 ---@param file string
 ---@param onProgress curl.CurlProgressCallback?
+---@param timeout integer? # In seconds.
 ---@return boolean? isDone
 ---@return string? err
-function download.file(url, file, onProgress)
+function download.file(url, file, onProgress, timeout)
 	const part = partOf(file)
 	local err
 	for _ = 1, ATTEMPTS do
-		err = findError(curl().download(url, part, { timeout = TIMEOUT_SECONDS, progress = onProgress }))
+		err = findError(curl().download(url, part, { timeout = timeout or TIMEOUT_SECONDS, progress = onProgress }))
 		if not err then
 			err = moveIntoPlace(part, file)
 			return err == nil, err
