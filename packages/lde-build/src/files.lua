@@ -7,6 +7,8 @@ const path = require("path")
 
 --- A server which never ends its answer shall not stop the build forever.
 const FETCH_SECONDS = 120
+--- Servers have a bad moment now and then, and a build in CI would fail for that.
+const FETCH_ATTEMPTS = 3
 
 ---@class lde.build.Files
 ---@field outDir string
@@ -14,12 +16,25 @@ const FETCH_SECONDS = 120
 const Files = {}
 Files.__index = Files
 
+--- Asks again if there is no answer, or one which says that it is the server's fault. A 404 stays one.
+---@param url string
+---@return fetch.Response? response
+---@return string? err
+local function request(url)
+	local response, err ---@type fetch.Response?, string?
+	for _ = 1, FETCH_ATTEMPTS do
+		response, err = fetch(url, { timeout = FETCH_SECONDS })
+		if response and response.status < 500 and response.status ~= 429 then break end
+	end
+	return response, err
+end
+
 ---@param url string
 ---@return string
 function Files:fetch(url)
 	-- Anything else could be changed on the way, or is on this machine.
 	if type(url) ~= "string" or not url:find("^https://") then error("build:fetch only takes https URLs: " .. tostring(url), 0) end
-	const response, err = fetch(url, { timeout = FETCH_SECONDS })
+	const response, err = request(url)
 	if not response then error("failed to fetch " .. url .. ": " .. (err or "unknown error")) end
 	if not response.ok then error("failed to fetch " .. url .. ": HTTP " .. response.status) end
 	if not response.url:find("^https://") then error("failed to fetch " .. url .. ": it leads to " .. response.url, 0) end

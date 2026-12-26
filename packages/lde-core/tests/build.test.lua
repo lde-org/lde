@@ -318,3 +318,37 @@ test.it("a link takes the place of a directory, also if a library in it is loade
 	test.equal(fs.read(path.join(place, "init.lua")), "return 'new'")
 	test.equal(fs.islink(place), jit.os ~= "Windows")
 end)
+
+test.it("build:fetch asks again when a server has a bad moment, and never takes an error for the file", function()
+	const loaded = package.loaded --[[@as table<string, unknown>]]
+	const realFetch, realFiles = loaded.fetch, loaded["lde-build.files"]
+	local statuses, count = {}, 0 ---@type integer[], integer
+	---@param url string
+	loaded.fetch = function(url)
+		count += 1
+		const status = statuses[count] or 200
+		return { status = status, ok = status == 200, url = url, body = status == 200 and "the file" or "<Error/>" }
+	end
+	loaded["lde-build.files"] = nil
+	const files = require("lde-build.files")
+	loaded.fetch, loaded["lde-build.files"] = realFetch, realFiles
+
+	---@param answers integer[]
+	---@return boolean isDone
+	---@return string result
+	---@return integer requests
+	local function fetch(answers)
+		statuses, count = answers, 0
+		const isDone, result = pcall(files.fetch, {} --[[@as unknown]] --[[@as lde.build.Files]], "https://example.com/a.h")
+		return isDone, tostring(result), count
+	end
+	test.deepEqual({ fetch({ 503, 429 }) }, { true, "the file", 3 })
+	const isDone, err, requests = fetch({ 503, 503, 503 })
+	test.falsy(isDone)
+	test.includes(err, "HTTP 503")
+	test.equal(requests, 3)
+	const isFound, missing, asked = fetch({ 404 })
+	test.falsy(isFound)
+	test.includes(missing, "HTTP 404")
+	test.equal(asked, 1)
+end)
