@@ -16,10 +16,12 @@ const Conflicts = {}
 Conflicts.__index = Conflicts
 
 --- Some, like luaossl, load themselves once more to stay in memory. A program cannot be loaded like that.
+--- What asks for `lde_sym`, the one function a program of lde exports, is made to be in one.
 ---@param object string
 ---@return boolean
 local function asksForItsFile(object)
 	const content = fs.read(object) or ""
+	if content:find("lde_sym\0", 1, true) then return false end
 	return content:find("\0dladdr\0", 1, true) ~= nil or content:find("\0_dladdr\0", 1, true) ~= nil
 end
 

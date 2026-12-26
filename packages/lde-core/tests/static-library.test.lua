@@ -78,7 +78,9 @@ test.it("of two libraries with a function of the same name, only one is linked",
 	add("b", "int lde_same(void) { return 2; }")
 	add("c", "static int lde_own(void) { return 3; } int lde_c(void) { return lde_own(); }")
 	add("d", "int luaL_setfuncs(void) { return 4; }")
-	if jit.os ~= "Windows" then add("e", "int dladdr(void *, void *); int lde_e(void) { return dladdr(0, 0); }") end
+	if jit.os ~= "Windows" then add("e", "int dladdr(void *, void *); int lde_e(void) { return dladdr(0, 0); }")
+		add("f", "int dladdr(void *, void *); const char *lde_f(void) { return dladdr(0, 0) ? 0 : \"lde_sym\"; }")
+	end
 
 	const collected = collect(package)
 	const reasons = {} ---@type table<string, string>
@@ -88,6 +90,7 @@ test.it("of two libraries with a function of the same name, only one is linked",
 	test.equal(reasons.c, nil, "what is static belongs to one file")
 	test.includes(reasons.d or "", "so does LuaJIT")
 	if jit.os ~= "Windows" then test.includes(reasons.e or "", "the file it is in") end
+	test.equal(reasons.f, nil, "it knows what a program of lde is like")
 	test.equal(#collected.shared, #collected.fellBack)
 end)
 
