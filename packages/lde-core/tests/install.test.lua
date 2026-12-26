@@ -132,6 +132,35 @@ test.it("each package means its own directory with a path, also when it is in th
 	test.truthy(hasInstalled(dir, "shared"))
 end)
 
+test.it("a package with a path may ask for something else, and the lockfile does not hold it back", function()
+	const source = project.write("moving", { ["lde.json"] = { name = "moving", version = "0.1.0" }, ["src/init.lua"] = "return 1" })
+	const first = repository(source)
+	const middle = project.write("middle", { ["src/init.lua"] = "" })
+	---@param commit string?
+	---@param extra table<string, unknown>?
+	local function ask(commit, extra)
+		fs.write(path.join(middle, "lde.json"), json.encode({
+			name = "middle", version = "0.1.0", dependencies = { moving = { git = source, commit = commit } }, devDependencies = extra,
+		}))
+	end
+	ask(nil)
+	const package, dir = project.create("holding", { dependencies = { middle = { path = "../middle" } } })
+	install.dependencies(package)
+	fs.write(path.join(source, "src", "init.lua"), "return 2")
+	const second = repository(source)
+
+	ask(nil, { something = { path = "../nowhere" } })
+	install.dependencies(package)
+	test.equal(readLock(dir).moving?.commit, first, "what only its own tests need changes nothing")
+
+	fs.write(path.join(middle, "lde.json"), json.encode({
+		name = "middle", version = "0.1.0", dependencies = { moving = { git = source, features = { "more" } } },
+	}))
+	test.falsy(pcall(install.dependencies, package, { isLocked = true }), "--locked says that it is outdated")
+	install.dependencies(package)
+	test.equal(readLock(dir).moving?.commit, second)
+end)
+
 test.it("optional dependencies are only there if a feature needs them", function()
 	for _, name in ipairs({ "linux-only", "android-only", "extra" }) do project.create(name) end
 	project.create("choosing", {
