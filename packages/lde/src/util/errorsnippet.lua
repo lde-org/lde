@@ -13,6 +13,9 @@ const errorsnippet = {}
 --- Lines to show before and after the one with the error.
 const CONTEXT = 2
 
+--- For `error("")`.
+const NO_MESSAGE = "The program failed and gave no reason"
+
 const ASSERTIONS = {
 	"greaterEqual", "lessEqual", "notEqual", "deepEqual", "includes", "truthy", "falsy", "greater", "less", "match", "equal",
 }
@@ -88,7 +91,7 @@ function errorsnippet.printRunError(err, source)
 	-- What the program printed comes before.
 	io.stdout:flush()
 	const column = printSnippet(location, "", io.stderr)
-	console.error(location.message)
+	console.error(location.message ~= "" and location.message or NO_MESSAGE)
 	io.stderr:write("  at ", console.path(location.file), ":", location.line, column and ":" .. column or "", "\n")
 	const hint = moduleHint(location.message, source.dir)
 	if hint then console.hint(hint) end
@@ -99,9 +102,11 @@ end
 ---@param err unknown
 ---@param source lde.ErrorSource
 function errorsnippet.raise(err, source)
-	const message = err ~= nil and tostring(err) or "Script exited with a non-zero exit code"
+	-- `error()` without anything is how some end, like busted: they have said it all.
+	if err == nil then os.exit(1) end
+	const message = tostring(err)
 	if errorsnippet.printRunError(message, source) then os.exit(1) end
-	errors.raise(message)
+	errors.raise(message ~= "" and message or NO_MESSAGE)
 end
 
 return errorsnippet
