@@ -151,6 +151,49 @@ if build:feature("web") then
 end
 ```
 
+## JavaScript
+
+`require("web")` reaches everything a page has. `web.window` is the one of JavaScript, and what comes from
+it is used like in Lua:
+
+```lua
+local web = require("web")
+
+web.window.document.title = "Example"
+local canvas = web.window.document:createElement("canvas")
+canvas:addEventListener("click", function(event) print(event.clientX) end)
+local url = web.new(web.window.URL, "https://example.com/some/page")
+local response = web.await(web.window.fetch("data.json"))
+```
+
+Numbers, strings, booleans, functions, `nil` and tables become what they are in JavaScript, and an
+exception is an error. Everything else is an object, whose lists start at 0. `web.await` lets go of the
+page like `web.poll` does. In a worker, `web.window` has what there is in one, so no `document`.
+
+This looks up every name when it is used, which takes about a microsecond. Declare what is called often
+once, like a function of C. That is as fast as one:
+
+```lua
+local now = web.define("performance.now", {}, "double")
+local getContext = web.define(".getContext", { "string" }, "object") -- A method: getContext(canvas, "2d")
+local clamp = web.define("(x) => Math.min(Math.max(x, 0), 1)", { "double" }, "double")
+```
+
+| Type | In Lua |
+| --- | --- |
+| `int`, `uint`, `float`, `double` | A number |
+| `int64` | A 64-bit integer, a `BigInt` in JavaScript |
+| `bool`, `string` | The same |
+| `object`, `function` | An object of the page, a table or a function. `nil` is `undefined` |
+| `pointer` | Any pointer. JavaScript has its address |
+| `void` | Returns nothing |
+
+JavaScript written there can use the memory of the app: `memory.u8`, `i16`, `i32`, `f32` and `f64` are
+typed arrays of all of it. Read them anew in each call, as they change when memory grows.
+`memory.string(pointer, size)` makes a string.
+
+A server which forbids `eval` with a `Content-Security-Policy` also forbids JavaScript as text.
+
 ## Without a window library
 
 `require("web")` has what `winit` is made of:
