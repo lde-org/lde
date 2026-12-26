@@ -94,6 +94,18 @@ function target.write(package, nodes, isAddition)
 	fs.write(path.join(package:getModulesDir(), INSTALLED_FILE), hash .. "\n" .. table.concat(manifests, "\n") .. "\n")
 end
 
+--- Adds to what `removeOthers` knows. An install that fails has put some of it there already.
+---@param package lde.Package
+---@param nodes lde.install.Node[]
+function target.remember(package, nodes)
+	const file = path.join(package:getModulesDir(), RUNTIME_FILE)
+	const known, names = fs.read(file) or "", {} ---@type string, string[]
+	for _, node in ipairs(nodes) do
+		if node.isWanted then names[#names + 1] = node.alias .. "\n" end
+	end
+	fs.write(file, known .. table.concat(names))
+end
+
 --- Removes what the package does not need any more, or not for this target. It would become a part of each bundle.
 ---@param package lde.Package
 ---@param nodes lde.install.Node[]

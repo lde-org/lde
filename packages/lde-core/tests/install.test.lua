@@ -221,6 +221,20 @@ test.it("a failed build leaves no lock behind, and the lockfile as it was", func
 	test.truthy(hasInstalled(dir, "slow"))
 end)
 
+test.it("what a failed install has put into target/ leaves with the next one", function()
+	project.create("leaving", {})
+	project.create("failing", {}, { ["build.lua"] = "error('no')" })
+	const package, dir = project.create("half-installed", {
+		dependencies = { leaving = { path = "../leaving" }, failing = { path = "../failing" } },
+	})
+	test.falsy(pcall(install.dependencies, package))
+	const place = path.join(dir, "target", "leaving")
+	test.truthy(fs.exists(place), "it is there after the failure")
+	fs.write(path.join(dir, "lde.json"), '{ "name": "half-installed", "version": "0.1.0", "dependencies": {} }')
+	install.dependencies(assert(require("lde-core.package").open(dir)))
+	test.falsy(fs.exists(place))
+end)
+
 test.it("installs rocks with their dependencies, and reports all which are not there", function()
 	project.write("home", { ["luarocks-manifest.raw"] = [[
 repository = {

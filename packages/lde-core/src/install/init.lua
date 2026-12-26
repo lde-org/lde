@@ -100,6 +100,7 @@ local function run(package, dependencies, enabled, options, isAddition)
 	timings.finish(timing)
 	if not isDone then graph:abort() end
 	progress.clear()
+	if not isAddition then target.remember(package, graph.nodes) end
 	if not isDone then error(err, 0) end
 	reportFailures(graph)
 
