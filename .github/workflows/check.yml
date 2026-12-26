@@ -1,0 +1,37 @@
+name: Check
+
+# Types and the hierarchy of the code. It needs no build, so it is done long before the tests are.
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "tools/**"
+      - "lye.json"
+      - ".github/workflows/check.yml"
+
+env:
+  LYE_VERSION: v0.2.4
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: lde-org/setup-lde@master
+        with:
+          version: nightly
+      - name: Install lye
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/lye" "https://github.com/lye-org/lye/releases/download/$LYE_VERSION/lye-linux-x86-64"
+          chmod +x "$RUNNER_TEMP/bin/lye"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Layers
+        run: lde -C tools run
+      - name: Types
+        run: lye check packages tools

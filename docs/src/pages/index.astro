@@ -8,10 +8,10 @@ const release = (await blogNewestFirst()).find((post) => post.data.tags?.include
 
 // What `lde compile` prints for each, and what comes out of it.
 const targets = [
-	{ name: "Linux", id: "linux-x86-64", blue: "--f3", output: "Executable created: hello", note: "One file. Hello world is 664 KB, with LuaJIT inside. Also for ARM64." },
-	{ name: "Windows", id: "windows-x86-64", blue: "--f4", output: "Executable created: hello.exe", note: "One .exe for x86-64 or ARM64. Nobody who runs it has to install anything." },
-	{ name: "macOS", id: "macos-aarch64", blue: "--f5", output: "Executable created: hello", note: "For Apple silicon and Intel." },
-	{ name: "FreeBSD", id: "freebsd-x86-64", blue: "--f6", output: "Executable created: hello", note: "For x86-64 and ARM64." },
+	{ name: "Linux", id: "linux-x86-64", blue: "--f3", output: "✓ Compiled hello", note: "One file. Hello world is 664 KB, with LuaJIT inside. Also for ARM64." },
+	{ name: "Windows", id: "windows-x86-64", blue: "--f4", output: "✓ Compiled hello.exe", note: "One .exe for x86-64 or ARM64. Nobody who runs it has to install anything." },
+	{ name: "macOS", id: "macos-aarch64", blue: "--f5", output: "✓ Compiled hello", note: "For Apple silicon and Intel." },
+	{ name: "FreeBSD", id: "freebsd-x86-64", blue: "--f6", output: "✓ Compiled hello", note: "For x86-64 and ARM64." },
 	{ name: "Android", id: "android-aarch64-apk", blue: "--f5", output: "APK created: hello.apk", note: "An app that starts at 353 KB, or a bundle for the Play Store." },
 	{ name: "iOS", id: "ios-aarch64-app", blue: "--f4", output: "App created: hello.app", note: "An app for iPhone and iPad. Building it needs a Mac with Xcode." },
 	{ name: "Web", id: "web", blue: "--f3", output: "Web app created: hello", note: "A folder for any web host. Hello world is 511 KB compressed, and people can install it like an app." },
@@ -26,7 +26,7 @@ const tools = [
 		note: "From lde and LuaRocks, locked, and kept in your project.",
 		output: `<i>$ </i><b>lde add rocks:lpeg rocks:inspect</b>
 Added luarocks dependency: lpeg
-Added luarocks dependency: inspect
+<span class="g">+</span> inspect  <span class="d">luarocks</span>
 
 <i>$ </i><b>lde tree</b>
 app
@@ -50,14 +50,11 @@ app
 		name: "Tests",
 		note: "A built-in test runner, with coverage.",
 		output: `<i>$ </i><b>lde test --coverage</b>
-  greet.test.lua
-  <span class="g">✓</span> greets by name <span class="d">(0ms)</span>
-  <span class="g">✓</span> says goodbye <span class="d">(0ms)</span>
+<span class="g">✓</span> greet.test.lua  <span class="d">2 tests</span>
 
-Tests:  <span class="g">2 passed</span>, 2 total
+<span class="g">✓</span> 2 passed  <span class="d">3 ms</span>
 
-  Coverage
-  src/init.lua          4/4 lines  <span class="g">100.0%</span>`,
+<span class="g">100.0%</span>  <span class="d">4 / 4 lines</span>  src/init.lua`,
 	},
 	{
 		id: "profiler",
@@ -93,16 +90,16 @@ re         6.8 KB (6.1%)`,
 ];
 
 const session = `<i>$ </i><b>lde add rocks:inspect</b>
-Added luarocks dependency: inspect
+<span class="g">+</span> inspect  <span class="d">luarocks</span>
 
 <i>$ </i><b>lde run</b>
 { "Hello", "from", "Lua" }
 
 <i>$ </i><b>lde compile</b>
-Executable created: hello
+<span class="g">✓</span> Compiled hello  <span class="d">664.0 KB</span>
 
 <i>$ </i><b>lde run --target web</b>
-App at http://localhost:8080`;
+<span class="g">✓</span> Running at http://localhost:8080`;
 ---
 
 <Layout overlayNav>
