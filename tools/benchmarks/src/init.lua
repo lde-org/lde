@@ -76,6 +76,8 @@ local function row(words)
 	print(table.concat(cells))
 end
 
+-- It takes minutes, also if a file or a pipe gets the output.
+io.stdout:setvbuf("line")
 const titles = { "" } ---@type string[]
 for _, case in ipairs(CASES) do titles[#titles + 1] = case.label end
 print("The median of all runs, and the most memory:")

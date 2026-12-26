@@ -112,6 +112,8 @@ local function main(words)
 	if counts.worse > 0 then os.exit(1) end
 end
 
+-- It takes minutes, also if a file or a pipe gets the output.
+io.stdout:setvbuf("line")
 const isDone, err = pcall(main, { ... })
 if not isDone then
 	io.stderr:write(tostring(err), "\n")
