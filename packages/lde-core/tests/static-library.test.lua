@@ -1,5 +1,6 @@
 const test = require("lde-test")
 const fs = require("fs")
+const errors = require("lde-core.base.error")
 const path = require("path")
 const process = require("process")
 const sea = require("sea")
@@ -90,6 +91,16 @@ test.it("of two libraries with a function of the same name, only one is linked",
 	test.equal(#collected.shared, #collected.fellBack)
 end)
 
+test.it("does not take along a library of another architecture", function()
+	const package, outputDir = create("foreign-library", "one." .. EXTENSION, {})
+	fs.write(path.join(outputDir, "one." .. EXTENSION), elf(62))
+	target.set(assert(sea.getTarget("linux-aarch64")))
+	const isDone, err = pcall(collect, package)
+	target.set(nil)
+	test.falsy(isDone)
+	test.includes(errors.message(err) or "", "was built for x86_64, not aarch64")
+end)
+
 test.it("refuses objects of another architecture", function()
 	const package, outputDir = create("foreign", "one." .. EXTENSION, {})
 	staticLibrary.writeMeta(outputDir, "one." .. EXTENSION, { objects = { "one.o" }, libs = {}, libdirs = {} })
@@ -101,7 +112,11 @@ test.it("refuses objects of another architecture", function()
 		["COFF x86"] = "\100\134", ["COFF arm"] = "\100\170",
 	}
 	const isDone, err = pcall(function()
+		const library = path.join(outputDir, "one." .. EXTENSION)
+		const real = assert(fs.read(library))
 		for name, content in pairs(objects) do
+			-- What cannot be linked is taken along, so that one has to be right.
+			fs.write(library, name:find("arm") and real or elf(183))
 			fs.write(path.join(outputDir, "one.o"), content)
 			reasons[name] = collect(package).fellBack[1]?.reason or "none"
 		end

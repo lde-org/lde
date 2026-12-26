@@ -102,11 +102,17 @@ local function addMissing(list, isListed, values)
 end
 
 --- iOS and browsers load no code while a program runs, so there a library that cannot be linked is of no use.
+---@return boolean
+local function needsAllLinked()
+	const wanted = target.get()
+	return wanted ~= nil and (wanted.ios ~= nil and wanted.ios ~= false or wanted.kind == "web")
+end
+
 ---@param package lde.Package
 ---@param collected lde.staticlib.Collected
 local function requireAllLinked(package, collected)
 	const wanted = target.get()
-	if not wanted or not (wanted.ios or wanted.kind == "web") or #collected.fellBack == 0 then return end
+	if not wanted or not needsAllLinked() or #collected.fellBack == 0 then return end
 	const details = {} ---@type string[]
 	for index, library in ipairs(collected.fellBack) do
 		details[index] = "'" .. library.name .. "' (" .. library.reason .. ")"
@@ -136,6 +142,11 @@ function staticlib.collect(package, files)
 			end
 			collected.artifacts[#collected.artifacts + 1] = describe(file, exports)
 		else
+			-- It is taken along as it is, and could never be loaded.
+			const actual = architecture.read(file.path)
+			if actual and actual ~= wanted and not needsAllLinked() then
+				errors.raise(("The library '%s' was built for %s, not %s"):format(file.name, actual, wanted), { hint = "It is at " .. file.path })
+			end
 			collected.shared[#collected.shared + 1] = { name = file.name, path = file.path }
 			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = conflict or exports --[[@as string]] }
 		end

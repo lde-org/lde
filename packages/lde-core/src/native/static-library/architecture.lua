@@ -12,17 +12,14 @@ const COFF = {
 	[0x14c] = "x86", [0x1c0] = "arm", [0x1c4] = "arm", [0x8664] = "x86_64", [0xaa64] = "aarch64", [0x200] = "ia64",
 } ---@type table<integer, string>
 
---- Where the number of the processor is in a Mach-O file, by how the file starts: for one processor or for several,
---- with both byte orders.
+--- Where the number of the processor is in a Mach-O file, by how the file starts: with both byte orders. A file for
+--- several processors counts as unknown.
 ---@type table<string, { at: integer, isBigEndian: boolean }>
 const MACHO_STARTS = {
 	["\xce\xfa\xed\xfe"] = { at = 5, isBigEndian = false },
 	["\xcf\xfa\xed\xfe"] = { at = 5, isBigEndian = false },
 	["\xfe\xed\xfa\xce"] = { at = 5, isBigEndian = true },
 	["\xfe\xed\xfa\xcf"] = { at = 5, isBigEndian = true },
-	["\xca\xfe\xba\xbe"] = { at = 9, isBigEndian = true },
-	["\xca\xfe\xba\xbf"] = { at = 9, isBigEndian = true },
-	["\xbe\xba\xfe\xca"] = { at = 9, isBigEndian = false },
 }
 
 const ALIASES = { ["x86-64"] = "x86_64", amd64 = "x86_64", arm64 = "aarch64" } ---@type table<string, string>
