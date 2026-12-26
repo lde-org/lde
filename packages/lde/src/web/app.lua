@@ -6,7 +6,7 @@ const path = require("path")
 const compile = require("lde-core.compile")
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
-const moduleHint = require("lde.util.module-hint")
+const errorsnippet = require("lde.util.errorsnippet")
 const Server = require("lde.web.server")
 
 const DEFAULT_PORT = 8080
@@ -23,16 +23,15 @@ end
 --- The app has its modules as <name>/X.lua. The user has them as src/X.lua.
 ---@param pkg lde.Package
 ---@param message string
----@return string
+---@return lde.ErrorDescription
 local function describeError(pkg, message)
 	const prefix = pkg:getName() .. "/"
-	const hint = moduleHint(message, pkg:getDir())
 	const described = message:gsub("%f[%w_%-./]%.?/?([%w_%-./]+%.lua):", function(file)
 		if file:sub(1, #prefix) ~= prefix then return nil end
 		const relative = file:sub(#prefix + 1)
 		return fs.exists(path.join(pkg:getSrcDir(), relative)) and path.join("src", relative) .. ":" or nil
 	end)
-	return hint and described .. "\nhint: " .. hint or described
+	return errorsnippet.describe(described, { dir = pkg:getDir(), pkg = pkg })
 end
 
 --- Watches the sources of the app and of the packages next to it.

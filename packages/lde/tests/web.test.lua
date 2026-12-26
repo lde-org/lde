@@ -1,6 +1,7 @@
 const test = require("lde-test")
 
 const ffi = require("ffi")
+const json = require("lde-core.base.json")
 const project = require("tests.lib.project")
 
 const Server = require("lde.web.server")
@@ -40,7 +41,14 @@ local function request(server, ...)
 	return answer
 end
 
-const server = Server.new({ port = 18231, isExact = false, dir = dir, describe = tostring })
+---@param message string
+---@return lde.ErrorDescription
+local function describe(message)
+	if message ~= "broken" then return { message = message } end
+	return { message = "it is broken", place = "src/init.lua:3", snippet = "\27[90m3 │\27[0m work()\n" }
+end
+
+const server = Server.new({ port = 18231, isExact = false, dir = dir, describe = describe })
 
 test.it("answers with the page, and with its own script in it", function()
 	const answer = request(server, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -63,6 +71,14 @@ test.it("only files of the app are there", function()
 	test.includes(request(server, "PUT / HTTP/1.1\r\n\r\n"), "HTTP/1.1 405")
 end)
 
+test.it("the page gets to know more about an error than it knew", function()
+	const body = '[["log","hello"],["error","something else"],["error","broken"]]'
+	const answer = request(server, "POST /.lde/print HTTP/1.1\r\nContent-Length: " .. #body .. "\r\n\r\n" .. body)
+	const failures = json.decode('{"list":' .. (answer:match("\r\n\r\n(.*)$") or "") .. "}")?.list --[[@as table<string, string>[]?]]
+	test.equal(#assert(failures), 1)
+	test.match(assert(assert(failures)[1]), { raw = "broken", message = "it is broken", place = "src/init.lua:3", snippet = "3 │ work()\n" })
+end)
+
 test.it("pages are told when a build fails", function()
 	server:fail("line 1:\nbroken")
 	const answer = request(server, "GET /.lde/events HTTP/1.1\r\n\r\n")
@@ -70,7 +86,7 @@ test.it("pages are told when a build fails", function()
 end)
 
 test.it("a port in use is not taken twice", function()
-	const other = Server.new({ port = server.port, isExact = false, dir = dir, describe = tostring })
+	const other = Server.new({ port = server.port, isExact = false, dir = dir, describe = describe })
 	test.notEqual(other.port, server.port)
-	test.equal(pcall(Server.new, { port = server.port, isExact = true, dir = dir, describe = tostring }), false)
+	test.equal(pcall(Server.new, { port = server.port, isExact = true, dir = dir, describe = describe }), false)
 end)

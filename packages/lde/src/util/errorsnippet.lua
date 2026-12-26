@@ -44,25 +44,52 @@ end
 
 ---@param location lde.ErrorLocation
 ---@param indent string
----@param stream file*
+---@return string # Empty if the file was not found.
 ---@return integer? column
-local function printSnippet(location, indent, stream)
+local function formatSnippet(location, indent)
 	const lines = location.lines
 	const failing = lines and lines[location.line]
-	if not lines or not failing then return location.column end
+	if not lines or not failing then return "", location.column end
 
 	local column, length = location.column, 1
 	if not column then column, length = findCulprit(expandTabs(failing), location.message) end ---@cast column -nil
 	const last = math.min(#lines, location.line + CONTEXT)
 	const width = #tostring(last)
+	const out = {} ---@type string[]
 	for number = math.max(1, location.line - CONTEXT), last do
-		stream:write(indent, ansi.colorize("gray", ("%" .. width .. "d │ "):format(number)), highlight(expandTabs(assert(lines[number]))), "\n")
+		out[#out + 1] = indent .. ansi.colorize("gray", ("%" .. width .. "d │ "):format(number))
+			.. highlight(expandTabs(assert(lines[number]))) .. "\n"
 		if number == location.line then
-			stream:write(indent, ansi.colorize("gray", (" "):rep(width) .. " │ "), (" "):rep(column - 1),
-				ansi.colorize("red", ("^"):rep(length)), "\n")
+			out[#out + 1] = indent .. ansi.colorize("gray", (" "):rep(width) .. " │ ") .. (" "):rep(column - 1)
+				.. ansi.colorize("red", ("^"):rep(length)) .. "\n"
 		end
 	end
-	return column
+	return table.concat(out), column
+end
+
+--- What is known about an error, for those who show it in another place than the terminal.
+---@class lde.ErrorDescription
+---@field message string
+---@field place string? # The file and the line.
+---@field snippet string? # With colors.
+---@field hint string?
+---@field trace string?
+
+---@param err string # May have a traceback.
+---@param source lde.ErrorSource
+---@return lde.ErrorDescription
+function errorsnippet.describe(err, source)
+	const text, trace = err:match("^(.-)\n(stack traceback:.*)$")
+	const location = locate(text or err, source)
+	if not location then return { message = text or err, trace = trace } end
+	const snippet, column = formatSnippet(location, "")
+	const prefix = source.dir .. path.separator
+	const file = location.file:sub(1, #prefix) == prefix and location.file:sub(#prefix + 1) or location.file
+	return {
+		message = location.message ~= "" and location.message or NO_MESSAGE,
+		place = file .. ":" .. location.line .. (column and ":" .. column or ""),
+		snippet = snippet ~= "" and snippet or nil, hint = moduleHint(location.message, source.dir), trace = trace,
+	}
 end
 
 --- Prints why a test failed, and where. Returns false, and prints nothing, if the error has no position.
@@ -77,7 +104,7 @@ function errorsnippet.printError(packageDir, err, file)
 	const shown = location.file:sub(1, #prefix) == prefix and location.file:sub(#prefix + 1) or location.file
 	print("    " .. location.message)
 	print("    " .. ansi.colorize("gray", shown .. ":" .. location.line))
-	printSnippet(location, "    ", io.stdout)
+	io.stdout:write((formatSnippet(location, "    ")))
 	return true
 end
 
@@ -90,7 +117,8 @@ function errorsnippet.printRunError(err, source)
 	if not location then return false end
 	-- What the program printed comes before.
 	io.stdout:flush()
-	const column = printSnippet(location, "", io.stderr)
+	const snippet, column = formatSnippet(location, "")
+	io.stderr:write(snippet)
 	console.error(location.message ~= "" and location.message or NO_MESSAGE)
 	io.stderr:write("  at ", console.path(location.file), ":", location.line, column and ":" .. column or "", "\n")
 	const hint = moduleHint(location.message, source.dir)
