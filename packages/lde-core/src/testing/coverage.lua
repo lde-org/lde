@@ -5,7 +5,6 @@
 const ffi = require("ffi")
 const fs = require("fs")
 const path = require("path")
-const raw = require("lua-sys.raw")
 
 const findCodeLines = require("lde-core.testing.code-lines")
 
@@ -16,12 +15,18 @@ const MIN_SIZE = 1024
 
 const Bytes = ffi.typeof("uint8_t[?]") --[[@as fun(size: integer): ffi.array<ffi.uint8_t>]]
 const Address = ffi.typeof("uintptr_t")
-const Hook = ffi.typeof("lua_Hook")
 
 --- A byte for each line of a file: RUN or NOT_RUN. Longer than the file, or grown when it is not.
 ---@class lde.coverage.Lines
 ---@field bytes ffi.array<ffi.uint8_t>
 ---@field size integer
+
+--- What is used of the C API of LuaJIT, which lua-sys has no types for.
+---@interface lde.coverage.Raw
+---@field sethook fun(state: lua.raw.State, hook: unknown, mask: integer, count: integer): integer
+---@field getinfo fun(thread: lua.raw.State, what: string, info: unknown): integer
+---@field pushstring fun(thread: lua.raw.State, text: ffi.ptr<ffi.byte>)
+---@field ref fun(thread: lua.raw.State, index: integer): integer
 
 ---@class lde.CoverageFile
 ---@field file string
@@ -90,6 +95,8 @@ end
 ---@param state lua.State
 ---@param run fun()
 function Coverage:during(state, run)
+	const guest = assert(state.L, "the state is closed") --[[@as lua.raw.State]]
+	const raw = state.rt.raw --[[@as unknown]] --[[@as lde.coverage.Raw]]
 	const known = {} ---@type table<integer, lde.coverage.Lines | false>
 
 	---@param thread lua.raw.State
@@ -107,12 +114,13 @@ function Coverage:during(state, run)
 		end
 		if lines then mark(lines, info.currentline) end
 	end
-	const onLine = ffi.cast(Hook, hook)
+	-- lua-sys declares the type once there is a state.
+	const onLine = ffi.cast("lua_Hook", hook)
 
 	state:jitOff()
-	raw.sethook(state.L, onLine, LINE_EVENT, 0)
+	raw.sethook(guest, onLine, LINE_EVENT, 0)
 	const isDone, err = pcall(run)
-	raw.sethook(state.L, nil, 0, 0)
+	raw.sethook(guest, nil, 0, 0)
 	onLine:free()
 	if not isDone then error(err, 0) end
 end

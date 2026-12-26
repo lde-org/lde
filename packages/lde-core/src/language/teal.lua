@@ -43,7 +43,7 @@ end
 function teal.ensure()
 	if compile then return compile end
 	const dir = fetchCompiler()
-	const state = lua.new()
+	const state = lua:lde():new()
 	const guest = (state:globals() --[[@as { package: { path: string, cpath: string } }]]).package
 	guest.path, guest.cpath = path.join(dir, "?.lua"), ""
 	compile = state:load(COMPILE, "@lde-teal")

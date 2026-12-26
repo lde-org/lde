@@ -24,7 +24,7 @@ const runPackage = require("lde-core.run.package")
 ---@param package lde.Package
 ---@return lua.State
 local function newState(package)
-	const state = lua.new()
+	const state = lua:lde():new()
 	const guest = state:globals() --[[@as { package: { path: string, cpath: string } }]]
 	guest.package.path, guest.package.cpath = runPackage.getLuaPaths(package)
 	return state

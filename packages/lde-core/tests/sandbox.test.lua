@@ -256,7 +256,7 @@ test.it("a script that takes too much memory or time is stopped", function()
 	---@param code string
 	---@return string
 	local function fail(code)
-		const state = require("lua-sys").new()
+		const state = require("lua-sys"):lde():new()
 		const instance = require("lde-build.build").new({
 			manifest = { name = "slow", version = "1", authors = {} }, outDir = outDir, packageDir = outDir, compiler = "cc", target = "",
 			isWindows = false, features = {}, dependencies = {}, modulesDir = "", getLuajitDir = || -> "", request = || -> nil,

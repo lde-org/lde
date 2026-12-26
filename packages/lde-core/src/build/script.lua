@@ -224,7 +224,7 @@ function script.run(package, job)
 	if leftover then return false, "it cannot remove a link which leads out of its directory: " .. leftover end
 	if fs.isdir(package:getSrcDir()) then fs.copy(package:getSrcDir(), job.outDir) end
 
-	const state = require("lua-sys").new()
+	const state = require("lua-sys"):lde():new()
 	const isDone, err = pcall(function()
 		require("lde-build.guest").run(state --[[@as unknown]] --[[@as lde.build.GuestState]], instance, source, {
 			findModule = name -> findModule(job, package:getName(), name),

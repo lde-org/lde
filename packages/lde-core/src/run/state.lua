@@ -38,7 +38,7 @@ end
 local function createState(options)
 	const settings = options or {} ---@type lde.ExecuteOptions
 	const cleanup = enter(settings.cwd, settings.env)
-	const state = lua.new()
+	const state = lua:lde():new()
 	const globals = state:globals()
 	const guestPackage = globals.package --[[@as { path: string, cpath: string }]]
 	if settings.packagePath then guestPackage.path = settings.packagePath end
