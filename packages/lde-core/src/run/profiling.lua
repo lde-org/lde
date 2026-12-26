@@ -18,17 +18,17 @@ const profiling = {}
 ---@field memoryGraph string? # File for an HTML page of the memory over time.
 ---@field jit boolean? # Print which code could not be compiled, and why.
 
---- Programs run from target/<name>/, which says nothing to the user.
+--- Programs run from target/<name>/, which is made of src/.
 ---@param location string
 ---@return string
 local function shorten(location)
-	return (location:gsub("^target[/\\][^/\\]+[/\\]", ""))
+	return (location:gsub("^target([/\\])[^/\\]+[/\\]", "src%1"))
 end
 
 ---@param site luaprof.AbortSite
 local function printAbort(site)
 	print(("%s: %s at %s:%d - %s"):format(ansi.colorize("yellow", "jit"), ansi.colorize("red", "aborted"),
-		site.file, site.line, ansi.colorize("yellow", site.reason)))
+		shorten(console.path(site.file)), site.line, ansi.colorize("yellow", site.reason)))
 end
 
 --- Tells about code that could not be compiled while the program runs, without a summary at the end.

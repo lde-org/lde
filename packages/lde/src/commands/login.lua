@@ -1,28 +1,27 @@
 const ansi = require("ansi")
-const console = require("lde-core.base.console")
 
-const errors = require("lde-core.base.error")
 const auth = require("lde.github.auth")
-const browser = require("lde.util.browser")
+const console = require("lde-core.base.console")
+const openBrowser = require("lde.util.browser")
 
-local function login()
-	const session, err = auth.login({
-		onCode = function(device)
-			---@cast device lde.github.AuthDeviceCode
-			-- Show the code before launching the browser: an opener that waits
-			-- for the browser to exit must not hide the code or block polling.
-			console.info("Open " .. ansi.colorize("cyan", device.verificationUri) .. " and enter "
-				.. ansi.colorize("bold", device.userCode))
-			io.stdout:flush()
-			browser.open(device.verificationUri)
-		end,
-	})
+--- The code is shown before the browser starts, as some browsers only return when they are closed.
+---@param device lde.github.DeviceCode
+local function showCode(device)
+	console.info("Open " .. ansi.colorize("cyan", device.url) .. " and enter " .. ansi.colorize("bold", device.userCode))
+	io.stdout:flush()
+	openBrowser(device.url)
+end
 
-	if not session then
-		errors.raise(err or "GitHub login failed")
-	end ---@cast session -nil
-
+local function run()
+	const session = auth.login(showCode)
 	console.success("Logged in to GitHub", session.login)
 end
 
-return login
+---@type lde.Command
+return {
+	name = "login",
+	usage = "lde login",
+	summary = "Log in to GitHub",
+	description = "Log in to GitHub with the device flow. Required to publish packages.",
+	run = run,
+}

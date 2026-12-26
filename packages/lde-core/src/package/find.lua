@@ -10,6 +10,7 @@ const packages = require("lde-core.package")
 ---@return lde.Package?
 ---@return string? err
 local function findPackage(dir, name, rockspec)
+	if not fs.isdir(dir) then return nil, "There is no directory " .. dir end
 	-- Most of the time it is the directory itself. The scan below opens the manifest of every fixture.
 	const atRoot = packages.open(dir, rockspec)
 	if atRoot and atRoot:getName() == name then return atRoot end

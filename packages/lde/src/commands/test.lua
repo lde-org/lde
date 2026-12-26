@@ -48,7 +48,7 @@ local function testPackage(pkg, request)
 end
 
 ---@param args clap.Args
-local function test(args)
+local function run(args)
 	const isWatched = args:flag("watch")
 	const shardFile, shardResults, resultsFile = args:option("shard-file"), args:option("shard-results"), args:option("results")
 	const jobs = tonumber(args:option("jobs") or "") or nil
@@ -82,4 +82,24 @@ local function test(args)
 	end
 end
 
-return test
+---@type lde.Command
+return {
+	name = "test",
+	usage = "lde test [<filter>...]",
+	summary = "Run the tests",
+	description = "Run all *.test.lua files (Teal .tl tests are compiled first), or every package's tests when run outside a package.",
+	arguments = "<filter>  Optional glob patterns limiting which test files run",
+	options = {
+		{ name = "--watch", text = "Re-run tests on file changes" },
+		{ name = "--coverage", text = "Print a per-file line coverage report" },
+		{
+			name = "--json", value = "file",
+			text = "Also write the coverage report as JSON (default: coverage.json; implies --coverage)",
+		},
+		{
+			name = "--jobs", value = "n",
+			text = "Test files (and packages) to run at once (default: one per CPU, max 8; 1 disables)",
+		},
+	},
+	run = run,
+}

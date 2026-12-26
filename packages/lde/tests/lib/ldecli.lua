@@ -1,17 +1,20 @@
-const process = require("process")
+--- Runs lde as a user would.
+const ansi = require("ansi")
 const env = require("env")
+const process = require("process")
 
-local ldePath = assert(env.execPath())
+---@class tests.Result
+---@field isDone boolean
+---@field output string # What the user sees, without colors.
+---@field stdout string
+---@field stderr string
 
 ---@param args string[]
 ---@param cwd string?
----@param opts process.Options?
----@return boolean ok
----@return string out # stdout + stderr: what the user sees
----@return string stdout # for assertions about a specific stream
----@return string stderr
-return function(args, cwd, opts)
-	local code, stdout, stderr = process.exec(ldePath, args, { cwd = cwd, stdin = opts?.stdin })
-	stdout, stderr = stdout or "", stderr or ""
-	return code == 0, stdout .. stderr, stdout, stderr
+---@param options process.Options?
+---@return tests.Result
+return function(args, cwd, options)
+	const code, stdout, stderr = process.exec(assert(env.execPath()), args, { cwd = cwd, stdin = options?.stdin, env = options?.env })
+	const out, err = ansi.strip(stdout or ""), ansi.strip(stderr or "")
+	return { isDone = code == 0, output = out .. err, stdout = out, stderr = err }
 end

@@ -1,50 +1,47 @@
-const fs = require("fs")
-const scaffold = require("lde-core.scaffold")
-const console = require("lde-core.base.console")
-const path = require("path")
 const env = require("env")
+const fs = require("fs")
+const path = require("path")
 
 const errors = require("lde-core.base.error")
-local prompt = require("lde.util.prompt")
+const project = require("lde.util.new-project")
+const prompt = require("lde.util.prompt")
+
+---@param answer string
+---@return string? problem
+local function checkName(answer)
+	if answer:find("[%s/\\]") then return "a name has no spaces and no slashes" end
+	return fs.exists(answer) and "'" .. answer .. "' exists already" or nil
+end
 
 ---@param args clap.Args
-local function new(args)
-	const opts = prompt.takeScaffoldOptions(args)
+local function run(args)
+	const options = project.takeOptions(args)
 	local name = args:pop()
 	if not name then
 		if not prompt.isInteractive then errors.raise("Usage: lde new <name>") end
-		name = prompt.ask("Project name", nil, function(answer)
-			if answer:find("[%s/\\]") then return "a name has no spaces and no slashes" end
-			return fs.exists(answer) and "'" .. answer .. "' exists already" or nil
-		end)
-		if not name then os.exit(1) end
+		name = prompt.ask("Project name", nil, checkName)
 	end
-	opts.name = opts.name or path.basename(name)
-
-	-- A package named 'tests' would collide with the target/tests fixtures.
-	if opts.name == "tests" then
+	options.name = options.name or path.basename(name)
+	if options.name == "tests" then
 		errors.raise("The name 'tests' is reserved for the test fixtures directory; choose another project name")
 	end
-
-	if fs.exists(name) then
-		errors.raise("Directory " .. name .. " already exists")
-	end
-
+	if fs.exists(name) then errors.raise("Directory " .. name .. " already exists") end
 	const parent = path.dirname(name)
 	if parent ~= "" and parent ~= "." and not fs.isdir(parent) then
 		errors.raise("Cannot create '" .. name .. "': parent directory does not exist")
 	end
 
-	prompt.askScaffoldOptions(opts)
-	fs.mkdir(name)
-
-	const package = scaffold(path.resolve(env.cwd(), name), opts)
-	if package and opts.language then
-		prompt.ensureCompiler(opts.language)
-	end
-	console.success("Created " .. name, "cd " .. name .. " && lde run")
-
-	return package
+	project.askOptions(options)
+	project.create(path.resolve(env.cwd(), name), options, name, "cd " .. name .. " && lde run")
 end
 
-return new
+---@type lde.Command
+return {
+	name = "new",
+	usage = "lde new [<name>] [--type <blank|library>] [--language <lua|teal>] [--name <pkg>]",
+	summary = "Create a project",
+	description = "Create a new project directory with a package skeleton. Prompts interactively for the project name, type, language, and package name; flags skip the prompts.",
+	arguments = "<name>  Project name, also used as the directory name (prompted for when omitted)",
+	options = project.options,
+	run = run,
+}

@@ -37,6 +37,10 @@ function M.asObject(value)
 	return object
 end
 
+---@param value unknown
+---@return string?
+function M.asString(value) return type(value) == "string" and value or nil end
+
 --- What was decoded keeps the order of its keys, so a file somebody wrote by hand changes only where it was
 --- changed. Set fields of it with `setField`, as a plain assignment loses that.
 ---@param value unknown

@@ -1,37 +1,34 @@
+--- `lde init`. A module cannot be named `init`.
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
-const scaffold = require("lde-core.scaffold")
-const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
+const manifest = require("lde-core.package.manifest")
+const project = require("lde.util.new-project")
 const prompt = require("lde.util.prompt")
 
 ---@param args clap.Args
-local function init(args)
-	const opts = prompt.takeScaffoldOptions(args)
-	local dir = args:pop() or env.cwd()
+local function run(args)
+	const options = project.takeOptions(args)
+	const dir = path.resolve(env.cwd(), args:pop() or ".")
+	if fs.exists(manifest.pathIn(dir)) then errors.raise("Directory already contains lde.json: " .. dir) end
 
-	-- Fail fast before asking when this is already a project.
-	const configPath = path.join(dir, "lde.json")
-	if fs.exists(configPath) or fs.exists(path.join(dir, "lpm.json")) then
-		errors.raise("Directory already contains lde.json: " .. dir)
-	end
-
-	if not opts.name then
+	if not options.name then
 		const default = path.basename(dir)
-		opts.name = default
-		if prompt.isInteractive then opts.name = prompt.ask("Package name", default) or os.exit(1) end
+		options.name = prompt.isInteractive and prompt.ask("Package name", default) or default
 	end
-	prompt.askScaffoldOptions(opts)
-
-	const package = scaffold(dir, opts)
-	if package and opts.language then
-		prompt.ensureCompiler(opts.language)
-	end
-	console.success("Created " .. opts.name, "lde run")
-
-	return package
+	project.askOptions(options)
+	project.create(dir, options, options.name, "lde run")
 end
 
-return init
+---@type lde.Command
+return {
+	name = "init",
+	usage = "lde init [<path>] [--type <blank|library>] [--language <lua|teal>] [--name <pkg>]",
+	summary = "Make this directory a project",
+	description = "Initialize a directory as an lde project (defaults to the current directory). Prompts for project type, language, and package name interactively, unless flags are given.",
+	arguments = "<path>  Directory to initialize (default: current directory)",
+	options = project.options,
+	run = run,
+}

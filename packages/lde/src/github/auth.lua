@@ -1,113 +1,127 @@
--- GitHub OAuth device-flow login and token storage.
---
--- Device flow needs no client secret: the CLI only carries a public client ID
--- (github.clientId in ~/.lde/config.json or LDE_GITHUB_CLIENT_ID). Access
--- tokens are short-lived (about 8 hours); the refresh token lasts six months.
+--- Logs in to GitHub with a code which the user types there, the "device flow". This needs no secret. A token lasts
+--- some hours, and is exchanged for a new one for half a year.
+const env = require("env")
 
-const constants = require("lde.github.auth.constants")
-const flowModule = require("lde.github.auth.flow")
-const httpModule = require("lde.github.auth.http")
-const storeModule = require("lde.github.auth.store")
+const errors = require("lde-core.base.error")
+const getConfig = require("lde-core.home.config")
+const http = require("lde.github.http")
+const json = require("lde-core.base.json")
+const sessions = require("lde.github.session")
+const system = require("util.system")
 
----@class lde.github.AuthDeps
----@field fs table?
----@field path table?
----@field http (fun(opts: table): table?)? # injectable transport (a second return, when given, is the error)
----@field now (fun(): number)?
----@field sleep (fun(ms: number))?
----@field getConfig (fun(): { github: { clientId: string? }? })? # only github.clientId is read
----@field authPath (fun(): string)?
----@field userAgent string?
----@field getEnv (fun(name: string): string?)?
----@field defaultClientId string?
+const CLIENT_ID = "Ov23li0SXnUlPdSlV5nQ"
+const CODE_URL = "https://github.com/login/device/code"
+const TOKEN_URL = "https://github.com/login/oauth/access_token"
+const USER_URL = "https://api.github.com/user"
+const GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
-local auth = {}
+const auth = {}
 
-auth.DEFAULT_CLIENT_ID = constants.DEFAULT_CLIENT_ID
-auth.STORE_VERSION = constants.STORE_VERSION
-auth.EXPIRY_SKEW = constants.EXPIRY_SKEW
-auth.DEVICE_CODE_URL = constants.DEVICE_CODE_URL
-auth.TOKEN_URL = constants.TOKEN_URL
-auth.API_URL = constants.API_URL
+--- What the user has to type, and where.
+---@class lde.github.DeviceCode
+---@field url string
+---@field userCode string
 
----@param opts lde.github.AuthDeps?
----@return table # a bound auth instance
-function auth.new(opts)
-	opts = opts or {}
+---@return string
+local function getClientId()
+	const fromEnvironment = env.var("LDE_GITHUB_CLIENT_ID")
+	if fromEnvironment and fromEnvironment ~= "" then return fromEnvironment end
+	return getConfig().github?.clientId or CLIENT_ID
+end
 
-	local path = opts.path or require("path")
-	local fs = opts.fs or require("fs")
-	local http = opts.http or function(requestOpts)
-		---@cast requestOpts curl.CurlOptions
-		return require("curl-sys").request(requestOpts)
-	end
-	local now = opts.now or os.time
-	local sleep = opts.sleep or function(ms)
-		---@cast ms number
-		require("util.child-pool").sleep(ms)
-	end
-	local getConfig = opts.getConfig or (|| -> require("lde-core.home.config")())
-	local authPath = opts.authPath or (|| -> path.join(require("lde-core.home.dirs").getUserDir(), "auth.json"))
-	local userAgent = opts.userAgent or "lde/" .. require("lde-core.base.version")
-	local getEnv = opts.getEnv or os.getenv
-
-	local store = storeModule.new({
-		fs = fs,
-		path = path,
-		getConfig = getConfig,
-		authPath = authPath,
-		now = now,
-		expirySkew = constants.EXPIRY_SKEW,
-		storeVersion = constants.STORE_VERSION,
-		defaultClientId = opts.defaultClientId ~= nil and opts.defaultClientId or constants.DEFAULT_CLIENT_ID,
-		getEnv = getEnv
-	})
-	---@cast http fun(opts: table): table?
-	local httpClient = httpModule.new({ http = http, userAgent = userAgent, apiUrl = constants.API_URL })
-	local flow = flowModule.new({ store = store, http = httpClient, now = now, sleep = sleep, constants = constants })
-
-	local instance = {
-		isExpired = store.isExpired,
-		isRefreshExpired = store.isRefreshExpired,
-		load = store.load,
-		save = store.save,
-		clear = store.clear,
-		refresh = flow.refresh,
-		startDeviceFlow = flow.startDeviceFlow,
-		pollDeviceFlow = flow.pollDeviceFlow,
-		login = flow.login,
-		ensureValid = flow.ensureValid
+---@param data table<string, unknown> # The answer of GitHub.
+---@return lde.github.Session? # Nothing if there is no token in it.
+local function readSession(data)
+	const accessToken = json.asString(data.access_token)
+	if not accessToken or accessToken == "" then return nil end
+	const lifetime, refreshLifetime = tonumber(data.expires_in), tonumber(data.refresh_token_expires_in)
+	return {
+		accessToken = accessToken,
+		refreshToken = json.asString(data.refresh_token),
+		expiresAt = lifetime and os.time() + lifetime or nil,
+		refreshExpiresAt = refreshLifetime and os.time() + refreshLifetime or nil,
 	}
-	instance.needsRefresh = store.isExpired
-	return instance
 end
 
----@type table?
-local defaultInstance
-
-local function default()
-	if not defaultInstance then
-		defaultInstance = auth.new()
+--- Asks again and again until the user has typed the code.
+---@param deviceCode string
+---@param interval number # Seconds between two questions.
+---@param lifetime number # Of the code, in seconds.
+---@return lde.github.Session
+local function waitForToken(deviceCode, interval, lifetime)
+	const deadline = os.time() + lifetime
+	while os.time() < deadline do
+		system.sleep(interval * 1000)
+		const answer = http.postForm(TOKEN_URL, { client_id = getClientId(), device_code = deviceCode, grant_type = GRANT })
+		const session, state = readSession(answer.data), answer.data.error
+		if session then return session end
+		if state == "slow_down" then
+			interval += 5
+		elseif state == "access_denied" then
+			errors.raise("Authorization was denied.")
+		elseif state == "expired_token" then
+			break
+		elseif state ~= "authorization_pending" then
+			errors.raise("GitHub login failed: " .. (answer.error or json.asString(state) or "no token in the answer"))
+		end
 	end
-	return defaultInstance
+	errors.raise("The code was not entered in time; run `lde login` again.")
 end
 
-for _, name in ipairs({
-	"isExpired",
-	"isRefreshExpired",
-	"load",
-	"save",
-	"clear",
-	"refresh",
-	"startDeviceFlow",
-	"pollDeviceFlow",
-	"login",
-	"ensureValid",
-	"needsRefresh"
-}) do
-	auth[name] = function(...)
-		return default()[name](...)
+---@param show fun(device: lde.github.DeviceCode)
+---@return lde.github.Session
+function auth.login(show)
+	const answer = http.postForm(CODE_URL, { client_id = getClientId(), scope = "public_repo offline_access" })
+	const data = answer.data
+	const deviceCode, userCode = json.asString(data.device_code), json.asString(data.user_code)
+	const url = json.asString(data.verification_uri)
+	if answer.error or not deviceCode or not userCode or not url then
+		errors.raise("GitHub login failed: " .. (answer.error or json.asString(data.error) or "no code in the answer"))
 	end
+	show({ url = url, userCode = userCode })
+
+	const interval = math.max(1, tonumber(data.interval) or 5)
+	const session = waitForToken(deviceCode, interval, tonumber(data.expires_in) or 900)
+	const user = http.send("GET", USER_URL, { ["Authorization"] = "Bearer " .. session.accessToken })
+	if user.error then errors.raise("Could not read who you are on GitHub: " .. user.error) end
+	session.login, session.id = json.asString(user.data.login), tonumber(user.data.id)
+	sessions.save(session)
+	return session
+end
+
+--- Exchanges a token for a new one.
+---@param session lde.github.Session
+---@return lde.github.Session?
+---@return string? err
+function auth.refresh(session)
+	const refreshToken = session.refreshToken
+	if not refreshToken or refreshToken == "" or sessions.isOver(session.refreshExpiresAt) then
+		return nil, "Your GitHub session expired; run `lde login` again."
+	end
+	const answer = http.postForm(TOKEN_URL, {
+		client_id = getClientId(), grant_type = "refresh_token", refresh_token = refreshToken,
+	})
+	const fresh = readSession(answer.data)
+	if not fresh then
+		const reason = answer.error or json.asString(answer.data.error) or "no token in the answer"
+		return nil, "Could not refresh your GitHub session (" .. reason .. "); run `lde login` again."
+	end
+	fresh.login, fresh.id = session.login, session.id
+	fresh.refreshToken = fresh.refreshToken or refreshToken
+	fresh.refreshExpiresAt = fresh.refreshExpiresAt or session.refreshExpiresAt
+	sessions.save(fresh)
+	return fresh
+end
+
+--- The stored session, with a token which is still good.
+---@return lde.github.Session
+function auth.require()
+	const session, err = sessions.load()
+	if not session then errors.raise(err or "Not logged in to GitHub. Run `lde login` first.") end
+	if not sessions.isOver(session.expiresAt) then return session end
+	const fresh, refreshError = auth.refresh(session)
+	if not fresh then errors.raise(refreshError) end
+	return fresh
 end
 
 return auth

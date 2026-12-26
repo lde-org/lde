@@ -2,13 +2,13 @@ const ansi = require("ansi")
 const tui = require("tui")
 const env = require("env")
 const fs = require("fs")
-const json = require("json")
 const path = require("path")
 
 const measure = require("lde-core.bundle.bloat")
 const console = require("lde-core.base.console")
-const Package = require("lde-core.package")
+const project = require("lde.util.project")
 const errors = require("lde-core.base.error")
+const json = require("lde-core.base.json")
 const verbosity = require("lde-core.base.verbosity")
 const prompt = require("lde.util.prompt")
 
@@ -92,6 +92,10 @@ local function listRows(report, isExpanded)
 	---@param name string
 	---@param bytes number
 	---@param detail string
+	---@param name string
+	---@param bytes integer
+	---@param detail string
+	---@return string
 	local function row(name, bytes, detail)
 		return ("%s  %10s  %s  %s"):format(ansi.pad(name, width), format.bytes(bytes), share(bytes, report.totalBytes),
 			ansi.colorize("gray", detail))
@@ -138,96 +142,90 @@ end
 ---@param report lde.bloat.Report
 ---@param binaryPath string?
 ---@param binaryBytes number?
-local function jsonReport(report, binaryPath, binaryBytes)
-	const payload = {
+---@return string
+local function toJson(report, binaryPath, binaryBytes)
+	const entries = {} ---@type { name: string, bytes: number, isRoot: boolean, files: lde.bloat.File[] }[]
+	for index, entry in ipairs(report.entries) do
+		entries[index] = { name = entry.name, bytes = entry.bytes, isRoot = entry.isRoot, files = entry.files }
+	end
+	return json.encode({
 		name = report.rootName,
 		totalBytes = report.totalBytes,
 		luaFiles = report.luaFiles,
 		luaBytes = report.luaBytes,
 		nativeFiles = report.nativeFiles,
 		nativeBytes = report.nativeBytes,
-		entries = {},
-	}
-	if binaryBytes ~= nil then
-		payload.binary = binaryPath
-		payload.binaryBytes = binaryBytes
-		payload.overheadBytes = binaryBytes - report.totalBytes
-	end
-	for _, entry in ipairs(report.entries) do
-		const e = { name = entry.name, bytes = entry.bytes, isRoot = entry.isRoot, files = {} }
-		for _, file in ipairs(entry.files) do
-			e.files[#e.files + 1] = { name = file.name, kind = file.kind, bytes = file.bytes }
-		end
-		payload.entries[#payload.entries + 1] = e
-	end
-	return json.encode(payload)
+		entries = entries,
+		binary = binaryPath,
+		binaryBytes = binaryBytes,
+		overheadBytes = binaryBytes and binaryBytes - report.totalBytes or nil,
+	})
+end
+
+--- An option whose value may be left out.
+---@param args clap.Args
+---@param name string
+---@return boolean isGiven
+---@return string? value
+local function takeOptional(args, name)
+	const value = args:option(name)
+	return value ~= nil or args:flag(name), value
+end
+
+---@param pkg lde.Package
+---@param chosen string?
+---@return string file
+---@return number bytes
+local function findBinary(pkg, chosen)
+	const default = path.join(pkg:getDir(), pkg:getName()) .. (jit.os == "Windows" and ".exe" or "")
+	const file = chosen and path.resolve(env.cwd(), chosen) or default
+	const stat = fs.stat(file)
+	if not stat then
+		errors.raise("Binary not found: " .. file, {
+			hint = "Run `lde compile` first, or pass the path: lde bloat --binary <path>",
+		})
+	end ---@cast stat -nil
+	return file, tonumber(stat.size) or 0
 end
 
 ---@param args clap.Args
-local function bloat(args)
-	-- --binary/--json take an optional value: a bare flag gives the default, a value overrides.
-	local binaryPath = args:option("binary")
-	if not binaryPath and args:flag("binary") then
-		binaryPath = ""
-	end
+local function run(args)
+	const hasBinary, chosenBinary = takeOptional(args, "binary")
+	const isJson, jsonFile = takeOptional(args, "json")
+	const pkg = project.open()
+	if isJson and not jsonFile then verbosity.isVerbose, verbosity.isQuiet = false, true end
 
-	local jsonPath = args:option("json")
-	if not jsonPath and args:flag("json") then
-		jsonPath = ""
-	end
-
-	const pkg, err = Package.open()
-	if not pkg then
-		errors.raise(err)
-	end ---@cast pkg -nil
-
-	if jsonPath == "" then verbosity.isVerbose, verbosity.isQuiet = false, true end
 	const report = measure(pkg)
+	local binary, binaryBytes ---@type string?, number?
+	if hasBinary then binary, binaryBytes = findBinary(pkg, chosenBinary) end
 
-	local resolvedBinary
-	local binaryBytes
-	if binaryPath ~= nil then
-		local candidate
-		if binaryPath == "" then
-			candidate = path.join(pkg:getDir(), pkg:getName())
-			if jit.os == "Windows" then candidate = candidate .. ".exe" end
-		else
-			candidate = path.resolve(env.cwd(), binaryPath)
-		end
-		const stat = fs.stat(candidate)
-		if not stat then
-			errors.raise("Binary not found: " .. candidate, {
-				hint = "Run `lde compile` first, or pass the path: lde bloat --binary <path>",
-			})
-		end ---@cast stat -nil
-		resolvedBinary = candidate
-		binaryBytes = tonumber(stat.size) or 0
-	end
-
-	if jsonPath ~= nil then
-		local out = jsonReport(report, resolvedBinary, binaryBytes)
-		if jsonPath == "" then
-			io.write(out)
-		else
-			local target = path.resolve(env.cwd(), jsonPath)
-			if not fs.write(target, out) then
-				errors.raise("Failed to write report: " .. target)
-			end
-			console.success("Wrote " .. console.path(target))
-		end
-		return
-	end
-
-	if #report.entries == 0 then
+	if jsonFile then
+		const file = path.resolve(env.cwd(), jsonFile)
+		if not fs.write(file, toJson(report, binary, binaryBytes)) then errors.raise("Failed to write report: " .. file) end
+		console.success("Wrote " .. console.path(file))
+	elseif isJson then
+		io.write(toJson(report, binary, binaryBytes))
+	elseif #report.entries == 0 then
 		console.warning("Nothing was bundled, as target/ has no Lua modules. Is there code in src/?")
-		return
-	end
-	printSummary(report, resolvedBinary, binaryBytes)
-	if prompt.isInteractive then
-		browse(report)
 	else
+		printSummary(report, binary, binaryBytes)
+		if prompt.isInteractive then return browse(report) end
 		for _, row in ipairs(listRows(report, || -> true)) do print((row.text:gsub("%s+$", ""))) end
 	end
 end
 
-return bloat
+---@type lde.Command
+return {
+	name = "bloat",
+	usage = "lde bloat [--binary [<path>]] [--json [<path>]]",
+	summary = "Show what takes the space",
+	description = "Build the project and show what makes up the compiled bundle: a proportional bar and per-dependency, per-file sizes as a percentage of the total. Interactive in a terminal (↑/↓ select, enter expands a dependency).",
+	options = {
+		{
+			name = "--binary", value = "path",
+			text = "Also show the LuaJIT runtime share against a compiled executable (default: ./<name> from a previous lde compile)",
+		},
+		{ name = "--json", value = "path", text = "Print the report as JSON (default: stdout; a path writes to that file)" },
+	},
+	run = run,
+}

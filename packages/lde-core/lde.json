@@ -40,9 +40,7 @@
 		"lde-build": {
 			"path": "../lde-build"
 		},
-		"git2-sys": {
-			"version": "^0.2.0"
-		},
+		"git2-sys": { "path": "../../../git2-sys" },
 		"rocked": { "path": "../../../rocked" },
 		"luarocks": { "path": "../../../luarocks" },
 		"luaprof": { "path": "../../../luaprof" },

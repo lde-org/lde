@@ -41,7 +41,7 @@ local function parse(declared, packageName)
 	const definitions = {} ---@type table<string, lde.FeatureDefinition>
 	for flag, entries in pairs(declared) do
 		if flag == DEFAULT then continue end
-		if type(entries) ~= "table" or entries[1] == nil then
+		if type(entries) ~= "table" or entries[1] == nil and next(entries) ~= nil then
 			errors.raise(("Feature '%s' in %s must be a list, e.g. \"%s\": [\"dep\", \"%s.some.module\"]"):format(
 				flag, packageName, flag, packageName))
 		end

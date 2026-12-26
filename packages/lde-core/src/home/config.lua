@@ -12,12 +12,6 @@ const json = require("lde-core.base.json")
 
 const DEFAULT_REGISTRY = "https://github.com/lde-org/registry"
 
----@param value unknown
----@return string?
-local function asString(value)
-	return type(value) == "string" and value or nil
-end
-
 local config ---@type lde.global.Config?
 
 --- What is missing or wrong in the file is the default.
@@ -27,8 +21,8 @@ local function getConfig()
 	const settings = json.read(dirs.getConfigPath()) or {}
 	const github = json.asObject(settings.github)
 	const loaded = {
-		registry = asString(settings.registry) or DEFAULT_REGISTRY,
-		github = github and { clientId = asString(github.clientId), apiUrl = asString(github.apiUrl) } or nil,
+		registry = json.asString(settings.registry) or DEFAULT_REGISTRY,
+		github = github and { clientId = json.asString(github.clientId), apiUrl = json.asString(github.apiUrl) } or nil,
 	}
 	config = loaded
 	return loaded

@@ -1,10 +1,11 @@
 const errors = require("lde-core.base.error")
+const list = require("lde.cli.list")
+const options = require("lde.cli.options")
 
-const usage = require("lde.commands.usage")
-
--- __DIR_FLAGS__/__FILE_FLAGS__ are filled from usage.lua so the flag lists can't drift.
-
-local bash = [==[
+--- $DIRECTORIES and $FILES become the options whose value is one: completing these is what shells do best.
+--- For all else they ask `lde __complete`.
+const SCRIPTS = {
+	bash = [==[
 # lde shell completion for bash.
 # Source it from ~/.bashrc:  eval "$(lde completion bash)"
 
@@ -17,11 +18,11 @@ _lde() {
 
 	# Options that take a directory/file value: complete those directly.
 	case "$prev" in
-		__DIR_FLAGS__)
+		$DIRECTORIES)
 			COMPREPLY=( $(compgen -d -- "$cur") )
 			return 0
 			;;
-		__FILE_FLAGS__)
+		$FILES)
 			COMPREPLY=( $(compgen -f -- "$cur") )
 			return 0
 			;;
@@ -44,9 +45,9 @@ _lde() {
 }
 
 complete -F _lde lde
-]==]
+]==],
 
-local zsh = [==[
+	zsh = [==[
 #compdef lde
 # lde shell completion for zsh.
 # Source it from ~/.zshrc:  eval "$(lde completion zsh)"
@@ -56,11 +57,11 @@ _lde() {
 	local -a completions
 
 	case "${words[CURRENT-1]}" in
-		__DIR_FLAGS__)
+		$DIRECTORIES)
 			_files -/
 			return
 			;;
-		__FILE_FLAGS__)
+		$FILES)
 			_files
 			return
 			;;
@@ -81,9 +82,9 @@ _lde() {
 }
 
 compdef _lde lde
-]==]
+]==],
 
-local fish = [==[
+	fish = [==[
 # lde shell completion for fish.
 # Source it from config.fish:  lde completion fish | source
 
@@ -94,10 +95,10 @@ function __lde_complete
 	if test $n -ge 2
 		# Options that take a directory/file value: complete those directly.
 		switch $tokens[-1]
-			case __DIR_FLAGS__
+			case $DIRECTORIES
 				__fish_complete_directories
 				return
-			case __FILE_FLAGS__
+			case $FILES
 				__fish_complete_path
 				return
 		end
@@ -122,28 +123,51 @@ function __lde_complete
 end
 
 complete -c lde -f -a '(__lde_complete)'
-]==]
+]==],
+} ---@type table<string, string>
 
----@type table<string, string>
-local scripts = {
-	bash = bash:gsub("__DIR_FLAGS__", table.concat(usage.dirFlags, "|")):gsub("__FILE_FLAGS__", table.concat(usage.fileFlags, "|")),
-	zsh = zsh:gsub("__DIR_FLAGS__", table.concat(usage.dirFlags, "|")):gsub("__FILE_FLAGS__", table.concat(usage.fileFlags, "|")),
-	fish = fish:gsub("__DIR_FLAGS__", table.concat(usage.dirFlags, " ")):gsub("__FILE_FLAGS__", table.concat(usage.fileFlags, " ")),
-}
+const SEPARATORS = { bash = "|", zsh = "|", fish = " " } ---@type table<string, string>
 
----@param args clap.Args
-local function completion(args)
-	const shell = args:pop()
-	if not shell then
-		errors.raise("Usage: lde completion <bash|zsh|fish>")
+--- The options of all commands whose value is a file or a directory.
+---@param kind "file" | "directory"
+---@param separator string
+---@return string
+local function optionsWith(kind, separator)
+	const names, seen = {}, {} ---@type string[], table<string, true>
+	---@param available lde.CommandOption[]
+	local function add(available)
+		for _, option in ipairs(available) do
+			if option.kind == kind and not seen[option.name] then
+				seen[option.name] = true
+				names[#names + 1] = option.name
+			end
+		end
 	end
-
-	const script = scripts[shell]
-	if not script then
-		errors.raise("Unknown shell: " .. shell .. " (supported: bash, zsh, fish)")
-	end
-
-	io.write(script)
+	add(options.everywhere)
+	for _, name in ipairs(list.names()) do add(list.get(name).options or {}) end
+	return table.concat(names, separator)
 end
 
-return completion
+---@param args clap.Args
+local function run(args)
+	const shell = args:pop()
+	if not shell then errors.raise("Usage: lde completion <bash|zsh|fish>") end ---@cast shell -nil
+	const script, separator = SCRIPTS[shell], SEPARATORS[shell]
+	if not script or not separator then
+		errors.raise("Unknown shell: " .. shell .. " (supported: bash, zsh, fish)")
+	end ---@cast script -nil
+	---@cast separator -nil
+	io.write((script:gsub("%$DIRECTORIES", optionsWith("directory", separator))
+		:gsub("%$FILES", optionsWith("file", separator))))
+end
+
+---@type lde.Command
+return {
+	name = "completion",
+	usage = "lde completion <bash|zsh|fish>",
+	summary = "Print completions for bash, zsh or fish",
+	description = "Print a shell completion script. Add it to your shell rc, e.g. eval \"$(lde completion bash)\".",
+	arguments = "<shell>  One of: bash, zsh, fish",
+	complete = || -> { "bash", "zsh", "fish" },
+	run = run,
+}
