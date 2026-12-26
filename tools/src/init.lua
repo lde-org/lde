@@ -32,7 +32,7 @@ end
 
 for _, package in ipairs(PACKAGES) do
 	const source = path.join("..", "packages", package, "src")
-	for file in fs.scan(source, "**" .. path.separator .. "*.lua") do
+	for file in fs.scan(source, "**/*.lua") do
 		const module = file:gsub("\\", "/"):gsub("%.lua$", ""):gsub("/?init$", ""):gsub("/", ".")
 		files[module == "" and package or package .. "." .. module] = path.join(source, file)
 	end

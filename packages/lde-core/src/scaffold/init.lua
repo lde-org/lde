@@ -48,11 +48,23 @@ local function write(dir, name, content)
 end
 
 ---@param dir string
-local function ignoreTarget(dir)
+---@param entry string
+local function ignore(dir, entry)
 	const file = path.join(dir, ".gitignore")
 	const content = fs.read(file) or ""
-	if content:find("/target/", 1, true) then return end
-	fs.write(file, content .. (content ~= "" and "\n" or "") .. "/target/\n")
+	if content:find(entry, 1, true) then return end
+	fs.write(file, content .. (content ~= "" and content:sub(-1) ~= "\n" and "\n" or "") .. entry .. "\n")
+end
+
+--- lye is what understands everything lde has. The other one only gets its file where it is all there is.
+---@param dir string
+local function configureChecker(dir)
+	if not hasProgram("lye") and hasProgram("lua-language-server") then
+		write(dir, ".luarc.json", templates.luaLanguageServer)
+		return
+	end
+	write(dir, "lye.json", templates.lye)
+	ignore(dir, "/.lye/")
 end
 
 ---@param dir string
@@ -89,10 +101,10 @@ local function scaffold(dir, options)
 	fs.mkdirAll(path.join(dir, "src"))
 	write(dir, "lde.json", templates.manifest(name, isTeal))
 	if not hasSource then write(dir, path.join("src", isTeal and "init.tl" or "init.lua"), entry) end
-	if isTeal then write(dir, "tlconfig.lua", templates.tealConfig) else write(dir, ".luarc.json", templates.languageServer) end
+	if isTeal then write(dir, "tlconfig.lua", templates.tealConfig) else configureChecker(dir) end
 	const agentFile = getAgentFile()
 	if agentFile then write(dir, agentFile, templates.agents) end
-	ignoreTarget(dir)
+	ignore(dir, "/target/")
 	createRepository(dir)
 
 	const package, err = packages.open(dir)

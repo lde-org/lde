@@ -143,7 +143,7 @@ end
 function Coverage:compute()
 	const files = {} ---@type lde.CoverageFile[]
 	const builtDir = assert(self.directories[1])
-	for file in fs.scan(builtDir, "**" .. path.separator .. "*.lua") do self:linesOf(path.resolve(builtDir, file)) end
+	for file in fs.scan(builtDir, "**/*.lua") do self:linesOf(path.resolve(builtDir, file)) end
 	for file, lines in pairs(self.files) do
 		-- A file which a test wrote and deleted has none.
 		const codeLines = findCodeLines(fs.read(file) or "")

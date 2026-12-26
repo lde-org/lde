@@ -41,7 +41,7 @@ local function searchRegistry(query, into)
 	pcall(registry.syncRegistry)
 	const directory = path.join(registry.getRegistryDir(), "packages")
 	if not fs.isdir(directory) then return end
-	for file in fs.scan(directory, "**" .. path.separator .. "*.json") do
+	for file in fs.scan(directory, "**/*.json") do
 		const portfile = json.read(path.join(directory, file)) --[[@as lde.Portfile?]]
 		const rank = portfile and (rankName(query, portfile.name) or isMentioned(query, portfile) and 3)
 		if portfile and rank then

@@ -46,8 +46,14 @@ templates.tealConfig = dedent([[
 	}
 ]])
 
---- For lua-language-server, which only understands Lua.
-templates.languageServer = dedent([[
+--- For lye, the type checker.
+templates.lye = dedent([[
+	{
+		"$schema": "https://raw.githubusercontent.com/lye-org/lye/master/schemas/lye.schema.json"
+	}
+]])
+
+templates.luaLanguageServer = dedent([[
 	{
 		"$schema": "https://raw.githubusercontent.com/sumneko/vscode-lua/master/setting/schema.json",
 		"diagnostics": {

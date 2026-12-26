@@ -60,7 +60,7 @@ test.it("a dependency has what the lockfile found, and what only lde.json says",
 	test.match(assert(dependencies.followed), { commit = ("b"):rep(40), name = "a", features = { "x" } })
 	test.equal(dependencies.fixed?.commit, COMMIT, "a commit in lde.json is what the user wants")
 
-	lockfile:setManifestHash("of something else")
+	lockfile:setManifestHash("2:of something else")
 	lockfile:save()
 	test.equal(package:getDependencies().followed?.commit, nil, "an outdated lockfile says nothing")
 end)
@@ -82,4 +82,16 @@ test.it("finds a package in a repository with several", function()
 	test.equal(assert(findPackage(dir, "inner")):getDir(), path.join(dir, "packages", "inner"))
 	const _, err = findPackage(dir, "missing")
 	test.includes(err or "", "No package named 'missing'")
+end)
+
+test.it("a lockfile of an older lde keeps its versions", function()
+	const old = Lockfile.new("lde.lock", { one = { path = "../one" } })
+	old:setManifestHash("8a52f1d0")
+	test.falsy(old:isStale({ dependencies = { one = { path = "../one" } } }))
+	test.truthy(old:isStale({ dependencies = { one = { path = "../one" }, two = { path = "../two" } } }))
+
+	const config = { dependencies = { one = { path = "../one", features = { "x" } }, two = { version = "1" } } }
+	old:setManifestHash(Lockfile.manifestHash(config))
+	test.falsy(old:isStale({ dependencies = { two = { version = "1" }, one = { features = { "x" }, path = "../one" } } }))
+	test.truthy(old:isStale({ dependencies = { one = { path = "../one" }, two = { version = "1" } } }))
 end)

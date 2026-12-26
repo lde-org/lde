@@ -163,7 +163,6 @@ return {
 	---@return string[]
 	complete = function(current)
 		const words = candidates.scripts()
-		for _, file in ipairs(candidates.files(current)) do words[#words + 1] = file end
 		return words
 	end,
 	run = run,

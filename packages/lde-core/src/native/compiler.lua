@@ -1,5 +1,4 @@
 --- Which C compiler builds for a target, and what it has to be told.
-const env = require("env")
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
@@ -8,6 +7,7 @@ const util = require("util")
 const errors = require("lde-core.base.error")
 const dirs = require("lde-core.home.dirs")
 const mingw = require("lde-core.native.mingw")
+const ownCompiler = require("lde-core.native.own-compiler")
 const wasmcc = require("lde-core.native.wasmcc")
 
 -- It loads `sea`, which most commands do not need.
@@ -94,8 +94,8 @@ const other = {
 		const clang = findClang()
 		if clang then return clang end
 		errors.raise("Cross-compiling to '" .. target.name
-			.. "' requires clang, but none was found. Install clang, or set SEA_CC to a clang with a sysroot for '"
-			.. target.triple .. "'.")
+			.. "' requires clang, but none was found. Install clang, or set " .. ownCompiler.getVariable(target)
+			.. " to a clang with a sysroot for '" .. target.triple .. "'.")
 	end,
 	getFlag = |target| -> "--target=" .. target.triple,
 }
@@ -111,15 +111,15 @@ end
 ---@param target sea.Target? # nil is this machine.
 ---@return string
 function compiler.find(target)
-	const own = env.var("SEA_CC")
-	if own and own ~= "" then return own end
+	const own = ownCompiler.find(target)
+	if own then return own end
 	if target then return getCompiler(target).find(target) end
 	return findClang() or findBundled("gcc.exe") or "gcc"
 end
 
 --- For what surely needs a compiler: gets one if this machine has none.
 function compiler.ensure()
-	if jit.os ~= "Windows" or findClang() or findBundled("gcc.exe") or hasGcc() then return end
+	if jit.os ~= "Windows" or ownCompiler.find() or findClang() or findBundled("gcc.exe") or hasGcc() then return end
 	mingw.ensureMingw()
 end
 

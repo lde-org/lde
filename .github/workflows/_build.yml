@@ -113,10 +113,13 @@ jobs:
           }
           echo "$env:GITHUB_WORKSPACE\${{ matrix.mingw_dir }}\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Set SEA_CC (Windows)
+      # SEA_CC is what lde 0.11 calls it, which builds this one.
+      - name: Set CC (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: echo "SEA_CC=${{ matrix.mingw_arch }}-w64-mingw32-clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        run: |
+          echo "CC=${{ matrix.mingw_arch }}-w64-mingw32-clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "SEA_CC=${{ matrix.mingw_arch }}-w64-mingw32-clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Cache LuaJIT
         if: inputs.bootstrap && !matrix.musl

@@ -61,7 +61,7 @@ end
 ---@return boolean
 function teal.hasSource(dir)
 	if not fs.isdir(dir) then return false end
-	for file in fs.scan(dir, "**" .. path.separator .. "*.tl") do
+	for file in fs.scan(dir, "**/*.tl") do
 		if teal.isSource(file) then return true end
 	end
 	return false

@@ -9,7 +9,7 @@ test.it("makes a project with a repository", function()
 	const dir = path.join(env.tmpdir(), "fresh")
 	const package = scaffold(dir)
 	test.match(package:readConfig(), { name = "fresh", version = "0.1.0" })
-	for _, name in ipairs({ "src/init.lua", ".luarc.json", ".gitignore" }) do
+	for _, name in ipairs({ "src/init.lua", "lye.json", ".gitignore" }) do
 		test.truthy(fs.exists(path.join(dir, name)), name)
 	end
 	test.truthy(require("git2-sys").discover(dir))
@@ -21,13 +21,30 @@ test.it("makes a project with a repository", function()
 	test.truthy(typed:readConfig().scripts?.check)
 	test.includes(fs.read(path.join(teal, "src", "init.tl")) or "", "function M.greet(name: string)")
 	test.truthy(fs.exists(path.join(teal, "tlconfig.lua")))
-	test.falsy(fs.exists(path.join(teal, ".luarc.json")))
+	test.falsy(fs.exists(path.join(teal, "lye.json")))
+end)
+
+test.it("only configures lua-language-server if it is all there is", function()
+	const programs = project.write("programs", { ["readme"] = "" })
+	const before = env.var("PATH")
+	env.set("PATH", programs)
+	const extension = jit.os == "Windows" and ".exe" or ""
+	const expected = { none = "lye.json", ["lua-language-server"] = ".luarc.json", lye = "lye.json" }
+	for _, name in ipairs({ "none", "lua-language-server", "lye" }) do
+		fs.write(path.join(programs, name .. extension), "")
+		const dir = path.join(env.tmpdir(), "checked-" .. name)
+		scaffold(dir)
+		for _, file in ipairs({ "lye.json", ".luarc.json" }) do
+			test.equal(fs.exists(path.join(dir, file)), file == expected[name], name .. ": " .. file)
+		end
+	end
+	env.set("PATH", before)
 end)
 
 test.it("keeps what is there", function()
 	const dir = project.write("used", { ["src/main.lua"] = "", [".gitignore"] = "*.log", [".luarc.json"] = "own", ["inner/x"] = "" })
 	scaffold(dir)
-	test.equal(fs.read(path.join(dir, ".gitignore")), "*.log\n/target/\n")
+	test.equal(fs.read(path.join(dir, ".gitignore")), "*.log\n/.lye/\n/target/\n")
 	test.equal(fs.read(path.join(dir, ".luarc.json")), "own")
 	test.falsy(fs.exists(path.join(dir, "src", "init.lua")))
 	scaffold(path.join(dir, "inner"))

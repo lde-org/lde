@@ -47,7 +47,7 @@ end
 ---@param excludes string[]?
 ---@param isOwn boolean
 local function addPackage(into, alias, dir, excludes, isOwn)
-	for file in fs.scan(dir, "**" .. path.separator .. "*.lua") do
+	for file in fs.scan(dir, "**/*.lua") do
 		if isTest(file) or features.isExcluded(file, excludes) then continue end
 		const names = getNames(alias, file)
 		const list = #names > 1 and into.entries or into.files

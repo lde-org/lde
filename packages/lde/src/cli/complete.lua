@@ -73,7 +73,7 @@ local function complete(words)
 	elseif not name then
 		const names = list.names(true)
 		for _, script in ipairs(candidates.scripts()) do names[#names + 1] = script end
-		if not offer(names, current) then offer(candidates.files(current), current) end
+		offer(names, current)
 	end
 end
 

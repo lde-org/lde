@@ -34,7 +34,7 @@ const childPool = { sleep = system.sleep }
 ---@param file string
 ---@return table<string, unknown>?
 local function readResults(file)
-	const isDone, results = pcall(json.decode, fs.read(file) or "")
+	const isDone, results = pcall(|| -> json.decode(fs.read(file) or ""):unpack())
 	return isDone and type(results) == "table" and results or nil
 end
 

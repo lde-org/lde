@@ -74,7 +74,7 @@ test.it("completes commands, scripts, options and files", function()
 	complete({ "dep" }, { "deploy" })
 	complete({ "help", "comp" }, { "compile", "completion" })
 	complete({ "sync", "--lo" }, { "--locked" })
-	complete({ "run", "data/n" }, { "data/notes.txt" })
+	complete({ "run", "data/n" }, {})
 	complete({ "run", "--target", "" }, { "web" })
 	complete({ "run", "--", "de" }, {})
 	for _, shell in ipairs({ "bash", "zsh", "fish" }) do test.includes(succeed({ "completion", shell }), "lde") end

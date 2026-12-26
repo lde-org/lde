@@ -16,14 +16,20 @@ _lde() {
 
 	local IFS=$'\n'
 
+	# These are the shell's: it knows that a directory goes on after its slash, and quotes spaces.
+	_lde_files() {
+		compopt -o filenames 2>/dev/null
+		COMPREPLY=( $(compgen "$1" -- "$cur") )
+	}
+
 	# Options that take a directory/file value: complete those directly.
 	case "$prev" in
 		$DIRECTORIES)
-			COMPREPLY=( $(compgen -d -- "$cur") )
+			_lde_files -d
 			return 0
 			;;
 		$FILES)
-			COMPREPLY=( $(compgen -f -- "$cur") )
+			_lde_files -f
 			return 0
 			;;
 	esac
@@ -32,16 +38,14 @@ _lde() {
 	local w
 	for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
 		if [ "$w" = "--" ]; then
-			COMPREPLY=( $(compgen -f -- "$cur") )
+			_lde_files -f
 			return 0
 		fi
 	done
 
-	# `lde <file>` runs a loose Lua file, so default file completion applies
-	# everywhere; __complete's own candidates take precedence when non-empty.
-	compopt -o default 2>/dev/null
-
 	COMPREPLY=( $(lde __complete "${COMP_WORDS[@]:1}" 2>/dev/null) )
+	# `lde <file>` runs a Lua file, so a file may stand wherever nothing else fits.
+	if [ ${#COMPREPLY[@]} -eq 0 ]; then _lde_files -f; fi
 }
 
 complete -F _lde lde
@@ -73,7 +77,7 @@ _lde() {
 		return
 	fi
 
-	completions=("${(@f)$(lde __complete ${words[2,-1]} 2>/dev/null)}")
+	completions=(${(f)"$(lde __complete "${(@)words[2,CURRENT]}" 2>/dev/null)"})
 	if (( ${#completions} )); then
 		compadd -a completions
 	else
@@ -96,25 +100,24 @@ function __lde_complete
 		# Options that take a directory/file value: complete those directly.
 		switch $tokens[-1]
 			case $DIRECTORIES
-				__fish_complete_directories
+				__fish_complete_directories (commandline -ct)
 				return
 			case $FILES
-				__fish_complete_path
+				__fish_complete_path (commandline -ct)
 				return
 		end
 		# Everything after `--` is positional.
-		if contains -- $tokens
-			__fish_complete_path
+		if contains -- -- $tokens
+			__fish_complete_path (commandline -ct)
 			return
 		end
 	end
 
-	set -l out (lde __complete $tokens[2..-1] 2>/dev/null)
+	set -l current (commandline -ct)
+	set -l out (lde __complete $tokens[2..-1] "$current" 2>/dev/null)
 	if test (count $out) -eq 0
-		# No candidates: offer files once past the command position.
-		if test $n -ge 2
-			__fish_complete_path
-		end
+		# `lde <file>` runs a Lua file, so a file may stand wherever nothing else fits.
+		__fish_complete_path "$current"
 	else
 		for c in $out
 			echo $c

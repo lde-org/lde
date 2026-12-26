@@ -35,7 +35,7 @@ local function find(root)
 	---@param pattern string
 	---@param hasTests fun(dir: string): boolean
 	local function scan(pattern, hasTests)
-		for manifest in fs.scan(root, "**" .. path.separator .. pattern) do
+		for manifest in fs.scan(root, "**/" .. pattern) do
 			if not isHidden(manifest) and not isFixture(root, manifest) then
 				const dir = path.dirname(path.join(root, manifest))
 				packages[#packages + 1] = hasTests(dir) and Package.open(dir) or nil

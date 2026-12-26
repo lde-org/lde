@@ -153,7 +153,7 @@ local function runAsGiven(options, args, processOptions)
 	if code ~= nil and (messages .. output):find("%S") then return false, output, messages end
 	const reason = code == nil and messages ~= "" and " (" .. messages .. ")" or ""
 	return false, "", "could not run the C compiler `" .. options.compiler .. "`" .. reason
-		.. ". Install gcc or clang, or set SEA_CC to the compiler to use."
+		.. ". Install gcc or clang, or set CC to the compiler to use."
 end
 
 ---@param options lde.build.Options

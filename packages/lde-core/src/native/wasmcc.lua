@@ -17,17 +17,17 @@ function wasmcc.getClang()
 	return path.join(dirs.getWasmDir(), "bin", jit.os == "Windows" and "clang.exe" or "clang")
 end
 
---- Installs the compiler if it is missing and SEA_CC names no other one.
+--- Installs the compiler if it is missing and CC_web names no other one.
 ---@return string linker
 function wasmcc.ensure()
 	const getLinker = require("sea").getWebLinker
-	const own = env.var("SEA_CC")
+	const own = env.var("CC_web")
 	if own and own ~= "" then return getLinker(own) end
 
 	const platform, architecture = PLATFORMS[jit.os], ARCHITECTURES[jit.arch]
 	if not platform or not architecture then
 		errors.raise("lde has no WebAssembly compiler for " .. jit.os .. " on " .. jit.arch
-			.. ". Set SEA_CC to a clang with the WebAssembly target.")
+			.. ". Set CC_web to a clang with the WebAssembly target.")
 	end
 	require("lde-core.native.toolchain-download")({
 		name = "toolchain-wasm-" .. platform .. "-" .. architecture,

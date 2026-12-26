@@ -31,12 +31,16 @@ test.it("broken JSON is a message, not an error", function()
 	end
 end)
 
-test.it("a changed field leaves the order of the others", function()
-	const decoded = assert(json.decode('{"z": 1, "a": 2, "m": 3}'))
-	json.setField(decoded, "a", nil)
-	json.setField(decoded, "new", true)
-	const text = json.encode(decoded):gsub("%s", "")
-	test.equal(text, '{"z":1,"m":3,"new":true}')
+test.it("the same values are always the same text", function()
+	test.equal(json.encode({ b = 1, a = { "x", true }, c = {}, d = { z = "\n\"", y = -0.5 } }),
+		'{\n\t"a": [\n\t\t"x",\n\t\ttrue\n\t],\n\t"b": 1,\n\t"c": [],\n\t"d": {\n\t\t"y": -0.5,\n\t\t"z": "\\n\\""\n\t}\n}\n')
+	const ordered = json.asOrdered({})
+	test.equal(json.encode(ordered), "{}\n")
+	for _, name in ipairs({ "z", "a", "m", "b" }) do json.setField(ordered, name, 1) end
+	json.setField(ordered, "a", nil)
+	json.setField(ordered, "a", 2)
+	test.equal(json.encode(ordered):gsub("%s", ""), '{"z":1,"m":1,"b":1,"a":2}')
+	test.deepEqual(json.decode(json.encode(ordered)), ordered)
 end)
 
 test.it("highlighting changes only colors", function()

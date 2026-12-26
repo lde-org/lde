@@ -7,15 +7,16 @@ const sea = require("sea")
 const console = require("lde-core.base.console")
 const progress = require("lde-core.base.progress")
 const dirs = require("lde-core.home.dirs")
+const ownCompiler = require("lde-core.native.own-compiler")
 
 const M = {}
 
 --- What a person sets for an option of sea, by the name which sea's messages use for it.
----@type { option: string, variable: string }[]
+--- `others` are the names which Android's own tools use.
+---@type { option: string, variable: string, others: string[]? }[]
 const VARIABLES = {
-	{ option = "compiler", variable = "SEA_CC" },
-	{ option = "android.ndk", variable = "LDE_ANDROID_NDK" },
-	{ option = "android.sdk", variable = "LDE_ANDROID_SDK" },
+	{ option = "android.ndk", variable = "LDE_ANDROID_NDK", others = { "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT" } },
+	{ option = "android.sdk", variable = "LDE_ANDROID_SDK", others = { "ANDROID_HOME", "ANDROID_SDK_ROOT" } },
 	{ option = "android.compiler", variable = "LDE_ANDROID_CC" },
 	{ option = "android.glue", variable = "LDE_ANDROID_GLUE" },
 	{ option = "android.jar", variable = "LDE_ANDROID_JAR" },
@@ -55,10 +56,13 @@ function M.getHint(message)
 	if message:find("`bundleId`", 1, true) then
 		return 'set "ios": { "bundleId": "dev.example.app" } in lde.json'
 	end
+	if message:find("`compiler`", 1, true) then
+		return "set the compiler for a target with CC_<target>, like CC_freebsd_x86_64"
+	end
 	---@type string[]
 	const variables = {}
 	for _, entry in ipairs(VARIABLES) do
-		if message:find("`" .. entry.option .. "`", 1, true) then variables[#variables + 1] = entry.variable end
+		if message:find("`" .. entry.option .. "`", 1, true) then variables[#variables + 1] = (entry.others or {})[1] or entry.variable end
 	end
 	if #variables == 0 then return nil end
 	return "lde takes " .. (#variables == 1 and "this option" or "these options") .. " from " .. table.concat(variables, ", ")
@@ -103,7 +107,7 @@ end
 local function create(cacheDir, set)
 	return sea.new({
 		cacheDir = cacheDir,
-		compiler = set.compiler,
+		compiler = ownCompiler.find(),
 		onWarning = showWarning,
 		onDownload = showDownload,
 		names = NAMES,
@@ -148,7 +152,8 @@ function M.get()
 	---@type table<string, string>, string[]
 	const set, key = {}, { cacheDir }
 	for index, entry in ipairs(VARIABLES) do
-		const value = env.var(entry.variable) or ""
+		local value = env.var(entry.variable) or ""
+		for _, name in ipairs(entry.others or {}) do value = value ~= "" and value or env.var(name) or "" end
 		key[index + 1] = value
 		if value ~= "" then set[entry.option] = value end
 	end

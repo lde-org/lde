@@ -79,7 +79,7 @@ function files.select(package, testsDir, filters)
 	for index, filter in ipairs(filters) do patterns[index] = toPattern(package:getTestDir(), filter) end
 
 	const selected = {} ---@type string[]
-	for file in fs.scan(testsDir, "**" .. path.separator .. "*.test.lua") do
+	for file in fs.scan(testsDir, "**/*.test.lua") do
 		local isWanted = #patterns == 0
 		for _, pattern in ipairs(patterns) do isWanted = isWanted or file:find(pattern) ~= nil end
 		if isWanted then selected[#selected + 1] = file end

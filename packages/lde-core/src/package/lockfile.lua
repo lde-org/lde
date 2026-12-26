@@ -35,7 +35,7 @@ end
 ---@param dependencies table<string, lde.Dependency>
 ---@return lde.Lockfile
 function Lockfile.new(file, dependencies)
-	return setmetatable({ path = file, raw = { version = "1", dependencies = dependencies } }, Lockfile)
+	return setmetatable({ path = file, raw = { version = "1", dependencies = json.asOrdered(dependencies) } }, Lockfile)
 end
 
 ---@return boolean isWritten
@@ -56,11 +56,14 @@ end
 
 ---@alias lde.Lockfile.ManifestHashInput { dependencies: table<string, lde.Dependency>?, devDependencies: table<string, lde.Dependency>?, features: lde.FeatureDeclarations? }
 
+--- Tells hashes from those of lde 0.11 and older, which depended on the order and the comments in lde.json.
+const HASH_PREFIX = "2:"
+
 --- Of all that changes what gets installed.
 ---@param config lde.Lockfile.ManifestHashInput
 ---@return string
 function Lockfile.manifestHash(config)
-	return util.hash(json.encode({
+	return HASH_PREFIX .. util.hash(json.encode({
 		dependencies = config.dependencies or {},
 		devDependencies = config.devDependencies or {},
 		features = config.features or {},
@@ -76,7 +79,15 @@ end
 ---@param config lde.Lockfile.ManifestHashInput
 ---@return boolean
 function Lockfile:isStale(config)
-	return self.raw.manifestHash ~= Lockfile.manifestHash(config)
+	const hash = self.raw.manifestHash
+	if not hash or hash:sub(1, #HASH_PREFIX) == HASH_PREFIX then return hash ~= Lockfile.manifestHash(config) end
+	-- An update of lde must not update all dependencies, too. So an old lockfile counts if it has all of them.
+	for _, list in ipairs({ config.dependencies or {}, config.devDependencies or {} }) do
+		for alias in pairs(list) do
+			if not self.raw.dependencies[alias] then return true end
+		end
+	end
+	return false
 end
 
 return Lockfile

@@ -133,9 +133,10 @@ const next = pages[index + 1];
 		<main class="flex-1 min-w-0 px-4 pb-16 md:px-8 lg:px-12 text-[1.0625rem]">
 			<!-- Page header: title lives in the layout (frontmatter), not the
 			     markdown body, so actions can sit beside it. -->
-			<header class="not-prose flex flex-wrap items-center justify-between gap-x-6 gap-y-3 mt-10 lg:mt-12 mb-6">
-				<h1 class="text-page font-semibold">{entry.data.title}</h1>
-				<CopyPageButton markdown={entry.body ?? ""} client:load />
+			<!-- A long title breaks into lines beside the button. Only a phone has no room for both. -->
+			<header class="not-prose flex flex-col sm:flex-row items-start justify-between gap-x-6 gap-y-3 mt-10 lg:mt-12 mb-6">
+				<h1 class="text-page font-semibold flex-1 min-w-0 text-balance wrap-break-word">{entry.data.title}</h1>
+				<div class="shrink-0 sm:mt-2"><CopyPageButton markdown={entry.body ?? ""} client:load /></div>
 			</header>
 			<!-- Mobile nav -->
 			<details class="group lg:hidden not-prose mb-8 bg-gray-900">

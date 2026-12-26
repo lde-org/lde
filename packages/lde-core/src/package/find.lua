@@ -17,7 +17,7 @@ local function findPackage(dir, name, rockspec)
 
 	-- lpm.json is what lde.json was called once.
 	for _, manifest in ipairs({ "lde.json", "lpm.json" }) do
-		for file in fs.scan(dir, "**" .. path.separator .. manifest) do
+		for file in fs.scan(dir, "**/" .. manifest) do
 			const pkg = packages.open(path.join(dir, path.dirname(file)))
 			if pkg and pkg:getName() == name then return pkg end
 		end
