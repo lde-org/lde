@@ -7,7 +7,7 @@ const openBrowser = require("lde.util.browser")
 --- The code is shown before the browser starts, as some browsers only return when they are closed.
 ---@param device lde.github.DeviceCode
 local function showCode(device)
-	console.info("Open " .. ansi.colorize("blue", device.url) .. " and enter " .. ansi.colorize("bold", device.userCode))
+	console.info("Open " .. ansi.colorize("brightBlue", device.url) .. " and enter " .. ansi.colorize("bold", device.userCode))
 	io.stdout:flush()
 	openBrowser(device.url)
 end

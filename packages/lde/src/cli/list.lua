@@ -23,8 +23,8 @@ const suggest = require("lde.util.suggest")
 ---@field run fun(args: clap.Args)
 
 ---@class lde.CommandGroup
----@field color ansi.Style
----@field commands { name: string, example: string?, summary: string }[]
+---@field title string
+---@field commands { name: string, summary: string }[]
 
 const list = {}
 
@@ -32,41 +32,41 @@ const list = {}
 --- would have to load all of them for it.
 ---@type lde.CommandGroup[]
 list.groups = {
-	{ color = "green", commands = {
-		{ name = "run", example = "main.lua", summary = "Run the project, a script or a file" },
-		{ name = "test", example = "--watch", summary = "Run the tests" },
-		{ name = "x", example = "rocks:luacheck", summary = "Run a package without installing it" },
+	{ title = "Run", commands = {
+		{ name = "run", summary = "Run the project, a script or a file" },
+		{ name = "test", summary = "Run the tests" },
+		{ name = "x", summary = "Run a package without installing it" },
 		{ name = "repl", summary = "Try out Lua interactively" },
 	} },
-	{ color = "cyan", commands = {
-		{ name = "new", example = "myproject", summary = "Create a project" },
+	{ title = "Projects", commands = {
+		{ name = "new", summary = "Create a project" },
 		{ name = "init", summary = "Make this directory a project" },
 	} },
-	{ color = "yellow", commands = {
-		{ name = "add", example = "json", summary = "Add a package: json, rocks:lpeg, gh:owner/repo" },
-		{ name = "remove", example = "json", summary = "Remove a package" },
+	{ title = "Dependencies", commands = {
+		{ name = "add", summary = "Add a package: json, rocks:lpeg, gh:owner/repo" },
+		{ name = "remove", summary = "Remove a package" },
 		{ name = "sync", summary = "Install what lde.json asks for" },
-		{ name = "update", example = "json", summary = "Move to newer versions" },
+		{ name = "update", summary = "Move to newer versions" },
 		{ name = "outdated", summary = "Show what has a newer version" },
 		{ name = "tree", summary = "Show which package needs which" },
-		{ name = "search", example = "json", summary = "Find packages" },
+		{ name = "search", summary = "Find packages" },
 	} },
-	{ color = "magenta", commands = {
-		{ name = "compile", example = "--target web", summary = "Make an executable, an app or a web page" },
+	{ title = "Build", commands = {
+		{ name = "compile", summary = "Make an executable, an app or a web page" },
 		{ name = "bundle", summary = "Make one Lua file" },
 		{ name = "bloat", summary = "Show what takes the space" },
 	} },
-	{ color = "magenta", commands = {
-		{ name = "publish", example = "--dry-run", summary = "Publish this package to the registry" },
+	{ title = "Publish", commands = {
+		{ name = "publish", summary = "Publish this package to the registry" },
 		{ name = "login", summary = "Log in to GitHub" },
 		{ name = "logout", summary = "Log out of GitHub" },
 	} },
-	{ color = "blue", commands = {
-		{ name = "install", example = "rocks:tl", summary = "Install a program from a package" },
-		{ name = "uninstall", example = "tl", summary = "Remove a program" },
+	{ title = "Tools and lde itself", commands = {
+		{ name = "install", summary = "Install a program from a package" },
+		{ name = "uninstall", summary = "Remove a program" },
 		{ name = "upgrade", summary = "Upgrade lde" },
-		{ name = "completion", example = "bash", summary = "Print completions for bash, zsh or fish" },
-		{ name = "help", example = "add", summary = "Show how to use a command" },
+		{ name = "completion", summary = "Print completions for bash, zsh or fish" },
+		{ name = "help", summary = "Show how to use a command" },
 	} },
 }
 
@@ -75,9 +75,9 @@ const ALIASES = { i = "install" } ---@type table<string, string>
 --- `init` cannot be the name of a module.
 const FILES = { init = "initialize" } ---@type table<string, string>
 
-const known = {} ---@type table<string, ansi.Style> # The color of its group.
+const known = {} ---@type table<string, true>
 for _, group in ipairs(list.groups) do
-	for _, command in ipairs(group.commands) do known[command.name] = group.color end
+	for _, command in ipairs(group.commands) do known[command.name] = true end
 end
 
 --- The names of all commands, sorted.
@@ -99,10 +99,6 @@ function list.find(name)
 	name = ALIASES[name] or name
 	return known[name] and require("lde.commands." .. (FILES[name] or name)) --[[@as lde.Command]] or nil
 end
-
----@param name string
----@return ansi.Style
-function list.getColor(name) return known[name] or "cyan" end
 
 --- Like `find`, but raises an error if there is no such command.
 ---@param name string

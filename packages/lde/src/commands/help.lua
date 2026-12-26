@@ -13,11 +13,6 @@ const MAX_WIDTH = 100
 ---@field left string
 ---@field text string
 
----@param color ansi.Style
----@param text string
----@return string
-local function strong(color, text) return ansi.colorize("bold", ansi.colorize(color, text)) end
-
 ---@return integer
 local function getWidth() return math.min(require("tui").Terminal.new("stdout"):columns(), MAX_WIDTH) end
 
@@ -42,8 +37,7 @@ end
 
 ---@param title string
 ---@param rows lde.help.Row[]
----@param color ansi.Style
-local function printRows(title, rows, color)
+local function printRows(title, rows)
 	print("\n" .. ansi.colorize("bold", title))
 	const width = getWidth()
 	local column = 0
@@ -52,9 +46,9 @@ local function printRows(title, rows, color)
 	const isNarrow = width - indent < MIN_TEXT_WIDTH
 	for _, row in ipairs(rows) do
 		if isNarrow then
-			print("  " .. strong(color, row.left) .. "\n    " .. wrap(row.text, 4, width))
+			print("  " .. ansi.colorize("bold", row.left) .. "\n    " .. wrap(row.text, 4, width))
 		else
-			print("  " .. strong(color, ansi.pad(row.left, column)) .. "  " .. wrap(row.text, indent, width))
+			print("  " .. ansi.colorize("bold", ansi.pad(row.left, column)) .. "  " .. wrap(row.text, indent, width))
 		end
 	end
 end
@@ -72,41 +66,40 @@ end
 
 ---@param command lde.Command
 local function printCommand(command)
-	const color, width = list.getColor(command.name), getWidth()
+	const width = getWidth()
 	print(wrap(command.description, 0, width))
-	print("\n" .. ansi.colorize("bold", "Usage: ") .. wrap(command.usage, 7, width))
+	print("\n" .. ansi.colorize("bold", "Usage"))
+	print("  " .. wrap(command.usage, 4, width))
 	for _, alias in ipairs(command.aliases or {}) do
-		print("       " .. ansi.colorize("gray", "lde " .. alias .. " is the same"))
+		print("  " .. ansi.colorize("gray", "lde " .. alias .. " is the same"))
 	end
 	if command.arguments then
 		const name, text = command.arguments:match("^(%S+)%s+(.*)$")
-		printRows("Arguments", { { left = name or "", text = text or "" } }, color)
+		printRows("Arguments", { { left = name or "", text = text or "" } })
 	end
-	if command.options then printRows("Options", toRows(command.options), color) end
+	if command.options then printRows("Options", toRows(command.options)) end
 	print("\n" .. ansi.colorize("gray", "Options for every command: lde help options"))
 end
 
 local function printGlobalOptions()
 	print("Options which belong to no command.")
-	printRows("With every command", toRows(options.everywhere), "cyan")
-	printRows("Without a command", toRows(options.withoutCommand), "cyan")
+	printRows("With every command", toRows(options.everywhere))
+	printRows("Without a command", toRows(options.withoutCommand))
 end
 
 local function printOverview()
-	print(strong("blue", "lde") .. " is a package manager and toolkit for Lua. "
-		.. ansi.colorize("gray", "(" .. require("lde-core.base.version") .. ")"))
-	print("\n" .. ansi.colorize("bold", "Usage: ") .. "lde <command> " .. ansi.colorize("gray", "[options]"))
-	const hasExamples = getWidth() >= 78
+	print(ansi.colorize("bold", "lde") .. " " .. ansi.colorize("gray", require("lde-core.base.version"))
+		.. "  The package manager and toolkit for Lua")
+	print("\n" .. ansi.colorize("bold", "Usage"))
+	print("  lde <command> " .. ansi.colorize("gray", "[options]"))
+	print("  lde <command> --help  " .. ansi.colorize("gray", "More about a command"))
 	for _, group in ipairs(list.groups) do
-		print("")
+		print("\n" .. ansi.colorize("bold", group.title))
 		for _, command in ipairs(group.commands) do
-			const example = hasExamples and ansi.colorize("gray", ansi.pad(command.example or "", 14)) .. "  " or ""
-			print("  " .. strong(group.color, ansi.pad(command.name, 10)) .. "  " .. example .. command.summary)
+			print("  " .. ansi.colorize("bold", ansi.pad(command.name, 10)) .. "  " .. command.summary)
 		end
 	end
-	print("\nMore about a command: lde " .. ansi.colorize("gray", "<command>") .. " " .. strong("cyan", "--help"))
-	print("\n" .. ansi.colorize("bold", "Website: ") .. ansi.colorize("blue", "https://lde.sh"))
-	print(ansi.colorize("bold", "Discord: ") .. ansi.colorize("blue", "https://lde.sh/discord"))
+	print("\n" .. ansi.colorize("brightBlue", "https://lde.sh") .. "  " .. ansi.colorize("brightBlue", "https://lde.sh/discord"))
 end
 
 ---@param args clap.Args
