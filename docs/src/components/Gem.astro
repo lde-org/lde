@@ -1,0 +1,14 @@
+---
+// The moon of the logo, cut like the gem around it.
+import gem from "../assets/gem.svg?raw";
+---
+
+<div class="gem" aria-hidden="true" set:html={gem} />
+
+<style is:global>
+	.gem > svg {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+</style>

@@ -2,4 +2,5 @@ test:
 	lde test
 
 check:
-	lye check
+	lde -C tools/layers run
+	lye check packages tools

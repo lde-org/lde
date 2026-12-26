@@ -32,6 +32,7 @@ export interface IndexEntry {
 	latest: string | null;
 	git: string | null;
 	description?: string | null;
+	lastUpdated?: string | null;
 }
 
 export function validatePackage(name: unknown): string {

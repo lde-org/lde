@@ -1,0 +1,158 @@
+--- What the backends know about the rock they build.
+const env = require("env")
+const path = require("path")
+
+const builder = require("lde-core.native.builder")
+const dirs = require("lde-core.home.dirs")
+const external = require("lde-core.build.rock.external")
+const shims = require("lde-core.native.shims")
+const toolchain = require("lde-core.native.toolchain")
+
+const context = {}
+
+---@class lde.build.RockContext
+---@field dir string # Where its source is.
+---@field modulesDir string # Where modules are installed, those of other packages as well.
+---@field outputDir string # Where its programs are installed.
+---@field stageDir string # Where a build system of its own installs, in `lua`, `lib` and `bin`.
+---@field installed string[] # What it has put into `modulesDir`, relative to that.
+---@field shims lde.Shims? # Compilers which link what lde needs.
+---@field rock lde.Rock
+---@field build rocked.raw.Build
+---@field platform string # That it is built for: "linux", "macos", "windows", "web" and so on.
+---@field luajitDir string # Empty for a rock with nothing to compile.
+---@field variables table<string, string> # What $(NAME) means in the rockspec.
+
+--- How a build backend of LuaRocks is run. All of them leave `build.install` to `files`.
+---@interface lde.build.RockBackend
+---@field run fun(context: lde.build.RockContext): boolean?, string?, lde.build.Deferred? # The last one if compilers are still running.
+
+const HOST_PLATFORMS = { Windows = "windows", OSX = "macos", Linux = "linux" }
+
+const LIBRARY_FLAGS = { ---@type table<string, string>
+	web = "-r -nostdlib",
+	macos = "-bundle -undefined dynamic_lookup",
+}
+
+--- Paths with "/", as a shell which make starts takes "\" away.
+---@param file string
+---@return string
+function context.toPosix(file)
+	return jit.os == "Windows" and (file:gsub("\\", "/")) or file
+end
+
+---@param luajitDir string
+---@param stageDir string
+---@param platform string
+---@param lde lde.Shims?
+---@return table<string, string>
+local function getVariables(luajitDir, stageDir, platform, lde)
+	const toPosix = context.toPosix
+	const include, libraries = toPosix(path.join(luajitDir, "include")), toPosix(path.join(luajitDir, "lib"))
+	const stage = toPosix(stageDir)
+	const compiler = lde?.compiler or toolchain.getCCCommand()
+	const isPositionIndependent = platform ~= "windows" and platform ~= "web"
+	return {
+		LUA = lde?.interpreter or toPosix(env.execPath() or ""),
+		LUA_DIR = toPosix(luajitDir),
+		LUA_BINDIR = toPosix(lde?.dir or path.dirname(env.execPath() or "")),
+		LUA_VERSION = "5.1",
+		CC = compiler,
+		LD = compiler,
+		MAKE = toolchain.getMakeBin(),
+		AR = "ar", RANLIB = "ranlib", CP = "cp", RM = "rm", MKDIR = "mkdir", CMAKE = "cmake",
+		LIB_EXTENSION = jit.os == "Windows" and "dll" or "so",
+		OBJ_EXTENSION = "o",
+		LUA_INCDIR = include,
+		LUA_LIBDIR = libraries,
+		-- Not LuaJIT itself but what leads to the one which runs already.
+		LUALIB = "liblde_stub.a",
+		LUA_LIBFILE = libraries .. "/liblde_stub.a",
+		-- Some rocks look for Lua by themselves (cqueues). They must not find the one of the system.
+		CPPFLAGS = "-I" .. include,
+		-- Set in any case, as a command may use it without asking.
+		CFLAGS = isPositionIndependent and "-O2 -fPIC" or "-O2",
+		LIBFLAG = LIBRARY_FLAGS[platform] or "-shared",
+		INST_LIBDIR = stage .. "/lib",
+		INST_LUADIR = stage .. "/lua",
+		LIBDIR = stage .. "/lib",
+		LUADIR = stage .. "/lua",
+		BINDIR = stage .. "/bin",
+		CONFDIR = stage .. "/conf",
+		DOCDIR = stage .. "/doc",
+		PREFIX = stage,
+	}
+end
+
+---@param rock lde.Rock
+---@param outputDir string
+---@return lde.build.RockContext?
+---@return string? err
+function context.new(rock, outputDir)
+	const target = toolchain.getTarget()
+	const platform = target and target.platform or HOST_PLATFORMS[jit.os] or "unix"
+	const modulesDir = path.dirname(outputDir)
+	-- LuaJIT may have to be downloaded, which would be for nothing if there is only Lua to copy.
+	const luajitDir = rock:needsCompiler() and builder.getLuajitDir(target) or ""
+	-- The same place in a tree as with LuaRocks: some makefiles look for the headers of other rocks from there.
+	const spec = rock.spec
+	const stageDir = path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir), spec.version or "0")
+	const lde = platform ~= "web" and shims.get(luajitDir) or nil
+	const variables = getVariables(luajitDir, stageDir, platform, lde)
+	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?")
+	if not found then return nil, err end
+	for name, value in pairs(found) do variables[name] = value end
+
+	return {
+		dir = rock.dir,
+		modulesDir = modulesDir,
+		outputDir = outputDir,
+		stageDir = stageDir,
+		installed = {},
+		shims = lde,
+		rock = rock,
+		build = rock.spec.build,
+		platform = platform,
+		luajitDir = luajitDir,
+		variables = variables,
+	}
+end
+
+--- Replaces each $(NAME).
+---@param text string
+---@param variables table<string, string>
+---@return string
+function context.expand(text, variables)
+	return (text:gsub("%$%(([%w_]+)%)", name -> variables[name] or ""))
+end
+
+--- Not in the environment: makefiles, configure and libtool have own ideas about these if nobody names them, like `rm -f`.
+const ONLY_FOR_ROCKSPECS = {
+	LUALIB = true, LUA_LIBDIR = true, RM = true, CP = true, MKDIR = true, AR = true, RANLIB = true, LD = true, MAKE = true, CMAKE = true, LIB_EXTENSION = true, OBJ_EXTENSION = true,
+} ---@type table<string, true>
+
+--- All variables, for a build system which is started in this environment.
+---@param rockContext lde.build.RockContext
+---@return table<string, string>
+function context.getBuildEnvironment(rockContext)
+	const variables = context.getEnvironment(rockContext)
+	for name, value in pairs(rockContext.variables) do
+		if not ONLY_FOR_ROCKSPECS[name] then variables[name] = value end
+	end
+	return variables
+end
+
+--- What the compiler and its helpers need to find each other: on Windows, lde brings them. Elsewhere its wrappers come
+--- first, as many a makefile just says `gcc`.
+---@param rockContext lde.build.RockContext?
+---@return table<string, string>
+function context.getEnvironment(rockContext)
+	const searchPath = env.var("PATH") or ""
+	const lde = rockContext?.shims
+	if lde then return { PATH = lde.dir .. ":" .. searchPath } end
+	const programs = path.join(dirs.getMingwDir(), "bin")
+	if jit.os ~= "Windows" or searchPath:find(programs, 1, true) then return {} end
+	return { PATH = programs .. ";" .. searchPath }
+end
+
+return context

@@ -1,55 +1,26 @@
--- Opens a URL in the user's default browser, without a shell.
-
+--- Opens a page in the user's browser, without a shell.
 const process = require("process")
 
-local browser = {}
-
----@class lde.util.BrowserChild
----@field wait fun(self: lde.util.BrowserChild): number?
-
----@class lde.util.BrowserOpts
----@field os string? # jit.os override for tests
----@field spawn fun(name: string, args: string[], opts: table?): lde.util.BrowserChild? # process.spawn override for tests
+--- What to try, by the name of the system. In Linux there are several, and WSL has its own.
+const COMMANDS = {
+	Windows = { { "cmd", "/c", "start", "" } },
+	OSX = { { "open" } },
+	Linux = {
+		{ "xdg-open" }, { "gio", "open" }, { "sensible-browser" }, { "x-www-browser" }, { "wslview" },
+		{ "cmd.exe", "/c", "start", "" },
+	},
+} ---@type table<string, string[][]>
 
 ---@param url string
----@param opts lde.util.BrowserOpts?
----@return boolean opened
-function browser.open(url, opts)
-	opts = opts or {}
-	const osName = opts.os or jit.os
-	const spawn = opts.spawn or process.spawn
-
-	---@type { name: string, args: string[] }[]
-	local candidates
-	if osName == "Windows" then
-		candidates = {
-			{ name = "cmd", args = { "/c", "start", "", url } },
-		}
-	elseif osName == "OSX" then
-		candidates = {
-			{ name = "open", args = { url } },
-		}
-	else
-		-- Linux, the BSDs, and WSL. The first command that exists and exits
-		-- successfully wins; a missing opener exits non-zero and falls through.
-		candidates = {
-			{ name = "xdg-open", args = { url } },
-			{ name = "gio", args = { "open", url } },
-			{ name = "sensible-browser", args = { url } },
-			{ name = "x-www-browser", args = { url } },
-			{ name = "wslview", args = { url } },
-			{ name = "cmd.exe", args = { "/c", "start", "", url } },
-		}
-	end
-
-	for _, candidate in ipairs(candidates) do
-		const child = spawn(candidate.name, candidate.args, { stdout = "null", stderr = "null" })
-		if child then
-			const code = child:wait()
-			if code == 0 then return true end
-		end
+---@return boolean isOpened
+local function open(url)
+	for _, command in ipairs(COMMANDS[jit.os] or assert(COMMANDS.Linux)) do
+		const args = { unpack(command, 2) }
+		args[#args + 1] = url
+		const child = process.spawn(assert(command[1]), args, { stdout = "null", stderr = "null" })
+		if child and child:wait() == 0 then return true end
 	end
 	return false
 end
 
-return browser
+return open

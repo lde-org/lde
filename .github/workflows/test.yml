@@ -8,7 +8,7 @@ on:
     paths:
       - "packages/**"
       - ".github/**"
-      - "luarocks/**"
+      - "tools/luarocks/**"
 
 jobs:
   test:

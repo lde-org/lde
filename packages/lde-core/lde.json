@@ -2,63 +2,44 @@
 	"name": "lde-core",
 	"version": "0.1.0",
 	"dependencies": {
-		"json": {
-			"git": "https://github.com/lde-org/json",
-			"commit": "3d170b54416dc432669e35040e454167c75b9b2c"
-		},
-		"ansi": {
-			"path": "../ansi"
-		},
-		"sea": {
-			"path": "../sea"
-		},
-		"path": {
-			"version": "^0.1.0"
-		},
+		"json": { "version": "^0.1.6" },
+		"ansi": { "version": "^0.1.0" },
+		"tui": { "version": "^0.1.0" },
+		"sea": { "version": "^0.1.0" },
+		"path": { "version": "^0.1.1" },
 		"process": {
-			"version": "^0.1.1"
+			"version": "^0.1.4"
 		},
 		"clap": {
 			"version": "^0.1.0"
 		},
-		"fs": {
-			"version": "0.3"
-		},
+		"fs": { "version": "^0.3.7" },
 		"env": {
 			"version": "0.1"
 		},
 		"util": {
 			"path": "../util"
 		},
-		"curl-sys": {
-			"version": "^0.1.1"
-		},
-		"semver": {
-			"path": "../semver"
-		},
+		"fetch": { "version": "^0.1.0" },
+		"semver": { "version": "^0.1.0" },
 		"lde-test": {
 			"path": "../lde-test"
 		},
 		"lde-build": {
 			"path": "../lde-build"
 		},
-		"git2-sys": {
-			"version": "^0.2.0"
-		},
-		"rocked": {
-			"path": "../rocked"
-		},
-		"luarocks": {
-			"path": "../luarocks"
-		},
+		"git2-sys": { "version": "^0.2.4" },
+		"rocked": { "version": "^0.1.0" },
+		"prof": { "version": "^0.1.0" },
 		"lde-registry": {
 			"path": "../lde-registry"
 		},
 		"archive": {
-			"version": "^0.1.0"
+			"version": "^0.1.1"
 		},
 		"lua-sys": {
-			"version": "^0.1.7"
+			"version": "^0.2.3", "features": ["lde", "high"]
 		}
-	}
+	},
+	"trusted": ["curl-sys", "deflate-sys", "git2-sys", "json", "lua-sys", "mbedtls-sys", "rapidhash"]
 }

@@ -1,259 +1,149 @@
--- Portfile v2 construction: ordered fields, semver-sorted versions, per-version
--- source overrides and normalized tags. Kept pure so publishing tests never
--- need the network.
-const json = require("json")
+--- Adds a version to what the registry knows about a package. Nothing else in the file changes: other packages were
+--- made with it.
 const semver = require("semver")
 
-local portfile = {}
+const errors = require("lde-core.base.error")
+const json = require("lde-core.base.json")
 
-portfile.MAX_TAGS = 10
-portfile.MAX_TAG_LENGTH = 32
-portfile.TAG_PATTERN = "^[a-z][a-z0-9-]{0,31}$" -- displayed in errors; Lua patterns have no {n,m}
+const MAX_TAGS, MAX_TAG_LENGTH = 10, 32
 
----@param tag string
-local function isValidTag(tag)
-	-- Lua patterns cannot express {0,31}, so bound the length separately.
-	return #tag <= portfile.MAX_TAG_LENGTH and tag:match("^[a-z][a-z0-9-]*$") ~= nil
-end
+const portfiles = {}
 
----@param tags any
+--- Where a version is: a commit, or an archive.
+---@class lde.github.Source
+---@field commit string?
+---@field git string? # An https URL.
+---@field branch string?
+---@field archive string?
+---@field sha256 string? # Of the archive, or of the one which the host makes of the commit.
+---@field size integer?
+
+--- A list from somebody's lde.json, cleaned up.
+---@param tags unknown
 ---@return string[]?
 ---@return string? err
-function portfile.normalizeTags(tags)
-	if tags == nil then return nil, nil end
-	if type(tags) ~= "table" then
-		return nil, "tags must be a list of strings"
-	end
-
-	local seen = {}
-	local normalized = {}
-	for _, tag in ipairs(tags) do
-		if type(tag) ~= "string" then
-			return nil, "tags must be a list of strings"
-		end
-		tag = tag:lower():gsub("^%s+", ""):gsub("%s+$", "")
-		if tag ~= "" then
-			if not isValidTag(tag) then
-				return nil, "Invalid tag '" .. tag .. "'; tags must be lowercase and match "
-					.. portfile.TAG_PATTERN
+function portfiles.normalizeTags(tags)
+	if type(tags) ~= "table" then return nil, "tags must be a list of strings" end
+	const normalized, isKnown = {}, {} ---@type string[], table<string, true>
+	for _, entry in ipairs(tags) do
+		if type(entry) ~= "string" then return nil, "tags must be a list of strings" end
+		const tag = entry:lower():match("^%s*(.-)%s*$") --[[@as string]]
+		if tag ~= "" and not isKnown[tag] then
+			if #tag > MAX_TAG_LENGTH or not tag:find("^[a-z][a-z0-9-]*$") then
+				return nil, "Invalid tag '" .. tag .. "': at most " .. MAX_TAG_LENGTH .. " of a-z, 0-9 and -, a letter first"
 			end
-			if not seen[tag] then
-				seen[tag] = true
-				normalized[#normalized + 1] = tag
-			end
+			isKnown[tag] = true
+			normalized[#normalized + 1] = tag
 		end
 	end
-
-	if #normalized > portfile.MAX_TAGS then
-		return nil, "At most " .. portfile.MAX_TAGS .. " tags are allowed"
-	end
-
+	if #normalized > MAX_TAGS then return nil, "At most " .. MAX_TAGS .. " tags are allowed" end
 	table.sort(normalized)
-	return normalized, nil
+	return normalized
 end
 
----@param versions table?
-local function sortedVersionKeys(versions)
-	---@type string[]
-	local keys = {}
-	if type(versions) == "table" then
-		for version in pairs(versions) do
-			if type(version) == "string" then keys[#keys + 1] = version end
-		end
-	end
-	table.sort(keys, function(a, b)
-		local compared = semver.compare(a, b)
-		if compared ~= 0 then return compared < 0 end
-		return a < b
-	end)
-	return keys
-end
-
----@param value any
----@return string?
-function portfile.versionCommit(value)
-	if type(value) == "string" then return value end
-	if type(value) == "table" then return value.commit end
-	return nil
-end
-
----@param commit string
----@return string
-function portfile.shortCommit(commit)
-	return commit:sub(1, 7)
-end
-
----@param dependencies any
----@return table?
-function portfile.dependenciesFrom(dependencies)
-	if type(dependencies) ~= "table" then return nil end
-
-	local names = {}
+--- The registry only knows its own packages, so only those are listed.
+---@param dependencies table<string, lde.Dependency>
+---@return table<string, string>? # Name to version.
+local function listDependencies(dependencies)
+	const names = {} ---@type string[]
 	for name, dependency in pairs(dependencies) do
-		if type(name) == "string" and type(dependency) == "table"
-			and type(dependency.version) == "string" and dependency.version ~= "" then
-			names[#names + 1] = name
-		end
+		if dependency.version and not dependency.luarocks then names[#names + 1] = name end
 	end
-	table.sort(names)
-
 	if #names == 0 then return nil end
-	local result = {}
-	for _, name in ipairs(names) do
-		json.addField(result, name, dependencies[name].version)
-	end
-	return result
+	table.sort(names)
+	const listed = {} ---@type table<string, string>
+	for _, name in ipairs(names) do json.setField(listed, name, assert(dependencies[name]).version) end
+	return listed
 end
 
----@param a string?
----@param b string?
-local function sameGit(a, b)
-	if a == nil or b == nil then return a == b end
-	local function normalize(url)
-		return (url:gsub("/+$", ""):gsub("%.git$", ""):lower())
-	end
-	return normalize(a) == normalize(b)
+---@param one string?
+---@param other string?
+---@return boolean
+local function isSameRepository(one, other)
+	if not one or not other then return one == other end
+	return one:gsub("/+$", ""):gsub("%.git$", ""):lower() == other:gsub("/+$", ""):gsub("%.git$", ""):lower()
 end
 
----@class lde.github.PortfileInput
----@field name string
----@field version string
----@field commit string? # git commit, nil for archive versions
----@field git string? # source currently being published from
----@field branch string? # source branch currently being published from
----@field archive string? # tarball URL for an archive version
----@field sha256 string? # tarball SHA-256
----@field size integer? # tarball size in bytes
----@field description string?
----@field license string?
----@field authors string[]?
----@field tags string[]? # nil preserves existing tags
----@field dependencies table? # package config dependencies
-
----@class lde.github.MergeResult
----@field portfile table?
----@field err string?
----@field kind "new"|"unchanged"|"conflict"
-
---- Build the updated portfile from an existing one (nil for a first publish).
---- Existing version entries are preserved byte-for-byte. A new git version is
---- a bare commit when it inherits the top-level source and has no hash;
---- otherwise it is an object carrying only commit, any changed git/branch
---- fields, and the optional archive hash.
----@param existing table?
----@param input lde.github.PortfileInput
----@return lde.github.MergeResult
-function portfile.merge(existing, input)
-	local versions = {}
-	if type(existing) == "table" and type(existing.versions) == "table" then
-		for _, version in ipairs(sortedVersionKeys(existing.versions)) do
-			json.addField(versions, version, existing.versions[version])
-		end
+--- Whether the version is there already. It is an error if it is another one.
+---@param version string
+---@param known lde.Portfile.Version
+---@param source lde.github.Source
+local function checkSame(version, known, source)
+	const entry = type(known) == "string" and { commit = known } or known --[[@as lde.Portfile.VersionEntry]]
+	const commit = entry.commit
+	local isSame = entry.archive == source.archive and entry.sha256 == source.sha256
+	if not entry.archive and not source.archive and commit then
+		isSame = commit:lower() == source.commit?.:lower() and (not entry.sha256 or entry.sha256 == source.sha256)
 	end
+	if isSame then return end
+	const what = (entry.archive or source.archive) and "a different archive or SHA-256"
+		or "commit " .. (commit and commit:sub(1, 7) or "unknown")
+	errors.raise("Version " .. version .. " is already published with " .. what .. "; bump the version instead.")
+end
 
-	local existingEntry = versions[input.version]
-	if existingEntry ~= nil then
-		local existingArchive = type(existingEntry) == "table" and existingEntry.archive or nil
-		if existingArchive or input.archive then
-			local same = existingArchive == input.archive
-				and (type(existingEntry) == "table" and existingEntry.sha256 or nil) == input.sha256
-			if same then
-				return { portfile = nil, err = nil, kind = "unchanged" }
-			end
-			return {
-				portfile = nil,
-				err = "Version " .. input.version
-					.. " is already published with a different archive or SHA-256; bump the version instead.",
-				kind = "conflict",
-			}
-		end
-
-		local existingCommit = portfile.versionCommit(existingEntry)
-		local existingHash = type(existingEntry) == "table" and existingEntry.sha256 or nil
-		local short = existingCommit and portfile.shortCommit(existingCommit) or "unknown"
-		if existingCommit and input.commit and existingCommit:lower() == input.commit:lower()
-			and (existingHash == nil or existingHash == input.sha256) then
-			return { portfile = nil, err = nil, kind = "unchanged" }
-		end
-		return {
-			portfile = nil,
-			err = "Version " .. input.version .. " is already published with commit " .. short
-				.. "; bump the version instead.",
-			kind = "conflict",
-		}
-	end
-
-	-- Top-level source stays canonical across updates so older bare-commit
-	-- entries keep resolving to the repository they were published from.
-	local topGit = type(existing) == "table" and type(existing.git) == "string" and existing.git or input.git
-	local topBranch = type(existing) == "table" and existing.branch or input.branch
-
-	local entry
-	if input.archive then
-		entry = {}
-		json.addField(entry, "archive", input.archive)
-		json.addField(entry, "sha256", input.sha256)
-		if input.size then json.addField(entry, "size", input.size) end
-	elseif input.commit then
-		local gitChanged = not sameGit(input.git, topGit)
-		local branchChanged = (input.branch or nil) ~= (topBranch or nil)
-		if not input.sha256 and not gitChanged and not branchChanged then
-			entry = input.commit
-		else
-			entry = {}
-			json.addField(entry, "commit", input.commit)
-			-- Only the overrides are stored. A version that keeps the
-			-- top-level repository and branch carries just commit + sha256.
-			if gitChanged and input.git ~= nil then json.addField(entry, "git", input.git) end
-			if branchChanged and input.branch ~= nil then json.addField(entry, "branch", input.branch) end
-			if input.sha256 then json.addField(entry, "sha256", input.sha256) end
-		end
+--- What is written about the new version. Only what is not the same for the whole package.
+---@param source lde.github.Source
+---@param git string?
+---@param branch string?
+---@return lde.Portfile.Version
+local function makeEntry(source, git, branch)
+	const entry = {} ---@type lde.Portfile.VersionEntry
+	const hasOwnGit, hasOwnBranch = not isSameRepository(source.git, git), source.branch ~= branch
+	if source.archive then
+		json.setField(entry, "archive", source.archive)
 	else
-		return { portfile = nil, err = "A version needs a git commit or an archive URL", kind = "conflict" }
+		if not source.sha256 and not hasOwnGit and not hasOwnBranch then return assert(source.commit) end
+		json.setField(entry, "commit", source.commit)
+		if hasOwnGit then json.setField(entry, "git", source.git) end
+		if hasOwnBranch then json.setField(entry, "branch", source.branch) end
 	end
-	json.addField(versions, input.version, entry)
-
-	local tags = input.tags
-	if tags == nil and type(existing) == "table" then
-		tags = existing.tags
-	end
-	local normalizedTags
-	if tags ~= nil then
-		local err
-		normalizedTags, err = portfile.normalizeTags(tags)
-		if err then return { portfile = nil, err = err, kind = "new" } end
-		if normalizedTags and #normalizedTags == 0 then normalizedTags = nil end
-	end
-
-	local dependencies
-	if input.dependencies ~= nil then
-		dependencies = portfile.dependenciesFrom(input.dependencies)
-	elseif type(existing) == "table" then
-		dependencies = existing.dependencies
-	end
-
-	local description = input.description
-	if description == nil and type(existing) == "table" then description = existing.description end
-	local license = input.license
-	if license == nil and type(existing) == "table" then license = existing.license end
-	local authors = input.authors
-	if authors == nil and type(existing) == "table" then authors = existing.authors end
-
-	local result = {}
-	json.addField(result, "name", input.name)
-	if description ~= nil then json.addField(result, "description", description) end
-	if license ~= nil then json.addField(result, "license", license) end
-	if authors ~= nil then json.addField(result, "authors", authors) end
-	if normalizedTags ~= nil then json.addField(result, "tags", normalizedTags) end
-	if topGit ~= nil then json.addField(result, "git", topGit) end
-	if topBranch ~= nil then json.addField(result, "branch", topBranch) end
-	json.addField(result, "versions", versions)
-	if type(existing) == "table" and type(existing.revoked) == "table" and #existing.revoked > 0 then
-		json.addField(result, "revoked", existing.revoked)
-	end
-	if dependencies ~= nil then json.addField(result, "dependencies", dependencies) end
-
-	return { portfile = result, err = nil, kind = "new" }
+	json.setField(entry, "sha256", source.sha256)
+	if source.archive then json.setField(entry, "size", source.size) end
+	return entry
 end
 
-return portfile
+---@param versions table<string, lde.Portfile.Version>
+---@return table<string, lde.Portfile.Version> # From the oldest to the newest.
+local function sort(versions)
+	const names, sorted = {}, {} ---@type string[], table<string, lde.Portfile.Version>
+	for version in pairs(versions) do names[#names + 1] = version end
+	table.sort(names, |one, other| -> semver.compare(one, other) < 0)
+	for _, version in ipairs(names) do json.setField(sorted, version, versions[version]) end
+	return sorted
+end
+
+---@param existing lde.Portfile?
+---@param config lde.Package.Config
+---@param source lde.github.Source
+---@return lde.Portfile? # Nothing if this version is published already.
+function portfiles.addVersion(existing, config, source)
+	const known = existing and existing.versions or {}
+	const published = known[config.version]
+	if published then return checkSame(config.version, published, source) end
+
+	-- Where the package comes from stays as it was, as older versions rely on it.
+	const git, branch = existing?.git or source.git, existing and existing.branch or source.branch
+	const versions = { [config.version] = makeEntry(source, git, branch) } ---@type table<string, lde.Portfile.Version>
+	for version, entry in pairs(known) do versions[version] = entry end
+
+	const tags, tagError = portfiles.normalizeTags(config.tags or existing?.tags or {})
+	if not tags then errors.raise(tagError) end
+	const portfile = {} ---@type lde.Portfile
+	json.setField(portfile, "name", config.name)
+	json.setField(portfile, "description", config.description or existing?.description)
+	json.setField(portfile, "license", config.license or existing?.license)
+	json.setField(portfile, "authors", config.authors or existing?.authors)
+	json.setField(portfile, "tags", #tags > 0 and tags or nil)
+	json.setField(portfile, "git", git)
+	json.setField(portfile, "branch", branch)
+	json.setField(portfile, "versions", sort(versions))
+	json.setField(portfile, "revoked", existing?.revoked)
+	if config.dependencies then
+		json.setField(portfile, "dependencies", listDependencies(config.dependencies))
+	else
+		json.setField(portfile, "dependencies", existing?.dependencies)
+	end
+	return portfile
+end
+
+return portfiles

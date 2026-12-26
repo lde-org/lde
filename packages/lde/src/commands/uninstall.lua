@@ -1,45 +1,32 @@
-const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
-const lde = require("lde-core")
+const console = require("lde-core.base.console")
+const dirs = require("lde-core.home.dirs")
+const errors = require("lde-core.base.error")
 
 ---@param args clap.Args
-local function toolUninstall(args)
-	const toolName = args:pop()
-	if not toolName then
-		lde.error.raise("Usage: lde uninstall <name>")
-	end
+local function run(args)
+	const name = args:pop()
+	if not name then errors.raise("Usage: lde uninstall <name>") end ---@cast name -nil
 
-	local toolsDir = lde.global.getToolsDir()
-
-	local candidates
-	if jit.os == "Windows" then
-		candidates = {
-			path.join(toolsDir, toolName .. ".cmd"),
-			path.join(toolsDir, toolName)
-		}
-	else
-		candidates = {
-			path.join(toolsDir, toolName)
-		}
-	end
-
-	local removed = false
-	for _, wrapperPath in ipairs(candidates) do
-		if fs.exists(wrapperPath) then
-			if not fs.delete(wrapperPath) then
-				lde.error.raise("Failed to remove wrapper: " .. wrapperPath)
-			end
-			ansi.printf("{green}Uninstalled tool '%s'", toolName)
-			removed = true
-			break
+	for _, extension in ipairs(jit.os == "Windows" and { ".cmd", "" } or { "" }) do
+		const file = path.join(dirs.getToolsDir(), name .. extension)
+		if fs.isfile(file) then
+			if not fs.delete(file) then errors.raise("Failed to remove wrapper: " .. file) end
+			console.removed(name, console.path(file))
+			return
 		end
 	end
-
-	if not removed then
-		ansi.printf("{yellow}Tool '%s' is not installed.", toolName)
-	end
+	console.warning("The tool '" .. name .. "' is not installed")
 end
 
-return toolUninstall
+---@type lde.Command
+return {
+	name = "uninstall",
+	usage = "lde uninstall <name>",
+	summary = "Remove a program",
+	description = "Uninstall a tool from PATH.",
+	arguments = "<name>  Name of the installed tool",
+	run = run,
+}

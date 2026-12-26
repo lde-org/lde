@@ -420,3 +420,13 @@ The special `default` lists feature flags that are used by default when no `feat
 	}
 }
 ```
+
+### `trusted`
+
+Dependencies whose [build scripts](/docs/package-manager/features/build-scripts#what-a-build-script-can-do) may run compilers and commands without a question, by their name in the registry. Only the package you work on can say this; in a dependency it means nothing.
+
+```json
+{
+	"trusted": ["json", "curl-sys"]
+}
+```

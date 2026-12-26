@@ -1,0 +1,8 @@
+{
+	"name": "check-layers",
+	"version": "0.1.0",
+	"dependencies": {
+		"fs": { "version": "^0.3.7" },
+		"path": { "version": "^0.1.1" }
+	}
+}

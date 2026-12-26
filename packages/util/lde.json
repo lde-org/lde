@@ -2,10 +2,17 @@
 	"name": "util",
 	"version": "0.1.0",
 	"dependencies": {
-		"fs": { "version": "0.3" },
-		"path": { "version": "^0.1.0" },
+		"env": { "version": "0.1" },
+		"fs": { "version": "^0.3.7" },
+		"json": { "version": "^0.1.6" },
+		"path": { "version": "^0.1.1" },
+		"process": { "version": "^0.1.4" },
 		"rapidhash": {
 			"version": "^0.1.1"
 		}
-	}
+	},
+	"devDependencies": {
+		"lde-test": { "path": "../lde-test" }
+	},
+	"trusted": ["json", "rapidhash"]
 }

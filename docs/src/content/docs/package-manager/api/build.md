@@ -14,7 +14,7 @@ local build = require("lde-build")
 ```
 
 > [!NOTE]
-> Every method below uses paths relative to the output directory. So, `build:write("foo.c", ...)` writes to `target/<your package>/foo.c`.
+> Every method below uses paths relative to the output directory. So, `build:write("foo.c", ...)` writes to `target/<your package>/foo.c`. Absolute paths work as well. A path that leads out of the directories of the package is an error.
 
 ## Fields
 
@@ -39,6 +39,20 @@ end
 build:cc({ "-shared", "-fPIC", "native/mylib.c", "-o", "mylib.so" })
 build:copy("mylib.so", cached)
 ```
+
+### `Build.packageDir: string`
+
+The directory of your `lde.json`. A script can read what is in there, but not change it.
+
+### `Build.manifest: table`
+
+What your `lde.json` says: `name`, `version`, `description`, `license` and `authors`. With it, a version is only written once:
+
+```lua
+build:write("version.lua", ("return %q"):format(build.manifest.version))
+```
+
+`require("mypackage.version")` then returns the version in `lde.json`.
 
 ### `Build.target: string`
 
@@ -78,7 +92,7 @@ Errors with `lde-build: '<alias>' is not a dependency of <package>` when the ali
 
 ### `Build:fetch(url: string) -> string`
 
-Performs an HTTP GET and returns the response body as a string. Errors if the request fails.
+Performs an HTTPS GET and returns the response body as a string. Errors if the request fails.
 
 ```lua
 local source = build:fetch("https://example.com/foo.c")
@@ -119,7 +133,7 @@ Copies the file or directory at `rel` to `dest`, recursively copying any folders
 > This copy is done atomically, so it is safe to replace running shared libraries.
 
 ```lua
-build:copy("src/lfs.so", "../lfs.so")
+build:copy("src/lfs.so", "lfs.so")
 ```
 
 ### `Build:move(rel: string, dest: string)`
@@ -168,9 +182,24 @@ build:scan("icons", "*.qoi")    -- only the icons in icons/ itself
 > [!NOTE]
 > Scanning a directory that does not exist returns an empty list.
 
-### `Build:sh(cmd: string)`
+### `Build:env(name: string) -> string?`
 
-Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise.
+A variable of the environment. Write its name right into the call: lde builds again when the variable changes, and asks before a downloaded package gets one that is not harmless.
+
+```lua
+local isDebug = build:env("MYLIB_DEBUG") == "1"
+```
+
+### `Build:commit() -> string?`
+
+The full hash of the commit your package is at, or `nil` if it is not in a git repository.
+
+### `Build:sh(cmd: string) -> stdout: string`
+
+Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise, in the output directory. Errors if it fails. [Needs permission](/docs/package-manager/features/build-scripts#what-a-build-script-can-do), and has no network.
+
+> [!NOTE]
+> On Windows, `ninja` does not work in the sandbox. With CMake, use `-G "MinGW Makefiles"` there.
 
 > [!WARNING]
 > In the future, this may use `sh` on windows as well.
@@ -180,9 +209,18 @@ build:sh("make")
 build:sh("./configure --prefix=" .. build.outDir)
 ```
 
+### `Build:lua(file: string, ...: string) -> stdout: string`
+
+Runs a Lua file with all of Lua, for a generator that needs `ffi` or `io`. It runs in the output directory, gets the other arguments as `...`, and can require the dependencies of the package. Needs the same permission as `build:sh`.
+
+```lua
+build:lua("generate.lua", build.target)
+build:delete("generate.lua")
+```
+
 ### `Build:cc(args: string[]) -> stdout: string, stderr: string`
 
-Runs the C compiler with `args` as its argument list, with the output directory as the working directory.
+Runs the C compiler with `args` as its argument list, with the output directory as the working directory. Needs permission.
 
 ```lua
 local out = build.outDir

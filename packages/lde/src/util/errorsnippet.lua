@@ -1,412 +1,107 @@
--- Renders Lua errors test-failure style; shared by `lde test`/`run`/`x`.
+--- Shows an error of a program or a test, with the lines it is about.
 const ansi = require("ansi")
-const fs = require("fs")
-local path = require("path")
-const highlight = require("ansi.highlight")
+const path = require("path")
+
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
+const highlight = require("lde-core.base.highlight")
+const locate = require("lde.util.error-location")
+const moduleHint = require("lde.util.module-hint")
 
 const errorsnippet = {}
 
+--- Lines to show before and after the one with the error.
 const CONTEXT = 2
 
--- Split source text into lines (dropping the empty entry left by a final newline).
----@param src string
----@return string[]
-local function splitLines(src)
-	local lines = {}
-	local pos = 1
-	while true do
-		const nl = src:find("\n", pos, true)
-		if nl then
-			lines[#lines + 1] = src:sub(pos, nl - 1)
-			pos = nl + 1
-		else
-			lines[#lines + 1] = src:sub(pos)
-			break
-		end
-	end
-	if #lines > 1 and lines[#lines] == "" then lines[#lines] = nil end
-	return lines
-end
+const ASSERTIONS = {
+	"greaterEqual", "lessEqual", "notEqual", "deepEqual", "includes", "truthy", "falsy", "greater", "less", "match", "equal",
+}
 
 ---@param line string
 local function expandTabs(line)
 	return (line:gsub("\t", "    "))
 end
 
--- Assertion names, longest first so e.g. "greaterEqual" wins over "equal".
-const ASSERT_NAMES = {
-	"greaterEqual",
-	"lessEqual",
-	"notEqual",
-	"deepEqual",
-	"includes",
-	"truthy",
-	"falsy",
-	"greater",
-	"less",
-	"match",
-	"equal"
-}
-
---- Finds the failing assertion call, or the variable named in the error message.
+--- What to mark in a line: the assertion that failed, or the variable which the message names.
 ---@param line string
----@param msg string?
----@return number col, number len
-local function findCaretCol(line, msg)
-	---@param word string
-	local function findWord(word)
-		local i = 1
-		while i <= #line do
-			local s = line:find(word, i, true)
-			if not s then return nil end
-			local e = s + #word
-			local before = s > 1 and line:sub(s - 1, s - 1) or ""
-			const after = line:sub(e, e)
-			if not before:match("[%w_]") and not after:match("[%w_]") then
-				return s
-			end
-			i = e
-		end
+---@param message string
+---@return integer column
+---@return integer length
+local function findCulprit(line, message)
+	if message:find("<eof>", 1, true) then return #line + 1, 1 end
+	for _, name in ipairs(ASSERTIONS) do
+		const column = line:find("%f[%w_]" .. name .. "%s*%(")
+		if column then return column, #name end
 	end
-
-	for _, name in ipairs(ASSERT_NAMES) do
-		local i = 1
-		while i <= #line do
-			local s = line:find(name, i, true)
-			if not s then break end
-			local e = s + #name
-			local before = s > 1 and line:sub(s - 1, s - 1) or ""
-			if not before:match("[%w_]") then
-				local j = e
-				while j <= #line and line:sub(j, j):match("%s") do j = j + 1 end
-				if line:sub(j, j) == "(" then
-					return s, #name
-				end
-			end
-			i = e
-		end
-	end
-
-	-- The quoted variable named by a runtime error, e.g. (local 'x').
-	if msg then
-		const var = msg:match("^.*'([^']+)'")
-		if var then
-			local s = findWord(var)
-			if s then return s, #var end
-		end
-	end
-
-	local first = line:find("%S")
-	return first or 1, 1
+	const variable = message:match("^.*'([^']+)'")
+	const column = variable and line:find("%f[%w_]" .. variable:gsub("%p", "%%%0") .. "%f[^%w_]")
+	if variable and column then return column, #variable end
+	return line:find("%S") or 1, 1
 end
 
+---@param location lde.ErrorLocation
+---@param indent string
+---@param stream file*
+---@return integer? column
+local function printSnippet(location, indent, stream)
+	const lines = location.lines
+	const failing = lines and lines[location.line]
+	if not lines or not failing then return location.column end
+
+	local column, length = location.column, 1
+	if not column then column, length = findCulprit(expandTabs(failing), location.message) end ---@cast column -nil
+	const last = math.min(#lines, location.line + CONTEXT)
+	const width = #tostring(last)
+	for number = math.max(1, location.line - CONTEXT), last do
+		stream:write(indent, ansi.colorize("gray", ("%" .. width .. "d │ "):format(number)), highlight(expandTabs(assert(lines[number]))), "\n")
+		if number == location.line then
+			stream:write(indent, ansi.colorize("gray", (" "):rep(width) .. " │ "), (" "):rep(column - 1),
+				ansi.colorize("red", ("^"):rep(length)), "\n")
+		end
+	end
+	return column
+end
+
+--- Prints why a test failed, and where. Returns false, and prints nothing, if the error has no position.
 ---@param packageDir string
----@param msg string
-local function makeRelative(packageDir, msg)
-	-- Escape pattern magic characters so a path with "-", ".", etc. matches literally.
-	local prefix = packageDir .. path.separator
-	prefix = prefix:gsub("([^%w])", "%%%1")
-	return (string.gsub(msg, prefix, ""))
-end
-
---- True when `s` starts with `<file>:<line>: `; a path with spaces only counts when it carries a separator, so a loader frame isn't mistaken for one.
----@param s string
-local function isLocationStart(s)
-	if s:match("^%S+:%d+: ") then return true end
-	return s:match("^%S*[/\\].-:%d+: ") ~= nil
-end
-
---- Strip the lua-sys loader/searcher frames that prefix the real position, so the renderer finds the file on disk; an eval-chunk frame *is* the position, so it is left alone.
----@param msg string
-local function stripNestedFrames(msg)
-	-- Chunk-loader frames nest innermost-last.
-	while true do
-		local rest = msg:match("^%[string \"[^\"]*\"%]:%d+: (.+)$")
-		if not rest or not isLocationStart(rest) then break end
-		msg = rest
-	end
-
-	-- Module searcher wrapper: the real position is on the following line.
-	return (msg:gsub("^error loading module .-\n%s*", "", 1))
-end
-
 ---@param err string
----@return string? file # chunk name (brackets stripped for file paths)
----@return integer? line
----@return integer? col # compiler-reported column, when available
----@return string msg
-local function parseError(err)
-	if type(err) ~= "string" then
-		-- Non-string errors (an lde.Error table, a raw table, ...) would make the :match calls below raise; tostring gives the message.
-		err = tostring(err)
-	end
-	-- Compile errors: strip the "Failed to compile <path>:" wrapper and prefer the compiler's "path:line:col: msg" position.
-	const compileFile, compileErr = err:match("^Failed to compile (.-):\n(.*)$")
-	if compileFile then
-		local file, line, col, msg = compileErr:match("^(.-):(%d+):(%d+): (.*)$")
-		if file then
-			return path.normalize(file), tonumber(line), tonumber(col), msg
-		end
-
-		-- Unrecognized compiler format: parse the unwrapped text below.
-		err = compileErr
-	end
-
-	-- Strip loader/searcher frames so the file below resolves on disk.
-	err = stripNestedFrames(err)
-
-	local file, line, msg = err:match("^(.*):(%d+): (.*)$")
-	if not file then return nil, nil, nil, err end
-
-	-- The last bracketed chunk name is the innermost source; real files are chunk-named by path, eval chunks ("-e", "...") keep their brackets.
-	local inner = file:match(".*%[string \"(.-)\"%]$") or file:match(".*%[(.-)%]$")
-
-	if inner and inner:match("[/\\]") then
-		return inner, tonumber(line), nil, msg
-	end
-
-	return file, tonumber(line), nil, msg
-end
-
---- Candidate paths for a failure's source, in lookup order (the first resolves LuaJIT's truncated short_src tail under pkgDir).
----@param pkgDir string
----@param msgFile string
----@param knownFile? string
----@return string[]
-local function sourceCandidates(pkgDir, msgFile, knownFile)
-	const candidates = {}
-	msgFile = msgFile:gsub("^@", "")
-
-	if msgFile:match("^%.%.%.") then
-		-- Truncated short_src: find the real file by its path tail.
-		local rest = msgFile:gsub("^%.%.%.[/\\]*", "")
-		while rest ~= "" do
-			const candidate = path.join(pkgDir, rest)
-			if fs.exists(candidate) then
-				candidates[#candidates + 1] = candidate
-				break
-			end
-			rest = rest:match("^[^/\\]*[/\\](.*)$") or ""
-		end
-	else
-		candidates[#candidates + 1] = msgFile
-		if not (msgFile:match("^/") or msgFile:match("^%a:[/\\]")) then
-			candidates[#candidates + 1] = path.join(pkgDir, msgFile)
-		end
-	end
-
-	if knownFile then candidates[#candidates + 1] = knownFile end
-	return candidates
-end
-
---- Resolve the file to read for a failure: LuaJIT truncates long short_src names to "..." + tail, so that tail is searched under pkgDir (stripping leading fragments, since the cut can land mid-component) before the known file.
----@param pkgDir string
----@param msgFile string
----@param knownFile? string
-local function resolveSource(pkgDir, msgFile, knownFile)
-	for _, c in ipairs(sourceCandidates(pkgDir, msgFile, knownFile)) do
-		if fs.exists(c) then
-			local src = fs.read(c)
-			if src then
-				-- Prefer the source tests/ copy over the built target/tests/ mirror (same file).
-				const testsPrefix = path.join(pkgDir, "target", "tests") .. path.separator
-				if c:sub(1, #testsPrefix) == testsPrefix then
-					const srcTests = path.join(pkgDir, "tests", c:sub(#testsPrefix + 1))
-					if fs.exists(srcTests) then c = srcTests end
-				end
-				return c, src
-			end
-		end
-	end
-
-	return nil, nil
-end
-
---- Like resolveSource but without reading; normalizes a possibly-truncated path before a caller remap matches against it.
----@param pkgDir string
----@param msgFile string
----@param knownFile? string
-local function resolveFile(pkgDir, msgFile, knownFile)
-	for _, c in ipairs(sourceCandidates(pkgDir, msgFile, knownFile)) do
-		if fs.exists(c) then return c end
-	end
-	return nil
-end
-
--- Print the code window for a failing line with a caret; the caret line keeps a blank gutter for vertical room.
----@param src string
----@param line number
----@param msg string?
-local function printSnippet(src, line, msg)
-	local lines = splitLines(src)
-	if line < 1 or line > #lines then return end
-
-	local startLine = math.max(1, line - CONTEXT)
-	local endLine = math.min(#lines, line + CONTEXT)
-	local width = #tostring(endLine)
-	const indent = "     "
-	const bar = ansi.colorize("gray", "│")
-	const pad = string.rep(" ", width)
-
-	-- Every line (bars, caret) reuses the same prefix so the gutter stays aligned.
-	local prefix = indent .. pad .. " " .. bar .. " "
-	const gutter = {}
-	for ln = startLine, endLine do
-		local num = string.rep(" ", width - #tostring(ln)) .. tostring(ln)
-		const code = highlight(expandTabs(lines[ln]))
-		gutter[ln] = indent .. ansi.colorize("gray", num) .. " " .. bar .. " " .. code
-	end
-
-	local failing = expandTabs(lines[line])
-	local col, len = findCaretCol(failing, msg)
-	-- An '<eof>' error has nothing after the statement: caret goes at line end.
-	if msg and msg:find("<eof>", 1, true) then
-		col, len = #failing + 1, 1
-	end
-	const caret = ansi.format("{red}{bold}%s{reset}", string.rep("^", len))
-
-	print(indent .. pad .. " " .. bar)
-	for ln = startLine, line - 1 do print(gutter[ln]) end
-	print(gutter[line])
-	print(prefix .. string.rep(" ", col - 1) .. caret)
-	for ln = line + 1, endLine do print(gutter[ln]) end
-	print(indent .. pad .. " " .. bar)
-end
-
---- Print a failure message plus a source snippet; false (printing nothing) when the error has no file position, so the caller can fall back.
----@param pkgDir string
----@param err string
----@param knownFile? string # the file being executed when the error path can't be resolved
----@param remap? fun(file: string): string? # alternate path for the error file
----@return boolean rendered # true when a file:line error was printed
-local function printError(pkgDir, err, knownFile, remap)
-	local mfile, mline, _mcol, rest = parseError(err)
-	if not mfile or not mline then
-		return false
-	end
-
-	-- Resolve first: a remap matching target/<name>/X must see the full path, since LuaJIT truncates long chunk names to "..." + tail.
-	local resolved = resolveFile(pkgDir, mfile, knownFile)
-	if resolved then
-		knownFile = knownFile or mfile
-		mfile = resolved
-	end
-
-	if remap then
-		local mapped = remap(mfile)
-		if mapped then
-			knownFile = knownFile or mfile
-			mfile = mapped
-		end
-	end
-	local actual, src = resolveSource(pkgDir, mfile, knownFile)
-	-- If the fallback file lacks the failing line, show the reported path rather than pair a wrong path with the line.
-	local displayLine = mline
-	if src then
-		local lines = splitLines(src)
-		if mline > #lines then
-			if mline == #lines + 1 and #lines > 0 then
-				-- '<eof>' errors report one past the last line.
-				displayLine = #lines
-			else
-				actual, src = nil, nil
-			end
-		end
-	end
-	ansi.printf("     {red}%s", makeRelative(pkgDir, actual or mfile) .. ":" .. mline .. ": " .. rest)
-	if actual and src then
-		printSnippet(src, displayLine, rest)
-	end
+---@param file string? # That ran, for when the one in the error is not found.
+---@return boolean
+function errorsnippet.printError(packageDir, err, file)
+	const location = locate(err, { dir = packageDir, file = file })
+	if not location then return false end
+	const prefix = packageDir .. path.separator
+	const shown = location.file:sub(1, #prefix) == prefix and location.file:sub(#prefix + 1) or location.file
+	print("    " .. location.message)
+	print("    " .. ansi.colorize("gray", shown .. ":" .. location.line))
+	printSnippet(location, "    ", io.stdout)
 	return true
 end
 
---- The version line under run errors; separate so trace frames can slot in.
-local function versionFooter()
-	const ok, v = pcall(require, "lde.version")
-	return string.format("lde v%s", ok and v or "0.11.2")
-end
-
---- Render a run/x error Bun-style (left-aligned source, caret, error line, at file:line:col, footer); false when the error has no position.
----@param pkgDir string
+--- Prints why a program failed, and where. Returns false, and prints nothing, if the error has no position.
 ---@param err string
----@param knownFile? string # the file being executed when the error path can't be resolved
----@param remap? fun(file: string): string? # alternate path for the error file
----@return boolean rendered # true when a file:line error was printed
-local function printRunError(pkgDir, err, knownFile, remap)
-	local mfile, mline, mcol, rest = parseError(err)
-	if not mfile or not mline then
-		return false
-	end
-
-	-- Resolve first (see printError): truncated short_src would defeat the target/<name>/X -> src/X remap.
-	local resolved = resolveFile(pkgDir, mfile, knownFile)
-	if resolved then
-		knownFile = knownFile or mfile
-		mfile = resolved
-	end
-
-	if remap then
-		local mapped = remap(mfile)
-		if mapped then
-			knownFile = knownFile or mfile
-			mfile = mapped
-		end
-	end
-	local actual, src = resolveSource(pkgDir, mfile, knownFile)
-	local displayLine = mline
-	if src then
-		local lines = splitLines(src)
-		if mline > #lines then
-			if mline == #lines + 1 and #lines > 0 then
-				-- '<eof>' errors report one past the last line.
-				displayLine = #lines
-			else
-				actual, src = nil, nil
-			end
-		end
-	end
-
-	-- Compilers report an exact column; plain Lua errors carry none, so the caret heuristic is used.
-	local col, caretLen = mcol or 1, 1
-	if actual and src then
-		local lines = splitLines(src)
-		local startLine = math.max(1, displayLine - CONTEXT)
-		local endLine = math.min(#lines, displayLine + CONTEXT)
-		local width = #tostring(endLine)
-		local failing = expandTabs(lines[displayLine])
-		if not mcol then
-			col, caretLen = findCaretCol(failing, rest)
-			if rest and rest:find("<eof>", 1, true) then
-				-- An '<eof>' error has nothing after the statement: caret at line end.
-				col, caretLen = #failing + 1, 1
-			end
-		end
-
-		for ln = startLine, displayLine do
-			local num = string.format("%" .. width .. "d | ", ln)
-			print(ansi.colorize("gray", num) .. highlight(expandTabs(lines[ln])))
-		end
-
-		print(string.rep(" ", width + 3 + col - 1) .. ansi.format("{red}{bold}%s{reset}", string.rep("^", caretLen)))
-		for ln = displayLine + 1, endLine do
-			local num = string.format("%" .. width .. "d | ", ln)
-			print(ansi.colorize("gray", num) .. highlight(expandTabs(lines[ln])))
-		end
-
-		ansi.printf("{red}error{reset}: %s", rest)
-		ansi.printf("    at %s:%d:%d", actual, displayLine, col)
-	else
-		ansi.printf("{red}error{reset}: %s", rest)
-		ansi.printf("    at %s:%d%s", mfile, mline, mcol and (":" .. mcol) or "")
-	end
-	const hint = require("lde.util.modulehint")(rest, pkgDir)
-	if hint then ansi.printf("{yellow}hint{reset}: %s", hint) end
-	print()
-	ansi.printf("{gray}%s{reset}", versionFooter())
+---@param source lde.ErrorSource
+---@return boolean
+function errorsnippet.printRunError(err, source)
+	const location = locate(err, source)
+	if not location then return false end
+	-- What the program printed comes before.
+	io.stdout:flush()
+	const column = printSnippet(location, "", io.stderr)
+	console.error(location.message)
+	io.stderr:write("  at ", console.path(location.file), ":", location.line, column and ":" .. column or "", "\n")
+	const hint = moduleHint(location.message, source.dir)
+	if hint then console.hint(hint) end
 	return true
 end
 
-errorsnippet.printError = printError
-errorsnippet.printRunError = printRunError
+--- Ends lde because a program failed.
+---@param err unknown
+---@param source lde.ErrorSource
+function errorsnippet.raise(err, source)
+	const message = err ~= nil and tostring(err) or "Script exited with a non-zero exit code"
+	if errorsnippet.printRunError(message, source) then os.exit(1) end
+	errors.raise(message)
+end
 
 return errorsnippet

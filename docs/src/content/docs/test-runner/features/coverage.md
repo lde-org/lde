@@ -22,6 +22,12 @@ lde test --coverage
 
 This will output a report of executed lines, total executable lines and a relative percentage to know which files are least tested, ignoring whitespace and dependencies.
 
-![coverage](/docs-assets/coverage.png)
+```
+✓ half.test.lua  1 test
 
-The line not executed here is line 8, where the error() is called, since `testme` is never called.
+✓ 1 passed  2 ms
+
+ 85.7%  6 / 7 lines  src/init.lua
+```
+
+The files with the least coverage come first. Files which no test loads are listed too, with 0%.

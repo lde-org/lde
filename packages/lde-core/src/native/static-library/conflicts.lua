@@ -1,0 +1,67 @@
+--- Two libraries can have functions with the same name, which is no problem as long as each is a file of its own. A
+--- program can only have one of them.
+const fs = require("fs")
+const path = require("path")
+
+const builder = require("lde-core.native.builder")
+const libraryExports = require("lde-core.native.library-exports")
+
+const HEADERS = { "lua.h", "lauxlib.h", "lualib.h", "luajit.h" }
+
+---@class lde.staticlib.Conflicts
+---@field private owners table<string, string> # The library, by the name of what it defines.
+---@field private isListed table<string, true> # Object files. Two libraries may share one.
+---@field private headers string? # Of LuaJIT, which is in each program.
+const Conflicts = {}
+Conflicts.__index = Conflicts
+
+--- Some, like luaossl, load themselves once more to stay in memory. A program cannot be loaded like that.
+--- What asks for `lde_sym`, the one function a program of lde exports, is made to be in one.
+---@param object string
+---@return boolean
+local function asksForItsFile(object)
+	const content = fs.read(object) or ""
+	if content:find("lde_sym\0", 1, true) then return false end
+	return content:find("\0dladdr\0", 1, true) ~= nil or content:find("\0_dladdr\0", 1, true) ~= nil
+end
+
+---@return lde.staticlib.Conflicts
+function Conflicts.new() return setmetatable({ owners = {}, isListed = {} }, Conflicts) end
+
+--- Some modules bring functions of a newer Lua, which LuaJIT has as well.
+---@private
+---@param name string
+---@return boolean
+function Conflicts:isOfLua(name)
+	if not name:find("^lua") then return false end
+	if not self.headers then
+		const dir = path.join(builder.getLuajitDir(require("lde-core.base.target").get()), "include")
+		const texts = {} ---@type string[]
+		for _, header in ipairs(HEADERS) do texts[#texts + 1] = fs.read(path.join(dir, header)) or "" end
+		self.headers = table.concat(texts, "\n")
+	end
+	return self.headers:find("%f[%w_]" .. name .. "%f[^%w_]") ~= nil
+end
+
+--- Takes the object files of a library in, unless there is something in them that is there already.
+---@param library string
+---@param objects string[]
+---@return string? conflict
+function Conflicts:add(library, objects)
+	const defined = {} ---@type table<string, true>
+	for _, object in ipairs(objects) do
+		if self.isListed[object] then continue end
+		if asksForItsFile(object) then return "it asks for the file it is in" end
+		-- One in a format that nobody can read may still be fine for the linker.
+		for name in pairs(libraryExports.definitions(object) or {}) do
+			const owner = self.owners[name] or self:isOfLua(name) and "LuaJIT"
+			if owner then return ("it defines %s, and so does %s"):format(name, owner) end
+			defined[name] = true
+		end
+	end
+	for name in pairs(defined) do self.owners[name] = "'" .. library .. "'" end
+	for _, object in ipairs(objects) do self.isListed[object] = true end
+	return nil
+end
+
+return Conflicts

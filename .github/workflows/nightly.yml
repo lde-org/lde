@@ -53,7 +53,7 @@ jobs:
             -e "s|@SOURCE_URL@|https://github.com/lde-org/lde/archive/refs/heads/master.tar.gz|g" \
             -e "s|@SOURCE_DIR@|lde-master|g" \
             -e "s|@INSTALL_ARGS@|--nightly|g" \
-            luarocks/rockspec.template > "lde-$next-0.rockspec"
+            tools/luarocks/rockspec.template > "lde-$next-0.rockspec"
           echo "file=lde-$next-0.rockspec" >> "$GITHUB_OUTPUT"
           echo "Publishing lde $next-0 (newest release: $latest)"
 

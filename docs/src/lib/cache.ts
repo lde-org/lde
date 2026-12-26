@@ -26,3 +26,21 @@ export function writeCache(key: string, data: unknown, version?: number) {
 		);
 	} catch {}
 }
+
+// Fetch with a localStorage cache: returns cached data when fresh, otherwise
+// fetches and stores the result.
+export function cachedFetch<T>(
+	key: string,
+	url: string,
+	ttlMs: number,
+	parse: (r: Response) => Promise<T | null>,
+): Promise<T | null> {
+	const cached = readCache<T>(key, ttlMs);
+	if (cached !== null) return Promise.resolve(cached);
+	return fetch(url)
+		.then((r) => (r.ok ? parse(r) : Promise.resolve(null)))
+		.then((data) => {
+			if (data != null) writeCache(key, data);
+			return data;
+		});
+}

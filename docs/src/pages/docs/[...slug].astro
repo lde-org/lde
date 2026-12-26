@@ -4,10 +4,12 @@ import { Icon } from "astro-icon/components";
 import Layout from "../../layouts/Layout.astro";
 import SidebarTree from "../../components/SidebarTree.astro";
 import DocsTabs from "../../components/DocsTabs.astro";
+import TableOfContents from "../../components/TableOfContents.astro";
 import CopyPageButton from "../../components/CopyPageButton.tsx";
 import HeadingLinks from "../../components/HeadingLinks.astro";
 import type { TreeItem } from "../../components/SidebarTree.astro";
 import { GITHUB_URL } from "../../data/info";
+import { excerpt, shorten } from "../../lib/excerpt";
 
 export async function getStaticPaths() {
 	const entries = await getCollection("docs");
@@ -18,7 +20,7 @@ export async function getStaticPaths() {
 }
 
 const { entry } = Astro.props;
-const { Content } = await render(entry);
+const { Content, headings } = await render(entry);
 
 const allEntries = await getCollection("docs");
 
@@ -34,21 +36,12 @@ function prettify(slug: string) {
 const TAB_ORDER = ["general", "runtime", "test-runner", "bundler", "package-manager", "registry"];
 
 const TAB_LABELS: Record<string, string> = {
-	"general": "General",
+	"general": "Guide",
 	"package-manager": "Package Manager",
 	"runtime": "Runtime",
 	"test-runner": "Test Runner",
 	"bundler": "Bundler",
 	"registry": "Registry",
-};
-
-const TAB_ICONS: Record<string, string> = {
-	"general": "lucide:compass",
-	"package-manager": "lucide:box",
-	"runtime": "lucide:terminal",
-	"test-runner": "lucide:flask-conical",
-	"bundler": "lucide:layers",
-	"registry": "lucide:package-search",
 };
 
 const SECTION_ORDER: Record<string, number> = {
@@ -61,20 +54,10 @@ const SECTION_ORDER: Record<string, number> = {
 	"misc": 6,
 };
 
-const SECTION_ICON: Record<string, string> = {
-	"getting-started": "lucide:rocket",
-	"features": "lucide:sparkles",
-	"setup": "lucide:settings",
-	"guides": "lucide:book-open",
-	"tutorials": "lucide:graduation-cap",
-	"core-functions": "lucide:code",
-	"misc": "lucide:archive",
-};
-
 function buildSidebar(tabId: string): TreeItem[] {
 	const entries = allEntries.filter((e) => tabOf(e.id) === tabId);
 
-	const sections = new Map<string, { label: string; icon?: string; order: number; children: { label: string; href: string; order: number }[] }>();
+	const sections = new Map<string, { label: string; order: number; children: { label: string; href: string; order: number }[] }>();
 
 	for (const e of entries) {
 		const parts = e.id.split("/"); // [tab, section?, file] or [tab, file]
@@ -84,7 +67,6 @@ function buildSidebar(tabId: string): TreeItem[] {
 		if (!sections.has(sectionKey)) {
 			sections.set(sectionKey, {
 				label: sectionKey === "_root" ? "" : prettify(sectionKey),
-				icon: SECTION_ICON[sectionKey],
 				order: SECTION_ORDER[sectionKey] ?? 99,
 				children: [],
 			});
@@ -99,9 +81,8 @@ function buildSidebar(tabId: string): TreeItem[] {
 
 	return [...sections.values()]
 		.sort((a, b) => a.order - b.order)
-		.map(({ label, icon, children }) => ({
+		.map(({ label, children }) => ({
 			label,
-			icon,
 			children: children.sort((a, b) => a.order - b.order).map(({ label, href }) => ({ label, href })),
 		}));
 }
@@ -119,17 +100,21 @@ const activeTab = tabOf(entry.id);
 const tabs = TAB_ORDER.map((id) => ({
 	id,
 	label: TAB_LABELS[id] ?? prettify(id),
-	icon: TAB_ICONS[id],
 	firstHref: firstHref(id),
 }));
 
 const sidebarItems = buildSidebar(activeTab);
+
+// The pages before and after this one, through all tabs.
+const pages = TAB_ORDER.flatMap((id) => buildSidebar(id).flatMap((section) => section.children ?? []));
+const index = pages.findIndex((page) => page.href === `/docs/${entry.id}`);
+const previous = pages[index - 1];
+const next = pages[index + 1];
 ---
 
 <Layout
 	title={entry.data.title}
-	description={`${entry.data.title} — lde documentation`}
-	hideFooter
+	description={shorten(excerpt(entry.body ?? "") ?? `${entry.data.title}, in the documentation of lde.`, 200)}
 	hasTabs
 >
 	<DocsTabs slot="tabs" tabs={tabs} activeTab={activeTab} />
@@ -145,20 +130,21 @@ const sidebarItems = buildSidebar(activeTab);
 			<SidebarTree items={sidebarItems} />
 			<div class="shrink-0 h-8"></div>
 		</div>
-		<main class="flex-1 min-w-0 px-4 pt-2 pb-4 md:px-8 md:pt-3 md:pb-8 text-lg lg:max-w-3xl">
+		<main class="flex-1 min-w-0 px-4 pb-16 md:px-8 lg:px-12 text-[1.0625rem]">
 			<!-- Page header: title lives in the layout (frontmatter), not the
 			     markdown body, so actions can sit beside it. -->
-			<header class="not-prose flex flex-wrap items-center justify-between gap-x-6 gap-y-3 mt-10 mb-6">
-				<h1 class="text-5xl font-bold">{entry.data.title}</h1>
-				<CopyPageButton markdown={entry.body ?? ""} client:load />
+			<!-- A long title breaks into lines beside the button. Only a phone has no room for both. -->
+			<header class="not-prose flex flex-col sm:flex-row items-start justify-between gap-x-6 gap-y-3 mt-10 lg:mt-12 mb-6">
+				<h1 class="text-page font-semibold flex-1 min-w-0 text-balance wrap-break-word">{entry.data.title}</h1>
+				<div class="shrink-0 sm:mt-2"><CopyPageButton markdown={entry.body ?? ""} client:load /></div>
 			</header>
 			<!-- Mobile nav -->
-			<details class="lg:hidden not-prose mb-6 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden">
-				<summary class="flex items-center justify-between px-4 py-3 cursor-pointer text-sm font-medium select-none bg-gray-50 dark:bg-gray-900 list-none [&::-webkit-details-marker]:hidden">
-					<span class="font-semibold">Browse docs</span>
-					<Icon name="lucide:chevron-down" class="size-4 shrink-0 opacity-50 transition-transform [[open]_&]:rotate-180" />
+			<details class="group lg:hidden not-prose mb-8 bg-gray-900">
+				<summary class="flex min-h-12 items-center justify-between px-4 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+					<span class="font-medium">More in {TAB_LABELS[activeTab].toLowerCase()}</span>
+					<Icon name="lucide:chevron-down" class="size-4 shrink-0 transition-transform group-open:rotate-180" />
 				</summary>
-				<div class="px-3 py-3 bg-white dark:bg-gray-950">
+				<div class="px-1 pb-3">
 					<SidebarTree items={sidebarItems} />
 				</div>
 			</details>
@@ -166,31 +152,29 @@ const sidebarItems = buildSidebar(activeTab);
 				<Content />
 			</div>
 			<HeadingLinks />
-			<div class="mt-12 pt-6 border-t border-black/10 dark:border-white/10 not-prose flex items-center justify-between flex-wrap gap-4">
-				<a
-					href={`${GITHUB_URL}/edit/master/docs/src/content/docs/${entry.id}.md`}
-					target="_blank"
-					rel="noopener noreferrer"
-					class="inline-flex items-center gap-1.5 text-sm text-black/40 dark:text-white/40 hover:text-black dark:hover:text-white transition-colors"
-				>
-					<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-						<path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-					</svg>
-					Edit this page
-				</a>
-				<div class="flex items-center gap-4 text-black/40 dark:text-white/40">
-					<a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" class="hover:text-black dark:hover:text-white transition-colors" aria-label="GitHub">
-						<Icon name="simple-icons:github" class="size-4" />
+			<nav aria-label="Pages" class="mt-16 grid gap-px sm:grid-cols-2 bg-gray-950 not-prose">
+				{previous ? (
+					<a href={previous.href} class="group bg-gray-900 hover:bg-gray-800 px-5 py-4">
+						<span class="block text-sm text-gray-400">Previous</span>
+						<span class="font-medium">{previous.label}</span>
 					</a>
-					<a href="/discord" target="_blank" rel="noopener noreferrer" class="hover:text-black dark:hover:text-white transition-colors" aria-label="Discord">
-						<Icon name="simple-icons:discord" class="size-4" />
+				) : <span class="hidden sm:block" />}
+				{next && (
+					<a href={next.href} class="bg-blue-600 hover:bg-blue-700 px-5 py-4 sm:text-right">
+						<span class="block text-sm text-blue-200">Next</span>
+						<span class="font-medium">{next.label}</span>
 					</a>
-					<a href="/rss.xml" class="hover:text-black dark:hover:text-white transition-colors" aria-label="RSS">
-						<Icon name="simple-icons:rss" class="size-4" />
-					</a>
-				</div>
-			</div>
+				)}
+			</nav>
+			<a
+				href={`${GITHUB_URL}/edit/master/docs/src/content/docs/${entry.id}.md`}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="mt-8 inline-block py-2 text-sm text-gray-400 underline underline-offset-4 hover:text-white"
+			>
+				Edit this page on GitHub
+			</a>
 		</main>
+		<TableOfContents headings={headings} />
 	</div>
 </Layout>

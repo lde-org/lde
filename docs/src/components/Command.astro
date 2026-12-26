@@ -1,0 +1,20 @@
+---
+interface Props {
+	command: string;
+}
+
+const { command } = Astro.props;
+---
+
+<div class="command"><code>{command}</code><button class="copy">Copy</button></div>
+
+<script>
+	import "../scripts/copy";
+</script>
+
+<style>
+	.command { display: flex; align-items: stretch; min-width: 0; background: #17173d; }
+	code { flex: 1; min-width: 0; padding: 1rem 1.1rem; overflow-x: auto; white-space: pre; font-size: .875rem; line-height: 1.6; scrollbar-width: none; }
+	button { flex: none; min-width: 5.25rem; padding-inline: 1.1rem; font-size: .875rem; font-weight: 500; background: #fff; color: #1010c8; cursor: pointer; }
+	button:hover { background: #dcdcff; }
+</style>

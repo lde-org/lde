@@ -1,52 +1,40 @@
----@param a string
----@param b string
-local function levenshtein(a, b)
-	const la, lb = #a, #b
-	if la == 0 then return lb end
-	if lb == 0 then return la end
+const MAX_EDITS = 2
 
-	local prev = {}
-	for j = 0, lb do prev[j] = j end
-	for i = 1, la do
-		const cur = { [0] = i }
-		const ai = a:byte(i)
-		for j = 1, lb do
-			const cost = ai == b:byte(j) and 0 or 1
-			cur[j] = math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+--- How many letters have to be added, removed or replaced to get from one word to the other.
+---@param from string
+---@param to string
+---@return integer
+local function editDistance(from, to)
+	local previous = {} ---@type integer[]
+	for column = 0, #to do previous[column] = column end
+	for row = 1, #from do
+		const current = { [0] = row } ---@type integer[]
+		for column = 1, #to do
+			const cost = from:byte(row) == to:byte(column) and 0 or 1
+			current[column] = math.min(assert(previous[column]) + 1, assert(current[column - 1]) + 1,
+				assert(previous[column - 1]) + cost)
 		end
-		prev = cur
+		previous = current
 	end
-	return prev[lb]
+	return assert(previous[#to])
 end
 
---- Prefix matches win; otherwise the nearest candidate by edit distance within the typo threshold (at most 2 edits, never more than the input length).
+--- What somebody meant who typed a name that does not exist: a longer one, or one with other letters.
 ---@param name string
 ---@param candidates string[]
----@return string? hint # "Did you mean `test`?", or a list for ambiguous prefixes
-local function suggestCommand(name, candidates)
-	local prefixed = {}
-	for _, c in ipairs(candidates) do
-		if c:sub(1, #name) == name then
-			prefixed[#prefixed + 1] = c
-		end
-	end
-	if #prefixed == 1 then
-		return "Did you mean `" .. prefixed[1] .. "`?"
-	elseif #prefixed > 1 then
-		return "Did you mean one of: `" .. table.concat(prefixed, "`, `") .. "`?"
+---@return string? hint
+local function suggest(name, candidates)
+	const longer = {} ---@type string[]
+	local best, bestDistance = nil, math.min(MAX_EDITS, #name) + 1
+	for _, candidate in ipairs(candidates) do
+		if candidate:sub(1, #name) == name then longer[#longer + 1] = candidate end
+		const distance = editDistance(name, candidate)
+		if distance < bestDistance then best, bestDistance = candidate, distance end
 	end
 
-	local best, bestDist
-	for _, c in ipairs(candidates) do
-		const dist = levenshtein(name, c)
-		if not bestDist or dist < bestDist then
-			best, bestDist = c, dist
-		end
-	end
-	if best and bestDist and bestDist <= 2 and bestDist <= #name then
-		return "Did you mean `" .. best .. "`?"
-	end
-	return nil
+	if #longer > 1 then return "Did you mean one of: `" .. table.concat(longer, "`, `") .. "`?" end
+	best = longer[1] or best
+	return best and "Did you mean `" .. best .. "`?" or nil
 end
 
-return { command = suggestCommand }
+return suggest

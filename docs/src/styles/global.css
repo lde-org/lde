@@ -1,24 +1,48 @@
 @import "tailwindcss";
+@import "@fontsource-variable/rubik";
+@import "@fontsource-variable/rubik/wght-italic.css";
+@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-	--font-sans: "Lato", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+	--font-sans: "Rubik Variable", ui-rounded, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+	--font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, Consolas, monospace;
 
-	/* Wordmark font: soft, rounded sans for the lde logo text */
-	--font-brand: "Rubik", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+	/* Rubik is wide and dark, so its headings need less weight than most. */
+	--font-weight-bold: 600;
+	--font-weight-extrabold: 600;
 
-	--animate-bounce-x: bounce-x 1s ease-in-out infinite;
+	/* The blues are the facets of the logo. 600 and below are for surfaces with white text on them,
+	   500 and above for text and lines on the page. */
+	--color-blue-50: #f0f0ff;
+	--color-blue-100: #e2e2ff;
+	--color-blue-200: #d2d2ff;
+	--color-blue-300: #c0c0ff;
+	--color-blue-400: #a3a3ff;
+	--color-blue-500: #8f8fff;
+	--color-blue-600: #1a1aff;
+	--color-blue-700: #1212dd;
+	--color-blue-800: #0000b0;
+	--color-blue-900: #000090;
 
-	@keyframes bounce-x {
-		0%,
-		100% {
-			transform: translateX(0);
-		}
-		50% {
-			transform: translateX(4px);
-		}
-	}
+	/* The night around it. */
+	--color-gray-50: #f3f3ff;
+	--color-gray-100: #e6e6f5;
+	--color-gray-200: #d3d3ea;
+	--color-gray-300: #c6c6e2;
+	--color-gray-400: #b4b4d8;
+	--color-gray-500: #9a9ac4;
+	--color-gray-600: #6a6a9c;
+	--color-gray-700: #2a2a58;
+	--color-gray-800: #1d1d47;
+	--color-gray-900: #0e0e2c;
+	--color-gray-950: #07071c;
+
+	/* The sizes between body text and the headings of the home page. */
+	--text-page: clamp(2.5rem, 5vw, 4rem);
+	--text-page--line-height: 1.02;
+	--text-page--letter-spacing: -0.035em;
 
 	/* Left-to-right highlight sweep for skeleton loading rows */
 	--animate-shimmer: shimmer 1.6s ease-in-out infinite;
@@ -30,68 +54,6 @@
 		to {
 			transform: translateX(100%);
 		}
-	}
-}
-
-/* Fast shooting stars for the homepage hero */
-	.shooting-star {
-		position: absolute;
-		width: 120px;
-		height: 1.5px;
-		border-radius: 9999px;
-		background: linear-gradient(
-			to right,
-			rgba(100, 116, 139, 0.55) 0%,
-			rgba(100, 116, 139, 0.25) 30%,
-			rgba(100, 116, 139, 0) 100%
-		);
-		opacity: 0;
-		animation: shoot 6s ease-in-out infinite;
-		will-change: transform, opacity;
-	}
-
-	.dark .shooting-star {
-		background: linear-gradient(
-			to right,
-			rgba(226, 232, 240, 0.6) 0%,
-			rgba(226, 232, 240, 0.28) 30%,
-			rgba(226, 232, 240, 0) 100%
-		);
-	}
-
-	.shooting-star:nth-child(2n) {
-		background: linear-gradient(
-			to right,
-			rgba(37, 99, 235, 0.5) 0%,
-			rgba(37, 99, 235, 0.22) 30%,
-			rgba(37, 99, 235, 0) 100%
-		);
-	}
-
-	.dark .shooting-star:nth-child(2n) {
-		background: linear-gradient(
-			to right,
-			rgba(96, 165, 250, 0.55) 0%,
-			rgba(96, 165, 250, 0.25) 30%,
-			rgba(96, 165, 250, 0) 100%
-		);
-	}
-
-@keyframes shoot {
-	0% {
-		transform: translate3d(0, 0, 0) rotate(-35deg);
-		opacity: 0;
-	}
-	3% {
-		opacity: 1;
-	}
-	8% {
-		transform: translate3d(-70vw, 40vw, 0) rotate(-35deg);
-		opacity: 0;
-	}
-	100% {
-		transform: translate3d(-70vw, 40vw, 0) rotate(-35deg);
-		opacity: 0;
 	}
 }
 
@@ -110,17 +72,17 @@
 }
 
 .dark {
-	--astro-code-color-text: #e1e4e8;
+	--astro-code-color-text: #f3f3ff;
 	--astro-code-color-background: transparent;
-	--astro-code-token-constant: #79b8ff;
-	--astro-code-token-string: #9ecbff;
-	--astro-code-token-comment: #6a737d;
-	--astro-code-token-keyword: #f97583;
-	--astro-code-token-parameter: #e1e4e8;
-	--astro-code-token-function: #b392f0;
-	--astro-code-token-string-expression: #9ecbff;
-	--astro-code-token-punctuation: #e1e4e8;
-	--astro-code-token-link: #9ecbff;
+	--astro-code-token-constant: #ffc978;
+	--astro-code-token-string: #7fe0b0;
+	--astro-code-token-comment: #8a8ab8;
+	--astro-code-token-keyword: #a3a3ff;
+	--astro-code-token-parameter: #f3f3ff;
+	--astro-code-token-function: #d2d2ff;
+	--astro-code-token-string-expression: #7fe0b0;
+	--astro-code-token-punctuation: #b4b4d8;
+	--astro-code-token-link: #7fe0b0;
 }
 
 * {
@@ -150,6 +112,19 @@ html {
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 	text-rendering: optimizeLegibility;
+	font-variant-ligatures: common-ligatures;
+}
+
+code, pre, kbd {
+	font-variant-ligatures: none;
+}
+
+/* In a layer, so that what shows its focus in another way can go without. */
+@layer base {
+	:focus-visible {
+		outline: 3px solid #ffc978;
+		outline-offset: 2px;
+	}
 }
 
 .markdown {
@@ -161,25 +136,21 @@ html {
 }
 
 .markdown h1 {
-	@apply text-5xl font-bold mt-10 mb-4;
+	@apply text-4xl font-bold tracking-tight mt-10 mb-4;
 }
 
 .markdown h2 {
-	@apply text-3xl font-semibold mt-8 mb-3 pb-2;
-
-	@variant dark {
-		@apply border-gray-800;
-	}
+	@apply text-3xl font-semibold tracking-tight mt-12 mb-3;
 }
 
 .markdown h3 {
-	@apply text-2xl font-semibold mt-7 mb-2;
+	@apply text-xl font-semibold mt-8 mb-2;
 }
 
 .markdown h4,
 .markdown h5,
 .markdown h6 {
-	@apply text-xl font-semibold mt-6 mb-2;
+	@apply text-lg font-semibold mt-6 mb-2;
 }
 
 .markdown p {
@@ -193,7 +164,7 @@ html {
 	padding: 2.25rem 1rem 0.5rem;
 
 	@variant dark {
-		@apply bg-gray-900/50 border-gray-700/50;
+		@apply bg-gray-900 border-gray-900;
 	}
 }
 
@@ -227,7 +198,7 @@ html {
 }
 
 .dark .markdown .codeblock[data-language]::before {
-	color: rgba(255,255,255,0.3);
+	color: var(--color-gray-500);
 	border-bottom-color: rgba(255,255,255,0.06);
 	background: rgba(255,255,255,0.02);
 }
@@ -237,7 +208,7 @@ html {
 }
 
 .markdown code:not(pre code) {
-	@apply text-nowrap px-1 py-0.5 rounded items-center bg-gray-100 align-middle;
+	@apply text-nowrap px-1.5 py-0.5 items-center bg-gray-100 align-middle;
 	font-size: 0.875em;
 
 	@variant dark {
@@ -309,8 +280,6 @@ html {
 
 .markdown .callout-title {
 	@apply mb-2 font-bold text-sm;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
 	color: var(--callout-title);
 }
 
@@ -339,9 +308,9 @@ html {
 }
 
 .dark .markdown .callout-note {
-	--callout-accent: #60a5fa;
-	--callout-bg: rgba(96, 165, 250, 0.08);
-	--callout-title: #93c5fd;
+	--callout-accent: var(--color-blue-500);
+	--callout-bg: var(--color-gray-900);
+	--callout-title: var(--color-blue-300);
 }
 
 .dark .markdown .callout-tip {
@@ -377,19 +346,19 @@ html {
 }
 
 .markdown table {
-	@apply mx-auto my-4 text-sm border-collapse border-b border-gray-600;
+	@apply block w-fit max-w-full overflow-x-auto my-6 text-base border-collapse;
 }
 
 .markdown th {
-	@apply text-left font-bold px-3 py-2 border-b border-gray-700;
+	@apply text-left font-semibold px-4 py-2.5 border-b border-gray-700;
 }
 
 .markdown td {
-	@apply px-3 py-2 pr-20 border-x border-gray-700;
+	@apply px-4 py-2.5 align-top border-b border-gray-800;
 }
 
 .markdown img {
-	@apply rounded-lg my-4;
+	@apply my-6;
 }
 
 /* README bodies rendered from the registry package pages (via marked).
@@ -469,58 +438,58 @@ html {
 
 .dark .hljs-comment,
 .dark .hljs-quote {
-	color: #8b949e;
+	color: #8a8ab8;
 }
 
 .dark .hljs-keyword,
 .dark .hljs-selector-tag,
 .dark .hljs-doctag {
-	color: #ff7b72;
+	color: #a3a3ff;
 }
 
 .dark .hljs-string,
 .dark .hljs-regexp,
 .dark .hljs-template-variable {
-	color: #a5d6ff;
+	color: #7fe0b0;
 }
 
 .dark .hljs-number,
 .dark .hljs-literal,
 .dark .hljs-symbol,
 .dark .hljs-bullet {
-	color: #79c0ff;
+	color: #ffc978;
 }
 
 .dark .hljs-built_in,
 .dark .hljs-variable,
 .dark .hljs-attr,
 .dark .hljs-attribute {
-	color: #d2a8ff;
+	color: #d2d2ff;
 }
 
 .dark .hljs-title,
 .dark .hljs-title.function_ {
-	color: #d2a8ff;
+	color: #d2d2ff;
 }
 
 .dark .hljs-type {
-	color: #56d364;
+	color: #d2d2ff;
 }
 
 .dark .hljs-title.class_,
 .dark .hljs-section,
 .dark .hljs-name {
-	color: #7ee787;
+	color: #d2d2ff;
 }
 
 .dark .hljs-tag,
 .dark .hljs-meta {
-	color: #8b949e;
+	color: #8a8ab8;
 }
 
 .dark .hljs-operator,
 .dark .hljs-punctuation {
-	color: #ffa657;
+	color: #b4b4d8;
 }
 
 .dark .hljs-subst {
@@ -572,8 +541,7 @@ body.has-tabs .markdown :is(h2, h3, h4, h5, h6)[id] {
 	z-index: 60;
 	padding: 0.5rem 0.9rem;
 	border: 1px solid rgba(255, 255, 255, 0.14);
-	border-radius: 0.6rem;
-	background: rgba(13, 18, 32, 0.92);
+	background: #17173d;
 	color: rgba(255, 255, 255, 0.85);
 	font-size: 0.85rem;
 	pointer-events: none;

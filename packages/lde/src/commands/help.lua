@@ -1,161 +1,75 @@
 const ansi = require("ansi")
-const util = require("util")
 
-const usage = require("lde.commands.usage")
-const suggest = require("lde.util.suggest")
+const list = require("lde.cli.list")
+const options = require("lde.cli.options")
 
-local ok, currentVersion = pcall(require, "lde.version")
-currentVersion = ok and currentVersion or "0.11.2"
+const NAME_WIDTH = 10
 
--- Lazy-load lde-core: it is only needed to raise the unknown-command error, so fast help paths skip it.
-const lde = util.lazy(|| -> require("lde-core"))
+---@param title string
+local function heading(title)
+	print("\n" .. ansi.colorize("bold", title))
+end
 
----@param opts table<string, { arg?: string, desc: string }>
-local function printOptions(opts)
-	local rows = {}
-	for flag, info in pairs(opts) do
-		local left = flag .. (info.arg and (" <" .. info.arg .. ">") or "")
-		rows[#rows + 1] = { left = left, desc = info.desc }
+---@param title string
+---@param shown lde.CommandOption[]
+local function printOptions(title, shown)
+	heading(title)
+	const rows = {} ---@type { left: string, text: string }[]
+	local width = 0
+	for index, option in ipairs(shown) do
+		const left = option.name .. (option.value and " <" .. option.value .. ">" or "")
+		rows[index] = { left = left, text = option.text }
+		width = math.max(width, #left)
 	end
 	table.sort(rows, |a, b| -> a.left < b.left)
-
-	local width = 0
-	for _, row in ipairs(rows) do
-		width = math.max(width, #row.left)
-	end
-
-	for _, row in ipairs(rows) do
-		ansi.printf("  {green}%-" .. width .. "s{reset}  %s", row.left, row.desc)
-	end
+	for _, row in ipairs(rows) do print("  " .. ansi.pad(row.left, width) .. "  " .. ansi.colorize("gray", row.text)) end
 end
 
----@param name string
-local function forCommand(name)
-	const canonical = usage.aliases[name] or name
-	const spec = usage.commands[canonical]
-	if not spec then
-		local hint = suggest.command(name, usage.names) or "Run 'lde help' to see all commands."
-		lde().error.raise("Unknown command " .. ansi.colorize("yellow", '"' .. name .. '"'), { hint = hint })
+---@param command lde.Command
+local function printCommand(command)
+	print(command.description)
+	heading("Usage")
+	print("  " .. command.usage)
+	for _, alias in ipairs(command.aliases or {}) do
+		print(ansi.colorize("gray", "  '" .. alias .. "' is short for '" .. command.name .. "'"))
 	end
-
-	ansi.printf("{bold}{blue}Usage:{reset} %s", spec.usage)
-	ansi.printf("{bold}{blue}Description:{reset} %s", spec.description)
-
-	if name ~= canonical then
-		ansi.printf("{gray}(alias for {bold}lde %s{reset}{gray})", canonical)
+	if command.arguments then
+		heading("Arguments")
+		print("  " .. command.arguments)
 	end
-
-	if spec.arguments then
-		ansi.printf("\n{bold}Arguments:{reset}")
-		ansi.printf("  %s", spec.arguments)
-	end
-
-	if spec.options then
-		ansi.printf("\n{bold}Options:{reset}")
-		printOptions(spec.options)
-	end
-
-	ansi.printf("\n{bold}Global options:{reset}")
-	printOptions(usage.globalFlags)
-
-	local topLevel = {}
-	for flag, info in pairs(usage.topLevelFlags) do
-		topLevel[#topLevel + 1] = flag .. (info.arg and (" <" .. info.arg .. ">") or "")
-	end
-	table.sort(topLevel)
-	ansi.printf("{gray}Top-level flags (before a command): %s{reset}", table.concat(topLevel, ", "))
+	if command.options then printOptions("Options", command.options) end
+	printOptions("Options of every command", options.everywhere)
+	printOptions("Options without a command", options.withoutCommand)
 end
 
----@param args? clap.Args
-local function main(args)
-	if args and args:count() > 0 then
-		const target = args:pop()
-		if target then
-			forCommand(target)
-			return
+local function printOverview()
+	print(ansi.colorize("bold", "lde") .. " " .. require("lde-core.base.version") .. "  "
+		.. ansi.colorize("gray", "package manager and toolkit for Lua"))
+	heading("Usage")
+	print("  lde <command> [options]")
+	print("  lde <command> --help")
+	for _, group in ipairs(list.groups) do
+		heading(group.title)
+		for _, name in ipairs(group.commands) do
+			print("  " .. ansi.pad(name, NAME_WIDTH) .. "  " .. ansi.colorize("gray", list.get(name).summary))
 		end
 	end
-
-	---@class lde.HelpCommand
-	---@field cmd string? # command or placeholder text; nil marks a section separator
-	---@field ex string? # example text shown in the second column
-	---@field color string? # ansi color for the command column
-	---@field exColor string? # overrides the default gray example color
-	---@field desc string?
-
-	---@type lde.HelpCommand[]
-	const commands = {
-		{ cmd = "help", ex = nil, color = "green", desc = "Show help for a command" },
-		{ cmd = "run", ex = nil, color = "green", desc = "Execute a project" },
-		{ cmd = "x", ex = "--git <url>", color = "green", desc = "Run a package from a git repo or path" },
-		{ cmd = "repl", ex = nil, color = "green", desc = "Start an interactive LuaJIT REPL" },
-		{ cmd = "test", ex = nil, color = "green", desc = "Run project tests" },
-		{},
-		{ cmd = "new", ex = "myproject", color = "red", desc = "Create a new project" },
-		{ cmd = "init", ex = nil, color = "red", desc = "Initialize current directory as a project" },
-		{ cmd = "upgrade", ex = nil, color = "red", desc = "Upgrade lde to the latest version" },
-		{},
-		{ cmd = "sync", ex = nil, color = "yellow", desc = "Install dependencies (--locked: from lockfile only)" },
-		{ cmd = "install", ex = "rocks:tl", color = "yellow", desc = "Install a tool to PATH with --git/--path/rocks:" },
-		{ cmd = "uninstall", ex = "tl", color = "yellow", desc = "Uninstall a tool from PATH" },
-		{ cmd = "add", ex = "hood", color = "yellow", desc = "Add a dependency (--path <path> or --git <url>)" },
-		{ cmd = "remove", ex = "json", color = "yellow", desc = "Remove a dependency" },
-		{ cmd = "tree", ex = nil, color = "yellow", desc = "Show the dependency tree" },
-		{ cmd = "update", ex = "clap", color = "yellow", desc = "Update dependencies to their latest versions" },
-		{ cmd = "outdated", ex = nil, color = "yellow", desc = "Show dependencies with newer versions available" },
-		{ cmd = "publish", ex = "--dry-run", color = "yellow", desc = "Publish the package to the registry (opens a PR)" },
-		{ cmd = "login", ex = nil, color = "yellow", desc = "Log in to GitHub" },
-		{ cmd = "logout", ex = nil, color = "yellow", desc = "Remove the stored GitHub session" },
-		{ cmd = "search", ex = "json", color = "yellow", desc = "Search the lde registry and luarocks" },
-		{},
-		{ cmd = "compile", ex = nil, color = "magenta", desc = "Compile current project into an executable" },
-		{ cmd = "bundle", ex = nil, color = "magenta", desc = "Bundle current project into a single lua file" },
-		{ cmd = "bloat", ex = nil, color = "magenta", desc = "Show what makes up the compiled binary" },
-		{},
-		{ cmd = "completion", ex = "bash", color = "cyan", desc = "Print a shell completion script (bash|zsh|fish)" },
-		{ cmd = "<command>", ex = "--help", color = "gray", exColor = "cyan", desc = "Print help text for command." }
-	}
-
-	ansi.printf("{blue}{bold}lde{reset} is a package manager for Lua, written in Lua. {gray}(%s)\n", currentVersion)
-	ansi.printf("{bold}Usage:{reset} lde <command> {magenta}[options]")
-	ansi.printf("\n{bold}Commands:{reset}")
-
-	-- Widths fit the longest command/example; %-Ns pads plain text, so escape overhead never shifts the columns.
-	local cmdW, exW = 0, 0
-	for _, c in ipairs(commands) do
-		if c.cmd then
-			cmdW = math.max(cmdW, #c.cmd)
-			exW = math.max(exW, #(c.ex or ""))
-		end
-	end
-
-	exW += 1
-
-	-- The footer links pad their labels to cmdW+gap+exW so they line up with the descriptions.
-	const gap = 2
-	const linkW = cmdW + gap + exW
-
-	for _, command in ipairs(commands) do
-		if not command.cmd then
-			print("")
-		else
-			-- The {reset} after each cell keeps the example's color off the description.
-			ansi.printf(
-				"  {bold}{" .. (command.color or "gray") .. "}%-" .. cmdW .. "s{reset}" .. string.rep(" ", gap) .. "{" .. (command.exColor or "gray") .. "}%-" .. exW .. "s{reset} %s",
-				command.cmd,
-				command.ex or "",
-				command.desc
-			)
-		end
-	end
-
-	ansi.printf("\n{bold}%-" .. linkW .. "s{reset} {blue}  %s", "Learn more:", "https://lde.sh")
-	ansi.printf("{bold}%-" .. linkW .. "s{reset} {blue}  %s", "Join the discord:", "https://lde.sh/discord")
+	print("\n" .. ansi.colorize("gray", "https://lde.sh  https://lde.sh/discord"))
 end
 
----@class lde.help
----@field main fun(args?: clap.Args)
----@field forCommand fun(name: string)
-const help = { main = main, forCommand = forCommand }
+---@param args clap.Args
+local function run(args)
+	const name = args:pop()
+	if name then printCommand(list.get(name)) else printOverview() end
+end
 
-return help
+---@type lde.Command
+return {
+	name = "help",
+	usage = "lde help [<command>]",
+	summary = "Show how to use a command",
+	description = "Show help for a command, or the full command list.",
+	arguments = "<command>  Show detailed help for this command",
+	complete = || -> list.names(true),
+	run = run,
+}

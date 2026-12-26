@@ -175,13 +175,20 @@ The `ios` feature flag is on for all iOS targets (device and simulator) and
 
 ## Using another compiler
 
-If you have an alternate compiler on your system, you can override the default compiler lde uses (clang) with the `SEA_CC` env var.
+lde uses clang if there is one, and gcc otherwise. `CC` chooses another compiler for this machine:
 
 ```sh
-SEA_CC=clang lde compile
+CC=gcc-15 lde compile
 ```
+
+`CC` says nothing about other targets, as it is often set to a compiler that only builds for this machine. Each of
+them has a variable of its own, with `_` for each `-` in its name:
+
+```sh
+CC_freebsd_x86_64=my-freebsd-clang lde compile --target freebsd-x86-64
+```
+
+Both take a name or a path, without options.
 
 > [!WARNING]
 > You should rarely, if ever, need to use this.
-
-This is used by lde to forcibly compile on windows with the llvm-mingw clang in CI, where the toolchain download is not an option.

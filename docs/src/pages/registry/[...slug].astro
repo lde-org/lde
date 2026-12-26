@@ -1,13 +1,20 @@
 ---
 import Layout from "../../layouts/Layout.astro";
 import RegistryPage from "../../components/RegistryPage.tsx";
+import { readPackagePage } from "../../lib/server/packagePage";
 
 export const prerender = false;
 
-const slug = Astro.params.slug;
-const name = slug && slug !== "publish" ? slug : undefined;
+const name = Astro.params.slug;
+const page = name ? await readPackagePage(Astro, name) : undefined;
+if (page && !page.exists) Astro.response.status = 404;
+
+const title = page && !page.exists ? "Package not found" : (name ?? "Registry");
+const description = name && page?.exists
+	? `${page.description ? `${page.description.replace(/\.$/, "")}. ` : ""}Install it with lde add ${name}.`
+	: "Find packages for Lua, and publish your own.";
 ---
 
-<Layout title="Registry" description="lde package registry">
+<Layout title={title} description={description} ogSlug={page?.ogSlug ?? "registry"}>
 	<RegistryPage client:load name={name} />
 </Layout>

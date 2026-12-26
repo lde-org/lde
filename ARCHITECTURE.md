@@ -1,97 +1,98 @@
-# Architecture map
+# Architecture
 
-This is a guide to the repository as it exists today. The package boundaries
-are not clean layers: `lde-core` coordinates most of the product, and several
-packages depend on details owned by other packages. Use this map to find the
-current implementation before deciding where a change belongs.
+The code is a hierarchy. Every folder is a layer, which may use itself and the layers below it, never one above. Files
+do not use each other in circles, and none is longer than 300 lines. `lde -C tools/layers run` checks all of this, and runs
+for each pull request together with `lye check packages tools`.
 
 ## Packages
 
-| Package | Current responsibility | Start here |
-| --- | --- | --- |
-| `lde` | CLI entry point, command implementations, GitHub publishing/auth, and user prompts | `packages/lde/src/init.lua`, `packages/lde/src/commands/` |
-| `lde-core` | Package model, dependency resolution and installation, builds, runtime, global state, compilation and bundling | `packages/lde-core/src/init.lua`, `packages/lde-core/src/package/` |
-| `lde-build` | API exposed to package `build.lua` scripts (`require("lde-build")`) | `packages/lde-build/src/build.lua` |
-| `lde-registry` | Client and data model for lde's git-backed package registry | `packages/lde-registry/src/` |
-| `rocked` | LuaRocks rockspec parsing and normalized rock data | `packages/rocked/src/` |
-| `luarocks` | LuaRocks manifest and version/source lookup | `packages/luarocks/src/` |
-| `sea` | Native executable bundling, target selection, and launcher generation | `packages/sea/src/` |
-| `lde-test` | Test API and reporter used by repository tests | `packages/lde-test/src/` |
-| `ansi` | Terminal color, output, and progress rendering | `packages/ansi/src/` |
-| `readline` | Terminal line editing with platform-specific backends | `packages/readline/src/` |
-| `semver` | Version parsing and range matching | `packages/semver/src/` |
-| `util` | Shared small helpers, including hashing and lazy loading | `packages/util/src/` |
+| Package | What it is |
+| --- | --- |
+| `lde` | The program: commands, their output, GitHub, the server for web apps |
+| `lde-core` | What the commands are made of: packages, installs, builds, tests, programs |
+| `lde-registry` | The list of packages at [lde-org/registry](https://github.com/lde-org/registry) |
+| `lde-build` | `require("lde-build")` in a `build.lua` |
+| `lde-test` | `require("lde-test")` in a test, and what runs tests inside of their Lua state |
+| `util` | Hashes |
 
-`packages/*/lde.json` is the source of dependency declarations. The table
-describes intended responsibilities; the dependency manifests and imports are
-the more reliable record of actual coupling.
+## Layers of `lde-core`
 
-## Main paths through the code
+From the lowest to the highest:
 
-### CLI startup
+| Folder | What it does |
+| --- | --- |
+| `base` | Output, errors, JSON, timings, versions, targets |
+| `home` | The directory of lde, `~/.lde`, and its settings |
+| `sandbox` | Locks a process in, with what the system has for that |
+| `fetch` | Downloads into `~/.lde`: git, archives, rocks, the registry |
+| `package` | What a package says about itself: `lde.json`, `lde.lock`, rockspecs, features |
+| `native` | C compilers, toolchains, static libraries |
+| `language` | Teal |
+| `run` | Lua states, programs, profiles |
+| `build` | `build.lua` and rockspecs, rebuilt only if something changed |
+| `install` | The graph of dependencies, and the builds of it at the same time |
+| `bundle` | All modules in one Lua file |
+| `compile` | Programs, shared libraries and apps, with [sea](https://github.com/codebycruz/sea) |
+| `testing` | Test files, each in a process or thread of its own, and coverage |
+| `watch` | `--watch` and `--hot` |
+| `scaffold` | New projects |
 
-`packages/lde/src/init.lua` parses global options and dispatches to a module in
-`packages/lde/src/commands/`. Commands usually open a `lde-core` package and
-call its methods. Shared command descriptions and option help live in
-`packages/lde/src/commands/usage.lua`.
+A package is only data. What is done with it is a function of a higher layer:
 
-### Install and build
+```lua
+local package = packages.open(dir)
+install.dependencies(package)
+build.run(package)
+runPackage.file(package)
+```
 
-For `lde sync`, the path is:
+## Layers of `lde`
 
-1. `packages/lde/src/commands/sync.lua` opens the root package.
-2. `packages/lde-core/src/package/install/init.lua` coordinates runtime and
-   development dependency installs.
-3. `package/install/resolve.lua` resolves dependency declarations into nodes;
-   `package/install/scheduler.lua` starts builds when their required
-   dependencies are ready.
-4. `packages/lde-core/src/package/build.lua` checks build inputs and runs a
-   build. It may start lde's hidden `__build-pkg` worker through
-   `packages/lde/src/init.lua`; otherwise the build runs in process.
-5. The root package is built by `pkg:build()` in the command after dependency
-   installation.
+`util`, `github`, `testing` (what `lde test` prints), `web`, `cli` (options, help, completions), `commands`, `init`.
 
-`lde run` follows the same install/build path before running the entry point.
-`lde compile` and `lde test` also use package and install behavior from
-`lde-core`, so a change to those shared paths can affect several commands.
+Each file in `commands` describes itself: its options, its help, and what it runs. A new command is a new file there and
+its name in `cli/list.lua`.
 
-### A package `build.lua`
+## Build scripts
 
-The runner and environment setup are in `packages/lde-core/src/package/init.lua`
-(`defaultBuildFn` and `Package:runBuildScript`). The script receives the
-`lde-build` API from `packages/lde-build/src/build.lua`. During an install,
-`package/build.lua` can delegate execution to the hidden worker so independent
-builds can overlap. A policy that must apply to dependency scripts belongs in
-the parent build path, before that worker is started.
+Code of strangers, so there are three walls, each for what gets through the one before:
 
-## Finding the right place for a change
+1. `lde-build/guest.lua`: a Lua state without `os`, `io`, `ffi` and `load`. `places.lua` checks where each path really leads.
+2. `build/permission.lua`: the process that installs asks the user before `:cc` and `:sh`. What an answer is for comes from `build/origin.lua`, never from the package. A worker that needs more ends with an exit code of its own, and is started again after the answer.
+3. `sandbox`: the worker locks itself in, and starts each tool as `lde __sandbox`, which has no network and a clean environment. `build/confinement.lua` says what they may use.
 
-- CLI syntax, option parsing, and command output: `packages/lde/src/commands/`
-  and `packages/lde/src/commands/usage.lua`.
-- Package metadata and public package methods: `packages/lde-core/src/package/`
-  and `packages/lde-core/src/package/init.lua`.
-- Dependency graph resolution: `packages/lde-core/src/package/install/resolve.lua`.
-- Install scheduling and build ordering: `packages/lde-core/src/package/install/scheduler.lua`.
-- Build stamps and build execution: `packages/lde-core/src/package/build.lua`.
-- Runtime execution and Lua states: `packages/lde-core/src/runtime.lua` and
-  `packages/lde-core/src/package/run.lua`.
-- Tests: the matching `packages/<package>/tests/` directory. CLI behavior is
-  generally tested in `packages/lde/tests/`; package/install/build behavior is
-  generally tested in `packages/lde-core/tests/`.
+## Things with kinds
 
-## Coupling to keep in mind
+What exists in several kinds has one interface, and a table with one file for each kind. To add a kind, add a file:
 
-- `lde-core` is a broad coordination package, not a small domain library. It
-  integrates registry, LuaRocks, native toolchain, build, runtime, and package
-  behavior.
-- `require("lde-core")` exposes a lazy shared table used by many core modules.
-  This makes services convenient to reach, but hides dependencies from module
-  signatures.
-- Build and install code are coupled: `package/build.lua` reads the install
-  scheduler's destination helper, while the scheduler invokes package builds.
-- Some execution paths cross the CLI/core boundary: the core launches a hidden
-  CLI worker for builds, and that worker calls back into core.
+| Interface | Kinds |
+| --- | --- |
+| `lde.install.Source` | `install/source/`: a directory, git, an archive, a rock, the registry |
+| `lde.compile.Kind` | `compile/kinds/`: executable, shared library, Android, iOS, web |
+| `lde.sandbox.Backend` | `sandbox/`: Linux, macOS, Windows |
+| Build types of rocks | `build/rock/backend/` |
+| Test runners | `testing/external/` |
 
-When changing one of these areas, trace both the direct call and the command
-that reaches it. A change that looks local may also affect dependency builds,
-worker execution, or another CLI command.
+## Output and errors
+
+Only `base/console.lua` and `base/progress.lua` print. Results go to stdout, everything else to stderr. What cannot go
+on calls `errors.raise(message, { hint = ... })`; what a caller may handle returns `nil, message`.
+
+## Libraries in other repositories
+
+They know nothing about lde: they print nothing, read none of its files, and return `nil, message` on failure.
+
+| Library | What it does |
+| --- | --- |
+| `sea` | Makes executables, shared libraries, Android, iOS and web apps |
+| `prof` | CPU, memory and JIT profiles |
+| `tui`, `ansi` | Keys, prompts, lists, progress and colors in a terminal |
+| `fetch` | HTTP. `lde-core.fetch.http` has the one pool of connections |
+| `rocked` | Rockspecs, and the list of rocks on luarocks.org |
+| `semver` | Versions |
+
+## Tests
+
+`lde test` in a package. Tests use the public functions, one test for each behavior, without the internet: the servers
+and repositories they need are in `tests/lib`. Each file has a temporary directory of its own, so all files can run at
+the same time.

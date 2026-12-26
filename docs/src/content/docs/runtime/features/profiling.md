@@ -63,7 +63,7 @@ lde run --memgraph            # memory.html
 lde run --memgraph mem.html
 ```
 
-The graph shows the heap size over profiled CPU time, with the reachable bytes of each heap snapshot, and the allocations of each moment colored by site. Below it, an allocation flamegraph shows where the memory came from, outermost caller at the top. Drag over the timeline to show only the allocations of that range in the flamegraph. Double-click clears the range.
+The page shows the size of the heap over CPU time, with the reachable bytes of each heap snapshot, the leak suspects, and an allocation flamegraph of where the memory came from, outermost caller at the top. Drag over the timeline to show only the allocations of that range. Double-click clears the range.
 
 ### Finding leaks
 
@@ -139,9 +139,7 @@ Use `--memprof --json profile.json` to include the memory section in the JSON ou
 lde run --flamegraph
 ```
 
-This generates a self contained `profile.html` file. You can open it in any browser, hover over frames, click to expand.
-
-![Flamegraph](/blog-assets/0.10.0/flamegraph.gif)
+This generates a self contained `profile.html` file which opens in any browser. Hover over a frame for its numbers, click it to zoom in, and search for a function to see its share of the time. Tables below list the most expensive functions and lines.
 
 > [!TIP]
 > You can write to a custom file path using `--flamegraph=out.html`.

@@ -1,0 +1,30 @@
+---
+import Command from "./Command.astro";
+import { INSTALL } from "../data/install";
+---
+
+<div class="install" data-tabs>
+	<div class="systems" role="tablist" aria-label="Your system">
+		{INSTALL.map((system, i) => (
+			<button role="tab" id={`t-${system.id}`} aria-controls={`p-${system.id}`} data-system={system.pattern} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
+				{system.name}
+			</button>
+		))}
+	</div>
+	{INSTALL.map((system, i) => (
+		<div role="tabpanel" id={`p-${system.id}`} aria-labelledby={`t-${system.id}`} hidden={i !== 0}>
+			<Command command={system.command} />
+		</div>
+	))}
+</div>
+
+<script>
+	import "../scripts/tabs";
+</script>
+
+<style>
+	.install { max-width: 36rem; }
+	.systems { display: flex; gap: 1.25rem; margin-bottom: .5rem; }
+	.systems button { min-height: 2.75rem; font-size: .875rem; font-weight: 500; color: #cfcfff; border-bottom: 3px solid transparent; cursor: pointer; }
+	.systems button[aria-selected="true"] { color: #fff; border-color: #fff; }
+</style>

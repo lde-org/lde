@@ -56,6 +56,16 @@ or directly in `packages/game/lde.json`:
 
 The dependency key is the require name (`require("utils")`), independent of where the package physically lives.
 
+## Installing everything
+
+Run `lde sync` in a directory without an `lde.json` and lde installs the dependencies of every package below it:
+
+```sh
+lde sync
+```
+
+If one package fails, the others are still installed. The ones that failed are listed at the end.
+
 ## Testing across packages
 
 Run `lde test` from the repo root and lde runs every package that has a `tests/` directory, each with its own dependency tree and runtime:

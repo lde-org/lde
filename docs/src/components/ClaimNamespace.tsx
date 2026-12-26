@@ -129,7 +129,7 @@ export default function ClaimNamespace() {
 				}
 				placeholder="your-namespace"
 				maxLength={128}
-				class="w-full max-w-sm px-3 py-2.5 text-sm border border-black/15 dark:border-white/15 bg-black/5 dark:bg-white/5 outline-none focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 transition placeholder:text-black/30 dark:placeholder:text-white/30"
+				class="w-full max-w-sm px-3 py-2.5 text-sm border border-black/15 dark:border-white/15 bg-black/5 dark:bg-white/5 outline-none focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 transition placeholder:text-black/30 dark:placeholder:text-white/60"
 			/>
 			<div class="mt-2 min-h-8 text-xs">
 				{nsInput !== "" && !nsFormatValid && (
@@ -139,7 +139,7 @@ export default function ClaimNamespace() {
 					</p>
 				)}
 				{nsFormatValid && nsAuthorityLoading && (
-					<p class="text-black/40 dark:text-white/40 line-clamp-2">
+					<p class="text-black/40 dark:text-white/60 line-clamp-2">
 						Checking availability…
 					</p>
 				)}
@@ -183,12 +183,12 @@ export default function ClaimNamespace() {
 				type="button"
 				onClick={submitNamespaceRequest}
 				disabled={!nsCanSubmit || authLoading || !user}
-				class="inline-flex cursor-pointer items-center gap-2 px-5 py-2.5 text-sm font-medium bg-blue-600 text-white hover:bg-blue-500 transition disabled:opacity-40 disabled:pointer-events-none"
+				class="inline-flex cursor-pointer items-center gap-2 px-5 py-2.5 text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition disabled:opacity-40 disabled:pointer-events-none"
 			>
 				{requesting ? "Requesting…" : "Request namespace"}
 			</button>
 			{authLoading && (
-				<p class="mt-3 text-xs text-black/40 dark:text-white/40">
+				<p class="mt-3 text-xs text-black/40 dark:text-white/60">
 					Checking your GitHub session…
 				</p>
 			)}

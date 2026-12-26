@@ -1,67 +1,77 @@
-const ansi = require("ansi")
-const path = require("path")
-const lde = require("lde-core")
+const env = require("env")
+const fs = require("fs")
 
----@param args clap.Args
-local function sync(args)
-	const pkg, err = lde.Package.open()
-	if not pkg then
-		lde.error.raise(err)
-	end ---@cast pkg -nil
+const build = require("lde-core.build")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
+const findPackages = require("lde.util.find-packages")
+const installProject = require("lde.util.install")
+const manifest = require("lde-core.package.manifest")
+const Package = require("lde-core.package")
+const project = require("lde.util.project")
+const recordTimings = require("lde.util.timings-report")
+const timings = require("lde-core.base.timings")
 
-	const wantJSON = args:flag("json")
-	local timings = nil
-	if args:flag("timings") or wantJSON then
-		timings = lde.timings
-		local ok, version = pcall(require, "lde.version")
-		timings.begin({
-			command = "sync",
-			package = pkg:getName(),
-			version = ok ? version : nil,
-		})
-	end
-
-	const start = ansi.now()
-	const opts = { summary = true, isLocked = args:flag("locked") }
-
-	-- Errors propagate to the CLI boundary, which renders them cleanly. The package builds after
-	-- its dependencies, as each dependency does after its own: a build script may run them.
-	const runtime = pkg:installDependencies(nil, nil, nil, opts)
-	const dev = args:flag("production") ? nil : pkg:installDevDependencies(opts)
-	const rootBuild = timings ? timings.start("build " .. pkg:getName(), "build") : nil
-	pkg:build()
-	if timings and rootBuild then timings.finish(rootBuild) end
-
-	if (runtime and runtime.hasChanged) or (dev and dev.hasChanged) then
-		ansi.printf("{green}All dependencies installed successfully.")
-	else
-		local installs = (runtime?.installs ?? 0) + (dev?.installs ?? 0)
-		local checked = (runtime?.checked ?? 0) + (dev?.checked ?? 0)
-		if checked > 0 then
-			const isCached = runtime?.isCached
-			local format = isCached
-				and "{gray}No changes in %d %s across %d %s (cached) (%s)"
-				or "{gray}No changes in %d %s across %d %s (%s)"
-			ansi.printf(format,
-				installs, installs == 1 ? "install" : "installs",
-				checked, checked == 1 ? "package" : "packages",
-				ansi.formatElapsed(ansi.now() - start))
+--- Outside of a package: all packages below this directory. What fails is reported at the end, as the others do not
+--- depend on it.
+---@param options { isProduction: boolean, isLocked: boolean? }
+local function syncAll(options)
+	const root = assert(env.cwd())
+	const packages = findPackages(root)
+	if #packages == 0 then project.open() end
+	const failed = {} ---@type string[]
+	for _, pkg in ipairs(packages) do
+		-- A build script may use paths from its package.
+		env.chdir(pkg:getDir())
+		const isDone, err = pcall(function()
+			const report = installProject(pkg, options, pkg:getName())
+			build.run(pkg)
+			report()
+		end)
+		env.chdir(root)
+		if not isDone then
+			failed[#failed + 1] = pkg:getName()
+			console.error(pkg:getName() .. ": " .. errors.message(err))
 		end
 	end
-
-	if timings then
-		const reportPath = path.join(pkg:getModulesDir(), wantJSON and "timings.json" or "timings.html")
-		local okWrite, werr
-		if wantJSON then
-			okWrite, werr = timings.writeJSON(reportPath)
-		else
-			okWrite, werr = timings.writeHTML(reportPath)
-		end
-		if not okWrite then
-			lde.error.raise("Failed to write timings report: " .. (werr or "unknown error"))
-		end
-		ansi.printf("{green}Timings report: {bold}%s", reportPath)
+	if #failed > 0 then
+		errors.raise("Failed to sync " .. #failed .. " of " .. console.count(#packages, "package") .. ": " .. table.concat(failed, ", "))
 	end
 end
 
-return sync
+---@param args clap.Args
+local function run(args)
+	const options = { isLocked = args:flag("locked"), isProduction = args:flag("production") }
+	const here = assert(env.cwd())
+	if not fs.exists(manifest.pathIn(here)) and not Package.open(here) then
+		if args:flag("timings") or args:flag("json") then errors.raise("--timings needs a package, and there is none here") end
+		return syncAll(options)
+	end
+	const pkg = project.open()
+	const isJson = args:flag("json")
+	const writeTimings = (args:flag("timings") or isJson) and recordTimings(pkg, "sync", isJson) or nil
+
+	-- The package is built after its dependencies, as its build script may run them.
+	const report = installProject(pkg, options)
+	const unit = timings.start("build " .. pkg:getName(), "build")
+	build.run(pkg)
+	timings.finish(unit)
+
+	report()
+	if writeTimings then writeTimings() end
+end
+
+---@type lde.Command
+return {
+	name = "sync",
+	usage = "lde sync [--locked] [--production] [--timings [--json]]",
+	summary = "Install what lde.json asks for",
+	description = "Install the project's dependencies. In a directory without a package, those of all packages below it.",
+	options = {
+		{ name = "--locked", text = "Install only what is recorded in the lockfile" },
+		{ name = "--production", text = "Skip dev dependencies" },
+		{ name = "--timings", text = "Write a build timings HTML report to target/timings.html" },
+		{ name = "--json", text = "With --timings: write the report as JSON (target/timings.json) instead of HTML" },
+	},
+	run = run,
+}

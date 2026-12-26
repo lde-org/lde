@@ -1,0 +1,50 @@
+---
+// "On this page", for wide windows.
+interface Props {
+	headings: { depth: number; slug: string; text: string }[];
+}
+
+const headings = Astro.props.headings.filter((h) => h.depth === 2 || h.depth === 3);
+---
+
+{
+	headings.length > 1 && (
+		<aside class="sticky top-[calc(7rem+1px)] hidden w-56 shrink-0 self-start pt-14 pb-8 xl:block max-h-[calc(100vh-7rem)] overflow-y-auto">
+			<p class="mb-3 text-sm font-semibold">On this page</p>
+			<ul class="border-l border-gray-800">
+				{headings.map((h) => (
+					<li>
+						<a
+							href={`#${h.slug}`}
+							data-toc-slug={h.slug}
+							class:list={[
+								"-ml-px block border-l-2 border-transparent py-1 text-sm leading-snug text-gray-400 hover:text-white",
+								"aria-[current=true]:border-blue-500 aria-[current=true]:text-white",
+								h.depth === 3 ? "pl-7" : "pl-4",
+							]}
+						>
+							{h.text}
+						</a>
+					</li>
+				))}
+			</ul>
+		</aside>
+	)
+}
+
+<script>
+	const links = [...document.querySelectorAll<HTMLAnchorElement>("a[data-toc-slug]")];
+	const headings = links
+		.map((l) => document.getElementById(l.dataset.tocSlug!))
+		.filter((h) => h !== null);
+	if (headings.length > 0) {
+		// The current heading is the last one above the upper third of the window.
+		const update = () => {
+			const passed = headings.filter((h) => h.getBoundingClientRect().top < innerHeight / 3);
+			const current = (passed.at(-1) ?? headings[0]).id;
+			for (const l of links) l.setAttribute("aria-current", String(l.dataset.tocSlug === current));
+		};
+		addEventListener("scroll", update, { passive: true });
+		update();
+	}
+</script>

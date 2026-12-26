@@ -1,0 +1,28 @@
+const test = require("lde-test")
+const md5 = require("util.md5")
+const sha256 = require("util.sha256")
+const util = require("util")
+
+test.it("sha256 knows the published examples", function()
+	test.equal(sha256.sumhexa(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+	test.equal(sha256.sumhexa("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+	test.equal(sha256.sumhexa(("a"):rep(1000000)), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+end)
+
+test.it("md5 knows the published examples", function()
+	test.equal(md5.sumhexa(""), "d41d8cd98f00b204e9800998ecf8427e")
+	test.equal(md5.sumhexa("message digest"), "f96b697d7cb7938d525a2f31aaf161d0")
+	test.equal(md5.sumhexa(("a"):rep(1000000)), "7707d6ae4e027c70eea2a935c2296f21")
+end)
+
+test.it("a text whose length fills the last block exactly gets another block", function()
+	test.equal(sha256.sumhexa(("a"):rep(55)), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318")
+	test.equal(sha256.sumhexa(("a"):rep(56)), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a")
+	test.equal(sha256.sumhexa(("a"):rep(64)), "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb")
+	test.equal(md5.sumhexa(("a"):rep(56)), "3b0c8ac703f828b04c6c197006d17218")
+end)
+
+test.it("dedent takes away what all lines have, and keeps the rest", function()
+	test.equal(util.dedent("\t\tone\n\t\t\ttwo\n\n\t\tthree\n"), "one\n\ttwo\n\nthree")
+	test.equal(util.dedent("plain"), "plain")
+end)

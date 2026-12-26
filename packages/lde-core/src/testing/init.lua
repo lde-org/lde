@@ -1,0 +1,97 @@
+--- Runs the tests of a package. It prints nothing: a reporter is told what happens.
+const fs = require("fs")
+const path = require("path")
+
+const build = require("lde-core.build")
+const install = require("lde-core.install")
+const Coverage = require("lde-core.testing.coverage")
+const runFile = require("lde-core.testing.file")
+const testFiles = require("lde-core.testing.files")
+const verbosity = require("lde-core.base.verbosity")
+
+---@class lde.TestResults
+---@field files lde.TestFileResult[]
+---@field total integer # Without skipped ones.
+---@field failures integer
+---@field skipped integer
+---@field error string?
+---@field external lde.testing.External? # If something else ran them, which only says whether they passed.
+---@field coverage lde.Coverage?
+
+---@class lde.TestReporter
+---@field onFile fun(result: lde.TestFileResult, output: string, finished: integer, total: integer) # A file is done. `output` is what it printed, if that did not go to the terminal.
+---@field onTick (fun())? # Again and again while lde waits for other processes.
+
+---@class lde.TestOptions
+---@field jobs integer? # How many files at once, 1 by default.
+---@field hasCoverage boolean?
+
+--- A file that could not run counts as a failed test.
+---@param files lde.TestFileResult[]
+---@param coverage lde.Coverage?
+---@return lde.TestResults
+local function summarize(files, coverage)
+	local total, failures, skipped = 0, 0, 0
+	for _, file in ipairs(files) do
+		for _, result in ipairs(file.results) do
+			if result.skipped then
+				skipped += 1
+			else
+				total += 1
+				if not result.ok then failures += 1 end
+			end
+		end
+		if file.error then
+			total += 1
+			failures += 1
+		end
+	end
+	return { files = files, total = total, failures = failures, skipped = skipped, coverage = coverage }
+end
+
+--- One file after the other in this process, so that what they print can be seen at once.
+---@param package lde.Package
+---@param testsDir string
+---@param names string[]
+---@param options lde.testing.ShardOptions
+---@return lde.TestFileResult[]
+local function runHere(package, testsDir, names, options)
+	const files = {} ---@type lde.TestFileResult[]
+	for index, name in ipairs(names) do
+		const file = runFile(package, path.join(testsDir, name), name, options.coverage)
+		files[index] = file
+		if options.reporter then options.reporter.onFile(file, "", index, #names) end
+	end
+	return files
+end
+
+---@param package lde.Package
+---@param reporter lde.TestReporter?
+---@param filters string[]? # Files, directories or patterns.
+---@param options lde.TestOptions?
+---@return lde.TestResults
+local function runTests(package, reporter, filters, options)
+	const jobs, hasCoverage = options?.jobs or 1, options?.hasCoverage == true
+	verbosity.quietly(function()
+		install.dependencies(package)
+		install.devDependencies(package)
+		build.run(package)
+	end)
+	if package.rock then return require("lde-core.testing.external")(package, filters or {}, hasCoverage) end
+
+	const testDir = package:getTestDir()
+	if not fs.exists(testDir) then
+		return { files = {}, total = 0, failures = 0, skipped = 0, error = "No tests directory found in package: " .. testDir }
+	end
+
+	const testsDir = testFiles.expose(package)
+	const names = testFiles.select(package, testsDir, filters or {})
+	const coverage = hasCoverage and Coverage.ofPackage(package) or nil
+	const run = { jobs = jobs, coverage = coverage, reporter = reporter } ---@type lde.testing.ShardOptions
+	if jobs > 1 and #names > 1 then
+		return summarize(require("lde-core.testing.shards")(testsDir, names, run), coverage)
+	end
+	return summarize(runHere(package, testsDir, names, run), coverage)
+end
+
+return runTests

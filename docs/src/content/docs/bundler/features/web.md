@@ -43,7 +43,7 @@ event loop of `winit` does that by itself, so a program written with `winit`, `h
 | `os.exit(code)`, errors | The app stops. An error is shown on the page |
 | `arg`, `io.read` | Empty: there are no arguments, and standard input has ended |
 | `os.execute`, `io.popen`, `fork`, threads | Fail |
-| Sockets, HTTP clients | Do not work |
+| Sockets | Do not work. [`fetch`](https://github.com/lde-org/fetch) makes HTTP requests here, too |
 
 ## Files
 
@@ -112,13 +112,16 @@ what they do in the browser. Ctrl or ⌘ with A, D, F, G, O, P, S, Y or Z is for
 
 A program can only read the clipboard when the user pastes.
 
+The browser opens a file dialog only shortly after a click. What the user picks can be read, and not written.
+`winit` has the dialog, and downloads and links in `winit-web.files`.
+
 On a phone and on many laptops, one pixel of the page is two or three of the screen. Window sizes
 and pointer positions are in pixels of the screen: multiply sizes by `window.scale` of `winit`.
 
 ## Fonts
 
-There are no fonts of the system. A program which draws text brings its own, or uses the one
-that `wonderland` has.
+A program cannot read the fonts of the system. It brings its own, or uses the one that `wonderland` has:
+that also lets the browser draw characters no font of the app has.
 
 ## Native code
 
@@ -150,6 +153,58 @@ if build:feature("web") then
 	-- ...
 end
 ```
+
+## JavaScript
+
+`require("web")` reaches everything a page has. `web.window` is the one of JavaScript, and what comes from
+it is used like in Lua:
+
+```lua
+local web = require("web")
+
+web.window.document.title = "Example"
+local canvas = web.window.document:createElement("canvas")
+canvas:addEventListener("click", function(event) print(event.clientX) end)
+local url = web.new(web.window.URL, "https://example.com/some/page")
+local response = web.window.fetch("data.json"):await()
+```
+
+Numbers, strings, booleans, functions, `nil` and tables become what they are in JavaScript, and an
+exception is an error. Everything else is an object, whose lists start at 0. `:await()` waits for a promise, and
+lets go of the page meanwhile like `web.poll` does. In a worker, `web.window` has what there is in one, so no `document`.
+
+This looks up every name when it is used, which takes about a microsecond. Declare what is called often
+once, like a function of C. That is as fast as one:
+
+```lua
+local now = web.define("performance.now", {}, "double")
+local getContext = web.define(".getContext", { "string" }, "object") -- A method: getContext(canvas, "2d")
+local clamp = web.define("(x) => Math.min(Math.max(x, 0), 1)", { "double" }, "double")
+```
+
+| Type | In Lua |
+| --- | --- |
+| `int`, `uint`, `float`, `double` | A number |
+| `int64` | A 64-bit integer, a `BigInt` in JavaScript |
+| `bool`, `string` | The same |
+| `object`, `function` | An object of the page, a table or a function. `nil` is `undefined` |
+| `pointer` | Any pointer. JavaScript has its address |
+| `void` | Returns nothing |
+
+JavaScript written there can use the memory of the app: `memory.u8`, `i16`, `i32`, `f32` and `f64` are
+typed arrays of all of it. Read them anew in each call, as they change when memory grows.
+`memory.string(pointer, size)` makes a string, and `memory.alloc(size)` returns the address of new memory, which `ffi.C.free` frees.
+
+There is also `host`, for a library which brings its own JavaScript:
+
+| | |
+| --- | --- |
+| `host.isWorker` | Whether this is a worker |
+| `host.page(source, args, transfer)` | Runs JavaScript on the page, also from a worker. `source` is a function. It is made once, and called with an `AbortSignal` for the end of the worker, then with `args` |
+| `host.awake(f)` | A tab nobody sees has no frames, except while `f` returns `true` |
+| `host.mount(path, files)` | Puts `File` objects at `path`, for Lua to read: a list of `[name, file]` |
+
+A server which forbids `eval` with a `Content-Security-Policy` also forbids JavaScript as text.
 
 ## Without a window library
 

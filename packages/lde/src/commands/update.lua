@@ -1,77 +1,60 @@
-const ansi = require("ansi")
+const format = require("tui.format")
 
-const lde = require("lde-core")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
+const progress = require("lde-core.base.progress")
+const project = require("lde.util.project")
+const update = require("lde-core.install.update")
+const updateIndirect = require("lde-core.install.update.indirect")
 
----@param results table<string, { updated: boolean, message: string }>
-local function printResults(results)
-	const names = {}
-	for name in pairs(results) do
-		names[#names + 1] = name
+---@param results table<string, lde.install.Update>
+---@param indirect integer # How many of the others are looked up again.
+---@param elapsed string
+local function report(results, indirect, elapsed)
+	const updated = {} ---@type string[]
+	local checked = 0
+	for name, result in pairs(results) do
+		checked += 1
+		if result.isUpdated then updated[#updated + 1] = name end
 	end
-	table.sort(names)
+	table.sort(updated)
 
-	for _, name in ipairs(names) do
-		const result = results[name]
-		if result.updated then
-			ansi.printf("{green}  %s: %s", name, result.message)
-		end
+	for _, name in ipairs(updated) do console.changed(name, assert(results[name]).message) end
+	if indirect > 0 then console.success("The next install looks for newer versions of " .. console.count(indirect, "indirect package")) end
+	if #updated == 0 then
+		if indirect > 0 and checked == 0 then return end
+		console.success("Nothing to update", console.count(checked, "package") .. "  " .. elapsed)
+	else
+		console.success("Updated " .. console.count(#updated, "package"), elapsed)
 	end
-end
-
----@param results table<string, { updated: boolean, message: string }>
----@param elapsed number
-local function printSummary(results, elapsed)
-	local total = 0
-	local updated = 0
-	for _, result in pairs(results) do
-		total += 1
-		if result.updated then updated = updated + 1 end
-	end
-
-	local status = updated == 0 and "no changes" or (updated .. " updated")
-	if updated > 0 then
-		io.write("\n")
-	end
-
-	local installWord = total == 1 and "install" or "installs"
-	local packageWord = total == 1 and "package" or "packages"
-	ansi.printf("{gray}Checked %d %s across %d %s (%s) [%s]",
-		total, installWord, total, packageWord, status, ansi.formatElapsed(elapsed))
 end
 
 ---@param args clap.Args
-local function update(args)
-	const startTime = ansi.now()
-	const pkg, err = lde.Package.open()
-	if not pkg then
-		lde.error.raise(err)
-	end ---@cast pkg -nil
+local function run(args)
+	const startedAt = progress.now()
+	const pkg = project.open()
+	const dependencies = {} ---@type table<string, lde.Dependency>
+	for name, info in pairs(pkg:getDevDependencies()) do dependencies[name] = info end
+	for name, info in pairs(pkg:getDependencies()) do dependencies[name] = info end
 
-	local name = args:pop()
-
+	const name = args:pop()
+	local chosen = dependencies
 	if name then
-		const deps = pkg:getDependencies()
-		const devDeps = pkg:getDevDependencies()
-		const depInfo = deps[name] or devDeps[name]
-
-		if not depInfo then
-			lde.error.raise("Unknown dependency: " .. name)
-		end
-
-		local results = pkg:updateDependencies({ [name] = depInfo })
-		printResults(results)
-		printSummary(results, ansi.now() - startTime)
-	else
-		local results = pkg:updateDependencies()
-		const devResults = pkg:updateDevDependencies()
-
-		for k, v in pairs(devResults) do
-			results[k] = v
-		end
-
-		printResults(results)
-		printSummary(results, ansi.now() - startTime)
+		const info = dependencies[name]
+		chosen = info and { [name] = info } or {}
 	end
+	-- One which only a dependency has asked for.
+	const indirect = (not name or not dependencies[name]) and updateIndirect(pkg, name) or 0
+	if name and not dependencies[name] and indirect == 0 then errors.raise("Unknown dependency: " .. name) end
+	report(update(pkg, chosen), indirect, format.duration(progress.now() - startedAt))
 end
 
-return update
+---@type lde.Command
+return {
+	name = "update",
+	usage = "lde update [<name>]",
+	summary = "Move to newer versions",
+	description = "Update dependencies, and those they have themselves, to their latest versions.",
+	arguments = "<name>  Only update this dependency, which may be an indirect one",
+	run = run,
+}

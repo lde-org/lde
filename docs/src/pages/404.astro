@@ -1,0 +1,18 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Gem from "../components/Gem.astro";
+---
+
+<Layout title="Page not found" hideFooter overlayNav>
+	<main class="relative isolate overflow-hidden flex-1 flex items-center">
+		<div class="absolute -z-10 w-[clamp(19rem,60vw,58rem)] -right-40 -top-32 md:-right-24 md:-top-16"><Gem /></div>
+		<div class="w-full max-w-7xl mx-auto px-4 md:px-8 py-32">
+			<h1 class="text-page font-semibold">Page not found</h1>
+			<p class="mt-5 text-xl text-gray-300 max-w-md">The address may be wrong, or the page has moved.</p>
+			<div class="mt-8 flex flex-wrap gap-3">
+				<a href="/" class="bg-white text-blue-700 hover:bg-blue-100 px-5 py-3 font-medium">Go to the start</a>
+				<a href="/docs/general/getting-started/introduction" class="bg-gray-950 border border-white/50 hover:border-white px-5 py-3 font-medium">Read the docs</a>
+			</div>
+		</div>
+	</main>
+</Layout>

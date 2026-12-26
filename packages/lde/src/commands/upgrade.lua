@@ -1,201 +1,137 @@
-const semver = require("semver")
-const ansi = require("ansi")
-const path = require("path")
-const fs = require("fs")
 const env = require("env")
+const fs = require("fs")
+const path = require("path")
 const process = require("process")
-const curl = require("curl-sys")
-const Archive = require("archive")
+const semver = require("semver")
 
-const lde = require("lde-core")
+const console = require("lde-core.base.console")
+const errors = require("lde-core.base.error")
+const json = require("lde-core.base.json")
+const ldeVersion = require("lde-core.base.version")
+const progress = require("lde-core.base.progress")
+const downloads = require("lde-core.fetch.download")
+const http = require("lde-core.fetch.http")
 
-const releasesUrl = "https://api.github.com/repos/lde-org/lde/releases"
+--- For the program, which has some megabytes.
+const TIMEOUT_SECONDS = 60 * 60
 
-local arch = jit.arch == "arm64" and "aarch64" or "x86-64"
-const isAndroid = env.var("ANDROID_ROOT") ~= nil
+const RELEASES = "https://api.github.com/repos/lde-org/lde/releases"
+const SYSTEMS = { Windows = "windows", Linux = "linux", OSX = "macos", BSD = "freebsd" } ---@type table<string, string>
 
--- Detect musl by its dynamic loader: musl's ldd has no --version, so a ldd probe can't tell it from glibc.
-local libc = ""
-if jit.os == "Linux" and not isAndroid then
-	const code = process.exec("sh", { "-c", "ls /lib/ld-musl-* >/dev/null 2>&1" })
-	if code == 0 then libc = "-musl" end
+---@class lde.upgrade.Release
+---@field tag_name string
+---@field assets { name: string, browser_download_url: string }[]
+
+--- The program for this machine, as releases call it.
+---@return string
+local function programName()
+	const system = SYSTEMS[jit.os]
+	if not system then errors.raise("No artifact available for platform: " .. jit.os) end ---@cast system -nil
+	const arch = jit.arch == "arm64" and "aarch64" or "x86-64"
+	if jit.os ~= "Linux" then return "lde-" .. system .. "-" .. arch end
+	if env.var("ANDROID_ROOT") then return "lde-android-" .. arch end
+	-- The dynamic loader tells musl from glibc: the ldd of musl does not know --version.
+	const isMusl = process.exec("sh", { "-c", "ls /lib/ld-musl-* >/dev/null 2>&1" }) == 0
+	return "lde-linux-" .. arch .. (isMusl and "-musl" or "")
 end
 
-const artifactNames = {
-	Windows = "lde-windows-" .. arch .. ".zip",
-	Linux = isAndroid ? "lde-android-" .. arch .. ".zip" : "lde-linux-" .. arch .. libc .. ".zip",
-	OSX = "lde-macos-" .. arch .. ".zip",
-	BSD = "lde-freebsd-" .. arch .. ".zip"
-}
+---@param url string
+---@return lde.upgrade.Release
+local function readRelease(url)
+	const response, err = http.get(url, { headers = { ["User-Agent"] = "lde-upgrade" } })
+	if not response then errors.raise("Failed to fetch latest release: " .. (err or "unknown error")) end ---@cast response -nil
+	const release, decodeErr = json.decode(response.body)
+	if not release or not release.tag_name or not release.assets then
+		errors.raise("Invalid release information received: " .. (decodeErr or "missing fields"))
+	end
+	return release --[[@as lde.upgrade.Release]]
+end
 
-const innerNames = {
-	Windows = "lde-windows-" .. arch .. ".exe",
-	Linux = isAndroid ? "lde-android-" .. arch : "lde-linux-" .. arch .. libc,
-	OSX = "lde-macos-" .. arch,
-	BSD = "lde-freebsd-" .. arch
-}
+--- Downloads the program next to the one that runs.
+---@param url string
+---@param program string
+---@param destination string
+local function download(url, program, destination)
+	const archive, dir = destination .. ".zip", destination .. ".tmp"
+	const activity = progress.start("Downloading " .. program .. ".zip")
+	local isDone, err = downloads.file(url, archive, activity:onDownload(), TIMEOUT_SECONDS)
+	activity:finish("Downloaded " .. program .. ".zip")
+	if isDone then isDone, err = require("archive").new(archive):extract(dir) end
+	if isDone then
+		isDone = fs.move(path.join(dir, program .. (jit.os == "Windows" and ".exe" or "")), destination)
+		if not isDone then err = program .. " is not in the archive" end
+	end
+	fs.delete(archive)
+	fs.rmdir(dir)
+	if not isDone then errors.raise("Failed to download the new version: " .. (err or "unknown error")) end
+end
+
+--- Puts the new program in the place of the running one. Windows can rename that, but not overwrite it.
+---@param staged string
+---@param program string
+local function replace(staged, program)
+	const old = program .. ".old"
+	fs.delete(old)
+	if not fs.move(program, old) then
+		fs.delete(staged)
+		errors.raise("Failed to move current binary: " .. program)
+	end
+	if not fs.move(staged, program) then
+		fs.move(old, program)
+		fs.delete(staged)
+		errors.raise("Failed to install new binary: " .. program)
+	end
+	if jit.os ~= "Windows" then
+		fs.chmod(program, 0x1ed)
+	end
+	fs.delete(old)
+end
+
+--- The compilers and LuaJIT builds which lde has downloaded.
+local function updateToolchains()
+	for _, name in ipairs(require("lde-core.native.update")()) do console.success("Updated " .. name) end
+end
 
 ---@param args clap.Args
-local function upgrade(args)
-	if env.var("BOOTSTRAP") then
-		ansi.printf("{red}Cannot run upgrade during bootstrap")
-		return
-	end
+local function run(args)
+	if env.var("BOOTSTRAP") then errors.raise("Cannot run upgrade during bootstrap") end
+	const isForced, isNightly, wanted = args:flag("force"), args:flag("nightly"), args:option("version")
+	const name = isNightly and "tags/nightly" or wanted and "tags/v" .. wanted or "latest"
+	const release = readRelease(RELEASES .. "/" .. name)
 
-	const shouldForce = args:flag("force")
-	const shouldNightly = args:flag("nightly")
-	const desiredVersion = args:option("version")
-
-	local releaseUrl
-	if shouldNightly then
-		releaseUrl = releasesUrl .. "/tags/nightly"
-	elseif not desiredVersion then
-		releaseUrl = releasesUrl .. "/latest"
-	else
-		releaseUrl = releasesUrl .. "/tags/v" .. desiredVersion
-	end
-
-	const res, err = curl.get(releaseUrl, { url = releaseUrl, headers = { ["User-Agent"] = "lde-upgrade" } })
-	if not res then
-		ansi.printf("{red}Failed to fetch latest release: %s", err)
-		return
-	end
-
-	if res.status ~= 200 then
-		ansi.printf("{red}Failed to fetch release info: HTTP %d", res.status)
-		return
-	end
-
-	const releaseInfo, derr = lde.util.decodeJson(res.body)
-	if not releaseInfo or not releaseInfo.tag_name or not releaseInfo.assets then
-		ansi.printf("{red}Invalid release information received: %s", derr or "missing fields")
-		return
-	end
-
-	local latestVersion = string.match(releaseInfo.tag_name, "v?(%d+%.%d+%.%d+)")
-
-	if not shouldNightly then
-		if not latestVersion then
-			ansi.printf("{red}Invalid version format in release tag")
-			return
-		end
-
-		const runningVersion = lde.global.currentVersion
-		if not shouldForce and not desiredVersion and semver.compare(latestVersion, runningVersion) <= 0 then
-			ansi.printf("{green}You are already running the latest version (%s)", runningVersion)
-			return
+	const latest = release.tag_name:match("v?(%d+%.%d+%.%d+)")
+	if not isNightly then
+		if not latest then errors.raise("Invalid version format in release tag") end ---@cast latest -nil
+		if not isForced and not wanted and semver.compare(latest, ldeVersion) <= 0 then
+			console.success("Up to date", "lde " .. ldeVersion)
+			return updateToolchains()
 		end
 	end
 
-	local binLocation = env.execPath()
-	if not binLocation then
-		ansi.printf("{red}Could not determine current executable path")
-		return
-	end
-
-	local artifactName = artifactNames[jit.os]
-	if not artifactName then
-		ansi.printf("{red}No artifact available for platform: %s", jit.os)
-		return
-	end
-
-	const innerName = innerNames[jit.os]
-
-	local downloadUrl = nil
-	for _, asset in ipairs(releaseInfo.assets) do
-		if asset.name == artifactName then
-			downloadUrl = asset.browser_download_url
-			break
+	const running = env.execPath()
+	if not running then errors.raise("Could not determine current executable path") end ---@cast running -nil
+	const program = programName()
+	for _, asset in ipairs(release.assets) do
+		if asset.name == program .. ".zip" then
+			download(asset.browser_download_url, program, running .. ".new")
+			replace(running .. ".new", running)
+			console.success("Upgraded to " .. (isNightly and "the nightly build" or "lde " .. tostring(latest)))
+			return updateToolchains()
 		end
 	end
-
-	if not downloadUrl then
-		ansi.printf("{red}Could not find download URL for artifact: %s", artifactName)
-		return
-	end
-
-	local binDir = path.dirname(binLocation)
-	const binName = path.basename(binLocation)
-	local tempNewLocation = path.join(binDir, binName .. ".new")
-	local tempOldLocation = path.join(binDir, binName .. ".old")
-	local tempZipLocation = path.join(binDir, binName .. ".zip")
-	local tempExtractDir = path.join(binDir, binName .. ".tmp")
-
-	const bar = ansi.progress("Downloading " .. artifactName, { indent = false })
-
-	const dlOk, dlErr = curl.download(downloadUrl, tempZipLocation, {
-		url = downloadUrl,
-		progress = ansi.downloadProgress(bar)
-	})
-	if not dlOk then
-		bar:fail("Downloading " .. artifactName)
-		ansi.printf("{red}Failed to download archive: %s", dlErr)
-		return
-	end
-
-	bar:done("Downloaded " .. artifactName)
-
-	if not fs.exists(tempZipLocation) then
-		ansi.printf("{red}Failed to download archive: file not created")
-		return
-	end
-
-	const extractOk, extractErr = Archive.new(tempZipLocation):extract(tempExtractDir)
-	if not extractOk then
-		fs.delete(tempZipLocation)
-		ansi.printf("{red}Failed to extract archive: %s", extractErr)
-		return
-	end
-
-	local extractedBinary = path.join(tempExtractDir, innerName)
-	if not fs.exists(extractedBinary) then
-		fs.delete(tempZipLocation)
-		fs.rmdir(tempExtractDir)
-		ansi.printf("{red}Binary not found in archive: %s", innerName)
-		return
-	end
-
-	const stageOk, stageErr = fs.move(extractedBinary, tempNewLocation)
-	fs.delete(tempZipLocation)
-	if not stageOk then
-		fs.rmdir(tempExtractDir)
-		ansi.printf("{red}Failed to stage new binary: %s", stageErr)
-		return
-	end
-	fs.rmdir(tempExtractDir)
-
-	-- Remove any leftover .old binary from a previous upgrade (Windows rename fails if dest exists)
-	if fs.exists(tempOldLocation) then
-		fs.delete(tempOldLocation)
-	end
-
-	-- Move current executable to tmp (allows replacement even if running)
-	const moveOldSuccess, moveOldErr = fs.move(binLocation, tempOldLocation)
-	if not moveOldSuccess then
-		fs.delete(tempNewLocation)
-		ansi.printf("{red}Failed to move current binary: %s", moveOldErr)
-		return
-	end
-
-	const moveNewSuccess, moveNewErr = fs.move(tempNewLocation, binLocation)
-	if not moveNewSuccess then
-		fs.move(tempOldLocation, binLocation)
-		fs.delete(tempNewLocation)
-		ansi.printf("{red}Failed to install new binary: %s", moveNewErr)
-		return
-	end
-
-	if jit.os ~= "Windows" then ---@cast fs fs.raw.posix
-		fs.chmod(binLocation, tonumber("755", 8))
-	end
-
-	fs.delete(tempOldLocation)
-
-	if shouldNightly then
-		ansi.printf("{green}Successfully upgraded to nightly build!")
-	else
-		ansi.printf("{green}Successfully upgraded to version %s!", latestVersion)
-	end
+	errors.raise("Could not find download URL for artifact: " .. program .. ".zip")
 end
 
-return upgrade
+---@type lde.Command
+return {
+	name = "upgrade",
+	usage = "lde upgrade",
+	summary = "Upgrade lde",
+	description = "Upgrade lde to the latest version, and the compilers it has downloaded.",
+	options = {
+		{ name = "--force", text = "Upgrade even when already on the latest version" },
+		{ name = "--nightly", text = "Upgrade to the nightly build" },
+		{ name = "--version", value = "version", text = "Upgrade to a specific version" },
+	},
+	run = run,
+}

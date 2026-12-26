@@ -11,6 +11,8 @@ lde upgrade
 
 This will check if you're on the latest version, otherwise, it will download the latest release from GitHub and replace the currently running binary with it.
 
+It also updates what lde has downloaded to build programs: LuaJIT, the C compiler on Windows and the compiler for the web. You don't have to delete these yourself. Builds look for newer ones once a week, too, and keep the old one if there is no network.
+
 ## Forcing an upgrade
 
 If your install is broken in some way, or you want to reinstall, you can use --force to ensure the upgrade happens regardless.

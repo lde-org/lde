@@ -67,7 +67,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: docker/${{ matrix.file }}
+          file: tools/docker/${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           build-args: |
             LDE_VERSION=${{ inputs.version }}

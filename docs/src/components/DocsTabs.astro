@@ -1,11 +1,8 @@
 ---
-import { Icon } from "astro-icon/components";
-
 export interface DocsTab {
 	label: string;
 	id: string;
 	firstHref: string;
-	icon?: string;
 }
 
 interface Props {
@@ -16,19 +13,25 @@ interface Props {
 const { tabs, activeTab } = Astro.props;
 ---
 
-<div class="flex w-full max-w-7xl mx-auto px-4 md:px-8 overflow-x-auto -mb-px">
+<div class="flex w-full max-w-7xl mx-auto px-2 md:px-5 overflow-x-auto [scrollbar-width:none] -mb-px">
 	{tabs.map((tab) => (
 		<a
 			href={tab.firstHref}
+			data-current-tab={tab.id === activeTab ? "" : undefined}
 			class:list={[
-				"shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors",
+				"shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2",
 				tab.id === activeTab
-					? "border-blue-600 text-blue-600 dark:text-blue-400"
-					: "border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100",
+					? "border-blue-500 text-white"
+					: "border-transparent text-gray-400 hover:text-white",
 			]}
 		>
-			{tab.icon && <Icon name={tab.icon} class="size-4 shrink-0" />}
-			{tab.label}
+						{tab.label}
 		</a>
 	))}
 </div>
+
+<script>
+	// The current tab may be outside of a narrow window.
+	const current = document.querySelector<HTMLElement>("[data-current-tab]");
+	if (current) current.parentElement!.scrollLeft = current.offsetLeft - 16;
+</script>

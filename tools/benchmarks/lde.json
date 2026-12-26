@@ -1,0 +1,14 @@
+{
+	"name": "benchmarks",
+	"version": "0.1.0",
+	"dependencies": {
+		"ansi": { "version": "^0.1.0" },
+		"env": { "version": "0.1" },
+		"fs": { "version": "^0.3.7" },
+		"harness": { "path": "../harness" },
+		"path": { "version": "^0.1.1" },
+		"process": { "version": "^0.1.4" },
+		"tui": { "version": "^0.1.0" }
+	},
+	"trusted": ["json", "rapidhash"]
+}

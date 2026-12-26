@@ -24,11 +24,6 @@ jobs:
           # Lux needs this apparently
           sudo ln -sf /usr/bin/lua5.1 /usr/local/bin/lua
 
-      - name: Install hyperfine
-        run: |
-          curl -fsSL https://github.com/sharkdp/hyperfine/releases/download/v1.20.0/hyperfine-v1.20.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz
-          sudo mv hyperfine-v1.20.0-x86_64-unknown-linux-gnu/hyperfine /usr/local/bin/hyperfine
-
       - name: Install lux
         run: |
           curl -fsSL https://github.com/lumen-oss/lux/releases/download/v0.40.1/lx-x86_64-unknown-linux-gnu.tar.gz | tar -xz
@@ -36,5 +31,4 @@ jobs:
 
       - name: Run benchmarks
         run: |
-          cd benchmarks
-          lde run
+          lde -C tools/benchmarks run

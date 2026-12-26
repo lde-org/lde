@@ -8,7 +8,23 @@ permissions:
   contents: write
 
 jobs:
+  # The version is written in packages/lde/lde.json only.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compare the tag with lde.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(jq -r .version packages/lde/lde.json)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::the tag is $TAG, but packages/lde/lde.json has $version"
+            exit 1
+          fi
+
   build:
+    needs: version
     uses: ./.github/workflows/_build.yml
     with:
       publish: release
@@ -51,7 +67,7 @@ jobs:
             -e "s|@SOURCE_URL@|https://github.com/lde-org/lde/archive/refs/tags/v$version.tar.gz|g" \
             -e "s|@SOURCE_DIR@|lde-$version|g" \
             -e "s|@INSTALL_ARGS@|--version $version|g" \
-            luarocks/rockspec.template > "lde-$version-1.rockspec"
+            tools/luarocks/rockspec.template > "lde-$version-1.rockspec"
           echo "file=lde-$version-1.rockspec" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
