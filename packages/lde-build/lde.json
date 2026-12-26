@@ -6,6 +6,6 @@
 		"fs": { "version": "^0.3.7" },
 		"path": { "version": "^0.1.1" },
 		"archive": { "version": "^0.1.0" },
-		"process": { "version": "^0.1.1" }
+		"process": { "version": "^0.1.4" }
 	}
 }
