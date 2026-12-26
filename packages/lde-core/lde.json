@@ -35,10 +35,10 @@
 			"path": "../lde-registry"
 		},
 		"archive": {
-			"version": "^0.1.0"
+			"version": "^0.1.1"
 		},
 		"lua-sys": {
-			"version": "^0.1.7"
+			"version": "^0.1.8"
 		}
 	},
 	"trusted": ["curl-sys", "deflate-sys", "git2-sys", "json", "lua-sys", "mbedtls-sys", "rapidhash"]
