@@ -138,7 +138,7 @@ export default function BenchmarkChart() {
 			<div class="px-6 py-3 border-t border-black/8 dark:border-white/8 flex items-center justify-between gap-2 text-xs text-black/30 dark:text-white/60">
 				<div class="flex items-center gap-2">
 					<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-					Linux x86-64 · AMD EPYC 7763 · 4 cores · avg of 5 runs · latest versions
+					Ubuntu 22.04 · Intel i7-9700F · 8 cores · median · empty caches the first time
 				</div>
 				<a
 					href="https://github.com/lde-org/lde/tree/master/tools/benchmarks"
