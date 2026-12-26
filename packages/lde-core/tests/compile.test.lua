@@ -905,3 +905,34 @@ print("rock=" .. require("samename"), "build=" .. ffi.load("libpart").part_one()
 	test.includes(stdout or "", "rock=7", tostring(stderr))
 	test.includes(stdout or "", "build=9", tostring(stderr))
 end)
+
+test.skipIf(jit.os == "Windows")("compile: a library built without build:cc is embedded, its source is not compiled again", function()
+	const depDir = path.join(tmpBase, "shellbuilt")
+	fs.mkdirAll(path.join(depDir, "src"))
+	fs.write(path.join(depDir, "src", "libshell.c"), "int shell_flag(void) { return FLAG; }\n")
+	fs.write(path.join(depDir, "build.lua"), [[
+local build = require("lde-build")
+local out = assert(os.getenv("LDE_OUTPUT_DIR"))
+local name = jit.os == "OSX" and "libshell.dylib" or "libshell.so"
+build:sh('cc -shared -fPIC -DFLAG=5 -o "' .. out .. "/" .. name .. '" "' .. out .. '/libshell.c"')
+]])
+	fs.write(path.join(depDir, "lde.json"), json.encode({ name = "shellbuilt", version = "0.1.0", dependencies = {} }))
+
+	const appDir = path.join(tmpBase, "shellbuilt-app")
+	fs.mkdirAll(path.join(appDir, "src"))
+	fs.write(path.join(appDir, "src", "init.lua"), [[
+local ffi = require("ffi")
+ffi.cdef("int shell_flag(void);")
+print("flag=" .. ffi.load("libshell").shell_flag())
+]])
+	fs.write(path.join(appDir, "lde.json"), json.encode({
+		name = "shellbuilt-app", version = "0.1.0",
+		dependencies = { shellbuilt = { path = "../shellbuilt" } },
+	}))
+
+	const app = assert(lde.Package.open(appDir))
+	app:build()
+	app:installDependencies()
+	const _, stdout, stderr = process.exec(compileBeside(app, "shellbuilt-app"), {})
+	test.includes(stdout or "", "flag=5", tostring(stderr))
+end)

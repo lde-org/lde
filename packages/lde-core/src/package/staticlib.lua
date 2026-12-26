@@ -17,7 +17,6 @@
 
 const fs = require("fs")
 const path = require("path")
-const process = require("process")
 
 const lde = require("lde-core")
 
@@ -403,55 +402,6 @@ local function fromCmake(pkgDir, soBase)
 	return nil
 end
 
---- Compiles the C source beside a shared library that `build:cc` produced but
---- whose object sidecar is missing (a build from an older lde). Only a source
---- whose stem matches the library is used, so unrelated files cannot leak in.
----@param dir string
----@param soBase string
----@param outDir string
----@param targetFlag string?
----@return lde.staticlib.Info?
-local function fromSiblingSource(dir, soBase, outDir, targetFlag)
-	const stem = soBase:gsub("%.so%.?%d*$", ""):gsub("%.dylib$", ""):gsub("%.dll$", "")
-	---@type string[]
-	const sources = {}
-	for entry in fs.readdir(dir) do
-		if entry.type == "file" then
-			const srcStem = entry.name:gsub("%.c$", "")
-			if (entry.name:match("%.c$") or entry.name:match("%.S$")) and (srcStem == stem or stem == "" or srcStem == "bridge") then
-				sources[#sources + 1] = path.join(dir, entry.name)
-			end
-		end
-	end
-	if #sources == 0 then return nil end
-
-	const cc = lde.global.getCCBin()
-	const ljInclude = path.join(require("sea.target").getLuajitPath(cc, lde.global.getTarget()), "include")
-	const objDir = path.join(outDir, staticlib.META_DIR, "obj", (soBase:gsub("[^%w]", "_")))
-	fs.mkdirAll(objDir)
-
-	local objects = {}
-	for _, source in ipairs(sources) do
-		const object = path.join(objDir, (path.basename(source):gsub("%.[cS]$", ".o")))
-		const args = {}
-		if targetFlag then args[#args + 1] = targetFlag end
-		args[#args + 1] = "-c"
-		if jit.os ~= "Windows" then args[#args + 1] = "-fPIC" end
-		args[#args + 1] = "-O2"
-		args[#args + 1] = "-I" .. dir
-		args[#args + 1] = "-I" .. ljInclude
-		args[#args + 1] = source
-		args[#args + 1] = "-o"
-		args[#args + 1] = object
-		const code, _, stderr = process.exec(cc, args)
-		if code ~= 0 then
-			lde.error.raise("Failed to compile " .. source .. " for static linking: " .. (stderr or "unknown error"))
-		end
-		objects[#objects + 1] = object
-	end
-	return { objects = objects, libs = {}, libdirs = {} }
-end
-
 ---@param list string[]
 ---@param seen table<string, boolean>
 ---@param value string
@@ -467,8 +417,6 @@ end
 ---@param files lde.nativeext.File[] # already filtered for feature flags
 ---@return lde.staticlib.Collected
 function staticlib.collect(package, files)
-	const outDir = package:getModulesDir()
-	const targetFlag = lde.global.getTargetFlag()
 	const wantedArch = targetArchitecture()
 
 	const collected = {
@@ -491,12 +439,7 @@ function staticlib.collect(package, files)
 			if cmake then
 				info = { objects = cmake.objects, libs = cmake.libs, libdirs = {} }
 			else
-				const built = fromSiblingSource(dir, artifact, outDir, targetFlag)
-				if built then
-					info = built
-				else
-					reason = "no object files or C sources are available for " .. file.path
-				end
+				reason = "no object files are available for " .. file.path .. "; compile it with build:cc"
 			end
 		end
 
