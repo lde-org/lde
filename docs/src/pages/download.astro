@@ -1,16 +1,184 @@
 ---
+import Command from "../components/Command.astro";
+import Gem from "../components/Gem.astro";
+import Install from "../components/Install.astro";
 import Layout from "../layouts/Layout.astro";
-import DownloadPanel from "../components/DownloadPanel";
+import { GITHUB_URL } from "../data/info";
+import { INSTALL } from "../data/install";
+import { blogNewestFirst } from "../lib/contentOrder";
+import { latestRelease } from "../lib/release";
+
+const release = await latestRelease();
+const post = (await blogNewestFirst()).find((p) => release.version && p.id === `lde-${release.version}`);
+
+// The builds of a release. One that has fewer shows only those.
+const systems = [
+	{ name: "Linux", note: "Debian, Ubuntu, Fedora, Arch and most others", builds: [["x86-64", "linux-x86-64"], ["ARM64", "linux-aarch64"]] },
+	{ name: "Linux with musl", note: "Alpine and others without glibc", builds: [["x86-64", "linux-x86-64-musl"], ["ARM64", "linux-aarch64-musl"]] },
+	{ name: "macOS", note: "Version 14 or newer", builds: [["Apple silicon", "macos-aarch64"], ["Intel", "macos-x86-64"]] },
+	{ name: "Windows", note: "", builds: [["x86-64", "windows-x86-64"], ["ARM64", "windows-aarch64"]] },
+	{ name: "FreeBSD", note: "", builds: [["x86-64", "freebsd-x86-64"]] },
+	{ name: "Android", note: "In Termux", builds: [["ARM64", "android-aarch64"]] },
+]
+	.map((system) => ({
+		...system,
+		builds: system.builds.flatMap(([arch, target]) => {
+			const file = release.file(`lde-${target}.zip`);
+			return file ? [{ arch, file }] : [];
+		}),
+	}))
+	.filter((system) => system.builds.length > 0);
+
+const checksums = systems
+	.flatMap((system) => system.builds)
+	.filter(({ file }) => file.sha256)
+	.map(({ file }) => `${file.sha256}  ${file.name}`)
+	.join("\n");
+
+const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+const steps = [
+	{ command: "lde new", text: "Makes a project. It asks what kind you want.", href: "/docs/general/getting-started/introduction" },
+	{ command: "lde upgrade", text: "Gets the newest version, whenever you like.", href: "/docs/general/setup/upgrade" },
+];
+
+const workflow = `- uses: lde-org/setup-lde@v2
+- run: lde test`;
+const flake = `inputs.lde.url = "github:lde-org/lde-nix";`;
 ---
 
-<Layout title="Download lde" description="Download lde for your platform.">
-	<main class="max-w-5xl mx-auto px-4 md:px-8 pt-16 md:pt-24 pb-24 w-full">
-		<div class="mb-10">
+<Layout title="Download" description="Install lde on Linux, macOS, Windows, FreeBSD or Android." overlayNav>
+	<header class="relative isolate overflow-hidden">
+		<div class="absolute -z-10 w-[clamp(17rem,46vw,46rem)] -right-32 -top-24 md:-right-28 md:-top-28"><Gem /></div>
+		<div class="w-full max-w-7xl mx-auto px-4 md:px-8 pt-36 md:pt-44 pb-16 md:pb-24">
 			<h1 class="text-page font-semibold">Download lde</h1>
-			<p class="mt-5 text-xl text-gray-400">
-				One file with everything in it. Nothing else to install.
+			<p class="mt-5 text-gray-300">
+				{release.version && release.published ? (
+					<>
+						Version {release.version}, from{" "}
+						{release.published.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}.{" "}
+						<a href={post ? `/blog/${post.id}` : release.url} class="text-blue-300 underline underline-offset-4 hover:text-white">What's new</a>
+					</>
+				) : (
+					<a href={release.url} class="text-blue-300 underline underline-offset-4 hover:text-white">The latest version</a>
+				)}
 			</p>
+			<div class="mt-6 max-w-xl"><Install /></div>
+			<p class="mt-4 text-sm text-gray-400 max-w-xl">
+				Paste it into a terminal. It puts lde into your home folder, and into your PATH. You can{" "}
+				<a href={`${GITHUB_URL}/blob/master/install.sh`} class="text-blue-300 underline underline-offset-4 hover:text-white">read the script</a> first.
+			</p>
+			<button id="share" hidden class="mt-6 min-h-12 px-5 bg-gray-950 border border-white/60 font-medium cursor-pointer">
+				Send this page to your computer
+			</button>
 		</div>
-		<DownloadPanel client:load />
+	</header>
+
+	<main class="w-full max-w-7xl mx-auto px-4 md:px-8 pb-24 md:pb-32 flex flex-col gap-20 md:gap-28">
+		<section>
+			<h2 class="text-3xl font-semibold tracking-tight">Then</h2>
+			<div class="mt-6 grid md:grid-cols-2 gap-px">
+				{steps.map((step, i) => (
+					<a href={step.href} class={`group p-6 md:p-8 ${i === 0 ? "bg-blue-600 hover:bg-blue-700" : "bg-gray-900 hover:bg-gray-800"}`}>
+						<code class="text-xl md:text-2xl font-medium">{step.command}</code>
+						<p class={`mt-3 ${i === 0 ? "text-blue-100" : "text-gray-400"}`}>{step.text}</p>
+					</a>
+				))}
+			</div>
+			<p class="mt-5 text-gray-400 max-w-2xl">
+				On Linux and macOS, compiling programs and packages with C code uses the C compiler of your system.{" "}
+				<a href="/docs/general/getting-started/requirements" class="text-blue-400 underline underline-offset-4 hover:text-white">How to get one</a>
+			</p>
+		</section>
+
+		<section>
+			<h2 id="files" class="text-3xl font-semibold tracking-tight">All downloads</h2>
+			<p class="mt-3 text-gray-400 max-w-2xl">
+				Unzip one and run the file in it with <code class="text-sm bg-gray-800 text-white px-1.5 py-0.5">--setup</code>. That does what the command above does.
+			</p>
+			<ul class="mt-6 border-t border-gray-700">
+				{systems.map((system) => (
+					<li class="grid md:grid-cols-[1fr_1.25fr] gap-x-8 gap-y-3 py-5 border-b border-gray-800">
+						<div>
+							<h3 class="text-lg font-medium">{system.name}</h3>
+							{system.note && <p class="text-sm text-gray-400">{system.note}</p>}
+						</div>
+						<div class="grid grid-cols-2 gap-px self-center">
+							{system.builds.map(({ arch, file }) => (
+								<a href={file.url} class="flex flex-wrap items-baseline justify-between gap-x-3 px-4 py-3 bg-gray-900 hover:bg-blue-600 group">
+									<span class="font-medium">{arch}</span>
+									{file.size && <span class="text-sm text-gray-400 group-hover:text-blue-100">{megabytes(file.size)}</span>}
+								</a>
+							))}
+						</div>
+					</li>
+				))}
+			</ul>
+			{checksums && (
+				<details class="group mt-6">
+					<summary class="inline-flex min-h-11 items-center cursor-pointer text-blue-400 underline underline-offset-4 hover:text-white">SHA-256 checksums</summary>
+					<pre class="mt-3 p-5 bg-gray-900 text-sm leading-relaxed text-gray-300 overflow-x-auto"><code>{checksums}</code></pre>
+				</details>
+			)}
+		</section>
+
+		<section>
+			<h2 id="other" class="text-3xl font-semibold tracking-tight">Other ways</h2>
+			<div class="mt-6 grid lg:grid-cols-2 gap-x-12 gap-y-12">
+				<div class="min-w-0">
+					<h3 class="text-xl font-semibold">Docker</h3>
+					<p class="mt-1 mb-4 text-gray-400">With a C compiler in it. There is also <code class="text-sm">alpine</code> and <code class="text-sm">debian</code>.</p>
+					<Command command="docker run --rm ghcr.io/lde-org/lde:slim" />
+				</div>
+				<div class="min-w-0">
+					<h3 class="text-xl font-semibold">GitHub Actions</h3>
+					<p class="mt-1 mb-4 text-gray-400">
+						Runs your tests on every push.{" "}
+						<a href="https://github.com/lde-org/setup-lde" class="text-blue-400 underline underline-offset-4 hover:text-white">All options</a>
+					</p>
+					<Command command={workflow} />
+				</div>
+				<div class="min-w-0">
+					<h3 class="text-xl font-semibold">LuaRocks</h3>
+					<p class="mt-1 mb-4 text-gray-400">If you have it already.</p>
+					<Command command="luarocks install lde" />
+				</div>
+				<div class="min-w-0">
+					<h3 class="text-xl font-semibold">Nix</h3>
+					<p class="mt-1 mb-4 text-gray-400">
+						As an input of your flake.{" "}
+						<a href="https://github.com/lde-org/lde-nix" class="text-blue-400 underline underline-offset-4 hover:text-white">How to use it</a>
+					</p>
+					<Command command={flake} />
+				</div>
+			</div>
+		</section>
+
+		<section>
+			<h2 id="nightly" class="text-3xl font-semibold tracking-tight">Nightly</h2>
+			<p class="mt-3 text-gray-400 max-w-2xl">
+				Everything new, before it is released. It has passed all tests, but may still break. If you have lde, run{" "}
+				<code class="text-sm bg-gray-800 text-white px-1.5 py-0.5 whitespace-nowrap">lde upgrade --nightly</code>.
+			</p>
+			<div class="mt-6 grid lg:grid-cols-2 gap-x-12 gap-y-6">
+				{INSTALL.map((system) => (
+					<div class="min-w-0">
+						<h3 class="mb-2 font-medium">{system.name}{system.id === "windows" && ", in PowerShell"}</h3>
+						<Command command={system.nightly} />
+					</div>
+				))}
+			</div>
+		</section>
 	</main>
+
+	<script>
+		// Most phones cannot run lde, but can send the page to something that can.
+		const share = document.getElementById("share")!;
+		if (/Android|iPhone|iPad/.test(navigator.userAgent) && "share" in navigator) {
+			share.hidden = false;
+			share.addEventListener("click", () => {
+				navigator.share({ title: "Download lde", url: location.origin + location.pathname }).catch(() => {});
+			});
+		}
+	</script>
 </Layout>

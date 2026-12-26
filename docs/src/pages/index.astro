@@ -1,6 +1,7 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import Gem from "../components/Gem.astro";
+import Install from "../components/Install.astro";
 import { blogNewestFirst } from "../lib/contentOrder";
 
 const release = (await blogNewestFirst()).find((post) => post.data.tags?.includes("release"));
@@ -113,14 +114,7 @@ App at http://localhost:8080`;
       {release && <a class="news" href={`/blog/${release.id}`}>{release.data.title} is out</a>}
       <h1 class="name"><span><b>L</b>ua</span> <span><b>D</b>one</span> <span><b>E</b>asy</span></h1>
       <p class="lead">Run it, test it, add packages, and turn it into a program under 1 MB. One download, and nothing else to set up.</p>
-      <div class="install" data-tabs data-by-system>
-        <div class="os" role="tablist" aria-label="Your system">
-          <button role="tab" id="t-unix" aria-controls="p-unix" aria-selected="true" tabindex="0">Linux and macOS</button>
-          <button role="tab" id="t-windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows</button>
-        </div>
-        <div class="command" role="tabpanel" id="p-unix" aria-labelledby="t-unix"><code>curl -fsSL https://lde.sh/install | sh</code><button class="copy">Copy</button></div>
-        <div class="command" role="tabpanel" id="p-windows" aria-labelledby="t-windows" hidden><code>irm https://lde.sh/install.ps1 | iex</code><button class="copy">Copy</button></div>
-      </div>
+      <div class="mt-8"><Install /></div>
     </div>
     <div class="term"><pre set:html={session} /></div>
   </div>
@@ -259,14 +253,6 @@ App at http://localhost:8080`;
 	.hero .wrap.main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 31rem); gap: 3rem var(--gap); align-items: end; min-height: min(56rem, 100svh); padding-block: 8.5rem clamp(3.5rem, 7vw, 6rem); }
 	.hero .name { font-size: var(--t-hero); line-height: .88; margin-left: -.05em; }
 	.hero .lead { color: #dedeff; margin-top: 2rem; }
-	.install { margin-top: 2rem; max-width: 34rem; }
-	.os { display: flex; gap: 1.25rem; margin-bottom: .5rem; }
-	.os button { min-height: 2.75rem; font-weight: 500; font-size: .875rem; color: #cfcfff; border-bottom: 3px solid transparent; }
-	.os button[aria-selected=true] { color: #fff; border-color: #fff; }
-	.command { display: flex; align-items: stretch; background: var(--raised); }
-	.command code { flex: 1; min-width: 0; padding: 1rem 1.1rem; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-	.command button { padding-inline: 1.1rem; font-weight: 500; font-size: .875rem; background: #fff; color: #1010c8; min-width: 5.25rem; }
-	.command button:hover { background: #dcdcff; }
 
 	/* Terminal */
 	.term { background: var(--ink); min-width: 0; }
@@ -362,35 +348,5 @@ App at http://localhost:8080`;
 </style>
 
 <script>
-	// Tabs that also work with the arrow keys.
-	for (const group of document.querySelectorAll<HTMLElement>("[data-tabs]")) {
-		const tabs = [...group.querySelectorAll<HTMLElement>("[role=tab]")];
-		const choose = (chosen: HTMLElement) => {
-			for (const tab of tabs) {
-				tab.setAttribute("aria-selected", String(tab === chosen));
-				tab.tabIndex = tab === chosen ? 0 : -1;
-				document.getElementById(tab.getAttribute("aria-controls")!)!.hidden = tab !== chosen;
-			}
-		};
-		tabs.forEach((tab, i) => {
-			tab.addEventListener("click", () => choose(tab));
-			tab.addEventListener("keydown", (event) => {
-				const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-				if (!step) return;
-				event.preventDefault();
-				const next = tabs[(i + step + tabs.length) % tabs.length];
-				choose(next);
-				next.focus();
-			});
-		});
-		if ("bySystem" in group.dataset && /Win/.test(navigator.platform)) choose(tabs[1]);
-	}
-
-	for (const button of document.querySelectorAll<HTMLElement>(".copy")) {
-		button.addEventListener("click", async () => {
-			await navigator.clipboard.writeText(button.previousElementSibling!.textContent!);
-			button.textContent = "Copied";
-			setTimeout(() => (button.textContent = "Copy"), 1500);
-		});
-	}
+	import "../scripts/tabs";
 </script>
