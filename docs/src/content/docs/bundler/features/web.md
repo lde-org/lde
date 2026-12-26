@@ -43,7 +43,7 @@ event loop of `winit` does that by itself, so a program written with `winit`, `h
 | `os.exit(code)`, errors | The app stops. An error is shown on the page |
 | `arg`, `io.read` | Empty: there are no arguments, and standard input has ended |
 | `os.execute`, `io.popen`, `fork`, threads | Fail |
-| Sockets | Do not work. `curl-sys` uses the network of the browser |
+| Sockets | Do not work. [`fetch`](https://github.com/lde-org/fetch) makes HTTP requests here, too |
 
 ## Files
 
