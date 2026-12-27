@@ -36,7 +36,13 @@ local function withSystemPaths(rockContext, into)
 	return into
 end
 
---- LuaRocks gives the command to a shell. On Windows, that would be cmd.exe, which hardly any of them is written for.
+--- What only a shell understands.
+---@param command string
+---@return boolean
+local function needsShell(command) return command:find("[&|;<>`$*]") ~= nil or command:find("^%s*%.?%.?/") ~= nil end
+
+--- LuaRocks gives the command to a shell. On Windows, that would be cmd.exe, which hardly any of them is written for. The
+--- compiler of lde brings a real one.
 ---@param rockContext lde.build.RockContext
 ---@param command string?
 ---@return string? err
@@ -45,11 +51,13 @@ local function run(rockContext, command)
 	const variables = withSystemPaths(rockContext, context.getBuildEnvironment(rockContext))
 	const expanded = context.expand(command, setmetatable(withSystemPaths(rockContext, {}), { __index = rockContext.variables }))
 	if jit.os ~= "Windows" then return execute(rockContext, "sh", { "-c", expanded }, variables, { what = "run shell commands" }) end
+	const portable = context.expand(command, rockContext.variables)
+	if needsShell(portable) then
+		return execute(rockContext, "sh", { "-c", portable }, context.getBuildEnvironment(rockContext), { what = "run shell commands" })
+	end
 	const args = split(expanded)
 	const program = table.remove(args, 1)
 	if not program then return "empty command" end
-	-- $(LUA) is lde, which has to behave like Lua here.
-	if program == variables.LUA then table.insert(args, 1, "--lua") end
 	return execute(rockContext, program, args, variables)
 end
 

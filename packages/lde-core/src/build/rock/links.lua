@@ -6,7 +6,9 @@ const path = require("path")
 const bounds = require("lde-core.build.rock.bounds")
 const execute = require("lde-core.build.rock.execute")
 const library = require("lde-build.library")
+const getStaticLibraries = require("lde-core.native.static-libraries")
 const metadata = require("lde-core.native.static-library.metadata")
+const readCMake = require("lde-core.native.static-library.cmake")
 
 const links = {}
 
@@ -155,12 +157,12 @@ end
 
 --- Archives of the rock itself, which are gone after the build. Those of the system stay where they are.
 ---@param context lde.build.RockContext
----@param link lde.build.Link
+---@param libraries string[]
 ---@param output string
----@return string[]? libraries
-local function keepLibraries(context, link, output)
+---@return string[]?
+local function keepLibraries(context, libraries, output)
 	const kept, own = {}, context.dir .. path.separator ---@type string[], string
-	for index, word in ipairs(link.libraries) do
+	for index, word in ipairs(libraries) do
 		const isOwn = word:sub(1, #own) == own
 		-- To find it there again, it would have to be searched like the linker does.
 		if word:sub(1, #own + 2) == "-L" .. own or isOwn and not (word:find("%.a$") and areOwn(context, { word })) then return nil end
@@ -169,20 +171,42 @@ local function keepLibraries(context, link, output)
 	return kept
 end
 
+---@param context lde.build.RockContext
+---@param file string # What was installed.
+---@param objects string[]
+---@param libraries string[]
+local function write(context, file, objects, libraries)
+	const kept = areOwn(context, objects) and keepLibraries(context, libraries, file)
+	-- Without, the library is taken along as a file, which works as well.
+	if kept then metadata.write(path.dirname(file), path.basename(file), { objects = library.keep(objects, file, "obj"), libs = kept }) end
+end
+
+--- There is no compiler for Windows which writes a list. CMake has one itself.
+---@param context lde.build.RockContext
+---@param file string
+local function keepOfCMake(context, file)
+	const known = readCMake(context.dir, path.basename(file))
+	if not known then return end
+	const libraries = known.libs
+	for _, object in ipairs(known.objects) do
+		if object:find("%.c[pcx][px]?%.obj$") then
+			libraries[#libraries + 1] = "-L" .. (getStaticLibraries() or ".")
+			libraries[#libraries + 1] = "-lc++"
+			break
+		end
+	end
+	write(context, file, known.objects, libraries)
+end
+
 --- Called when everything is installed, and the build directory is still there.
 ---@param context lde.build.RockContext
 function links.keep(context)
 	const all = read(context)
-	if #all == 0 then return end
 	for _, place in ipairs(context.installed) do
-		const file = path.join(context.modulesDir, place)
-		const link = LIBRARY_EXTENSIONS[path.extension(place) or ""] and find(all, file)
-		-- Without, the library is taken along as a file, which works as well.
-		if not link or not link.isComplete or not compile(context, link) then continue end
-		const libraries = areOwn(context, link.objects) and keepLibraries(context, link, file)
-		if libraries then
-			metadata.write(path.dirname(file), path.basename(file), { objects = library.keep(link.objects, file, "obj"), libs = libraries })
-		end
+		const file, extension = path.join(context.modulesDir, place), path.extension(place) or ""
+		const link = LIBRARY_EXTENSIONS[extension] and find(all, file)
+		if link and link.isComplete and compile(context, link) then write(context, file, link.objects, link.libraries) end
+		if extension == "dll" then keepOfCMake(context, file) end
 	end
 end
 

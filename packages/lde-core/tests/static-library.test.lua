@@ -99,9 +99,11 @@ test.it("modules of which each has the same functions are all linked, and are wh
 	fs.delete(path.join(outputDir, "one." .. EXTENSION))
 	---@param name string
 	---@param code string
+	---@param object string?
 	---@return string object
-	local function compile(name, code)
-		const source, object = path.join(outputDir, name .. ".c"), name .. ".o"
+	local function compile(name, code, object)
+		const source = path.join(outputDir, name .. ".c")
+		object = object or name .. ".o"
 		fs.write(source, code)
 		test.equal(process.exec(toolchain.getCCBin(), { "-c", jit.os == "Windows" and "-O1" or "-fPIC", source, "-o", path.join(outputDir, object) }), 0)
 		return object
@@ -114,10 +116,10 @@ test.it("modules of which each has the same functions are all linked, and are wh
 		test.equal(process.exec(toolchain.getCCBin(), args), 0)
 		staticLibrary.writeMeta(outputDir, name .. "." .. EXTENSION, { objects = objects, libs = {} })
 	end
-	-- The same file with two names, as a build system compiles it once for each module.
+	-- The same file is compiled once for each module.
 	const helper = "int lde_helper(void) { return 1; }"
-	link("first", { compile("first", "int lde_helper(void); int luaopen_sharing_first(void *L) { return lde_helper(); }"), compile("help1", helper) })
-	link("a-second", { compile("second", "int lde_helper(void); int luaopen_second(void *L) { return lde_helper(); }"), compile("help2", helper) })
+	link("first", { compile("first", "int lde_helper(void); int luaopen_sharing_first(void *L) { return lde_helper(); }"), compile("help", helper, "help1.o") })
+	link("a-second", { compile("second", "int lde_helper(void); int luaopen_second(void *L) { return lde_helper(); }"), compile("help", helper, "help2.o") })
 	test.equal(#collect(package).objects, 3, "the helper is there once")
 	-- And another one with the same name.
 	if jit.os ~= "Windows" then

@@ -6,7 +6,7 @@ const process = require("process")
 
 const builder = require("lde-core.native.builder")
 const errors = require("lde-core.base.error")
-const getLuaProgram = require("lde-core.run.lua-program")
+const lua = require("lde-core.run.lua-program")
 const shims = require("lde-core.native.shims")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -20,7 +20,7 @@ Interpreter.__index = Interpreter
 
 ---@return lde.testing.Interpreter
 function Interpreter.prepare()
-	const program = getLuaProgram()
+	const program = lua.getScript()
 	const directory = path.dirname(program)
 	const luajit, err = builder.get():getLuajitPath()
 	if not luajit then errors.raise(err) end

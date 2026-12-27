@@ -287,7 +287,9 @@ test.it("a builtin rock installs modules, C modules, programs and other files wh
 		install = { bin = { "bin/tool" }, lua = { "extra.lua", ["named.other"] = "extra.lua" } },
 	}]], {
 		["init.lua"] = "init", ["sub.lua"] = "sub", ["extra.lua"] = "extra", ["bin/tool"] = "tool", ["own/own.h"] = "#define OWN 1",
-		["fast.c"] = "#include <lua.h>\n#include <own.h>\nint luaopen_builtin_fast(lua_State *L) { lua_pushinteger(L, OWN); return 1; }",
+		["fast.c"] = "#include <lua.h>\n#include <own.h>\n"
+			-- LuaJIT has this function as well.
+			.. "int luaL_setfuncs(void) { return OWN; }\nint luaopen_builtin_fast(lua_State *L) { lua_pushinteger(L, luaL_setfuncs()); return 1; }",
 	})
 	test.truthy(build.run(package))
 	test.falsy(build.run(package), "it is built only once")
@@ -414,8 +416,8 @@ end)
 test.it("the commands of a rock find Lua and the compiler", function()
 	const package, read = createRock("commanded", [[{
 		type = "command",
-		build_command = '$(LUA) check.lua',
-		install_command = '$(LUA) -e "assert(os.getenv([=[CC]=]))"',
+		build_command = '$(LUA) check.lua && echo done > shell.txt',
+		install_command = '$(LUA) -e "assert(os.getenv([=[CC]=]) and io.open([=[shell.txt]=]))"',
 	}]], { ["check.lua"] = [[
 		local file = assert(io.open(os.getenv("LUADIR") .. "/seen.txt", "w"))
 		for _, name in ipairs({ "CC", "LUA_INCDIR" }) do file:write(assert(os.getenv(name)), " ") end

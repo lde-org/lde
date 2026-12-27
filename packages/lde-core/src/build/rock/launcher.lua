@@ -8,6 +8,7 @@ const confinement = require("lde-core.build.confinement")
 const dirs = require("lde-core.home.dirs")
 const inputs = require("lde-core.build.inputs")
 const link = require("lde-core.build.link")
+const lua = require("lde-core.run.lua-program")
 const origin = require("lde-core.build.origin")
 const permission = require("lde-core.build.permission")
 const sandbox = require("lde-core.sandbox")
@@ -46,7 +47,7 @@ function Launcher.new(package, rockContext)
 	self.getPolicy = util.lazy(function()
 		const outputDir, modulesDir = rockContext.outputDir, rockContext.modulesDir
 		const readable = getReadableModules(modulesDir, origin.of(package) == nil)
-		readable[#readable + 1] = rockContext.shims?.dir
+		readable[#readable + 1] = rockContext.shims?.dir or jit.os == "Windows" and path.dirname(lua.getExecutable()) or nil
 		for _, dir in ipairs(rockContext.externalDirs) do readable[#readable + 1] = dir end
 		return confinement.forTools({
 			packageDir = rockContext.rock.dir, outDir = outputDir, cacheDir = path.dirname(rockContext.stageDir),

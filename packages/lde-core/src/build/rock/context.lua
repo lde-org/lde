@@ -12,10 +12,13 @@ const external = require("lde-core.build.rock.external")
 const Launcher = require("lde-core.build.rock.launcher")
 const backend = require("lde-core.package.rock.backend")
 const links = require("lde-core.build.rock.links")
+const lua = require("lde-core.run.lua-program")
 const programs = require("lde-core.build.rock.programs")
 const getStaticLibraries = require("lde-core.native.static-libraries")
 const shims = require("lde-core.native.shims")
+const tolerant = require("lde-core.native.tolerant")
 const toolchain = require("lde-core.native.toolchain")
+const weakenStub = require("lde-core.native.weak-stub")
 
 const context = {}
 
@@ -65,11 +68,13 @@ local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 	const stage = toPosix(stageDir)
 	const compiler = lde?.compiler or toolchain.getCCCommand()
 	const staticLibraries = getStaticLibraries()
+	-- `make` starts it on Windows, and that finds no scripts.
+	const interpreter = lde?.interpreter or jit.os == "Windows" and lua.getExecutable() or env.execPath() or ""
 	const isPositionIndependent = platform ~= "windows" and platform ~= "web"
 	return {
-		LUA = lde?.interpreter or toPosix(env.execPath() or ""),
+		LUA = toPosix(interpreter),
 		LUA_DIR = toPosix(luajitDir),
-		LUA_BINDIR = toPosix(lde?.dir or path.dirname(env.execPath() or "")),
+		LUA_BINDIR = toPosix(path.dirname(interpreter)),
 		LUA_VERSION = "5.1",
 		CC = compiler,
 		LD = compiler,
@@ -85,7 +90,7 @@ local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 		-- Some rocks look for Lua by themselves (cqueues). They must not find the one of the system.
 		CPPFLAGS = "-I" .. include,
 		-- Set in any case, as a command may use it without asking.
-		CFLAGS = isPositionIndependent and "-O2 -fPIC" or "-O2",
+		CFLAGS = platform == "windows" and "-O2 -D_GNU_SOURCE " .. table.concat(tolerant, " ") or isPositionIndependent and "-O2 -fPIC" or "-O2",
 		LIBFLAG = (LIBRARY_FLAGS[platform] or "-shared") .. (staticLibraries and " -static-libgcc -L" .. toPosix(staticLibraries) or ""),
 		INST_LIBDIR = stage .. "/lib",
 		INST_LUADIR = stage .. "/lua",
@@ -139,6 +144,7 @@ function context.new(package, rock, outputDir)
 	const modulesDir = path.dirname(outputDir)
 	-- LuaJIT may have to be downloaded, which would be for nothing if there is only Lua to copy.
 	const luajitDir = rock:needsCompiler() and builder.getLuajitDir(target) or ""
+	if platform == "macos" and luajitDir ~= "" then weakenStub(path.join(luajitDir, "lib", "liblde_stub.a")) end
 	-- The same place in a tree as with LuaRocks: some makefiles look for the headers of other rocks from there.
 	const spec = rock.spec
 	const stageDir = path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir), spec.version or "0")
@@ -204,6 +210,7 @@ function context.getEnvironment(rockContext)
 	const compilers = isWindows and path.join(dirs.getMingwDir(), "bin") or rockContext?.shims?.dir
 	const places = {} ---@type string[]
 	if compilers and not (isWindows and searchPath:find(compilers, 1, true)) then places[1] = compilers end
+	if isWindows and rockContext then places[#places + 1] = path.dirname(lua.getExecutable()) end
 	if rockContext then places[#places + 1] = programs.getDir(rockContext.modulesDir) end
 	if #places == 0 then return {} end
 	places[#places + 1] = searchPath

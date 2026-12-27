@@ -5,13 +5,13 @@ const path = require("path")
 
 const system = require("util.system")
 
+const cache = require("lde-core.fetch.cache")
 const http = require("lde-core.fetch.http")
 
 --- Without a limit a server which stops to answer would block lde forever.
 const TIMEOUT_SECONDS = 120
 --- Links to files of a release lead to servers which now and then refuse the first request.
 const ATTEMPTS = 2
-const MOVE_ATTEMPTS = 100
 const WAIT_MILLISECONDS = 10
 
 const download = {}
@@ -47,21 +47,14 @@ local function partOf(file)
 	return file .. ".part" .. system.uniqueSuffix()
 end
 
---- On Windows a virus scanner may hold a new file for a moment, which can not be renamed then.
 ---@param part string
 ---@param file string
 ---@return string? err
 local function moveIntoPlace(part, file)
-	local err
-	for _ = 1, MOVE_ATTEMPTS do
-		local isMoved
-		isMoved, err = fs.move(part, file)
-		if isMoved then return nil end
-		if jit.os ~= "Windows" then break end
-		system.sleep(20)
-	end
+	const err = cache.move(part, file)
+	if not err then return nil end
 	fs.delete(part)
-	return "failed to write " .. file .. ": " .. tostring(err)
+	return "failed to write " .. file .. ": " .. err
 end
 
 ---@param url string

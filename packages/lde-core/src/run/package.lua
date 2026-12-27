@@ -4,7 +4,7 @@ const fs = require("fs")
 const path = require("path")
 const process = require("process")
 
-const getLuaProgram = require("lde-core.run.lua-program")
+const lua = require("lde-core.run.lua-program")
 const isLuaProgram = require("lde-core.run.program")
 const runtime = require("lde-core.run.runtime")
 
@@ -43,7 +43,7 @@ local function executeOptions(package, options)
 		for name, value in pairs(options.env or {}) do variables[name] = value end
 	end
 	return {
-		luaProgram = getLuaProgram(),
+		luaProgram = lua.getScript(),
 		args = options.args,
 		env = variables,
 		cwd = options.cwd or package:getDir(),
