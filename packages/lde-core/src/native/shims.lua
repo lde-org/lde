@@ -25,7 +25,7 @@ exec "%s" "$@"
 ]]
 
 const INTERPRETER = [[#!%s
-exec "%s" --lua "$@"
+LDE_LUA="$0" exec "%s" --lua "$@"
 ]]
 
 ---@class lde.Shims

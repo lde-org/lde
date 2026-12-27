@@ -32,9 +32,9 @@ function Interpreter.prepare()
 	const directory = path.join(dirs.getDir(), "lua")
 	const executable = assert(env.execPath(), "no executable path")
 	fs.mkdirAll(directory)
-	writeProgram(path.join(directory, "lua"), "#!" .. shell.getShellPath() .. "\nexec '" .. executable .. "' --lua \"$@\"\n")
+	writeProgram(path.join(directory, "lua"), "#!" .. shell.getShellPath() .. "\nLDE_LUA=\"$0\" exec '" .. executable .. "' --lua \"$@\"\n")
 	if jit.os == "Windows" then
-		writeProgram(path.join(directory, "lua.cmd"), '@"' .. executable .. '" --lua %*\r\n')
+		writeProgram(path.join(directory, "lua.cmd"), '@set "LDE_LUA=%~f0"\r\n@"' .. executable .. '" --lua %*\r\n')
 	end
 
 	const luajit, err = builder.get():getLuajitPath()
@@ -60,8 +60,10 @@ end
 ---@param arguments string[] # The file first.
 ---@return integer exitCode
 function Interpreter:run(run, arguments)
+	const variables = { LDE_LUA = path.join(self.directory, jit.os == "Windows" and "lua.cmd" or "lua") } ---@type table<string, string>
+	for name, value in pairs(run.modules) do variables[name] = value end
 	return process.exec(self.executable, { "--lua", unpack(arguments) }, {
-		cwd = run.package:getDir(), env = run.modules, stdout = "inherit", stderr = "inherit",
+		cwd = run.package:getDir(), env = variables, stdout = "inherit", stderr = "inherit",
 	}) or 1
 end
 

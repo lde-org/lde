@@ -1,7 +1,11 @@
 --- `lde --lua`: lde as a plain Lua interpreter. Test suites which look for a `lua` get this one.
+const env = require("env")
 const fs = require("fs")
 
 const createState = require("lde-core.run.state")
+
+--- Set by the scripts called `lua` which lead here, to their own path.
+const VARIABLE = "LDE_LUA"
 
 --- Without a prompt library, as it runs in the state of the program.
 const REPL = [[
@@ -24,7 +28,7 @@ const REPL = [[
 ---@field code string[] # Each `-e`.
 ---@field script string?
 ---@field isInteractive boolean
----@field args string[] # Of the script, which is args[0].
+---@field args string[] # Of the script, which is args[0]. What was before it on the command line has negative numbers.
 
 ---@param args string[]
 ---@return lde.run.CommandLine?
@@ -41,7 +45,16 @@ local function parse(args)
 	const isInteractive = args[index] == "-i"
 	const script = not isInteractive and args[index] or nil
 	if not script and not isInteractive and #code == 0 then return nil, "no script or -e chunk given after --lua" end
-	return { code = code, script = script, isInteractive = isInteractive, args = { [0] = script or "-e", unpack(args, index + 1) } }
+	const all = { [0] = script or "-e", unpack(args, index + 1) } ---@type string[]
+	for before = 1, index - 1 do all[before - index] = args[before] end
+	-- The first of them is how to start another Lua: test suites do that.
+	const program = env.var(VARIABLE)
+	if program then
+		all[-index] = program
+	else
+		all[-index], all[-index - 1] = "--lua", env.execPath()
+	end
+	return { code = code, script = script, isInteractive = isInteractive, args = all }
 end
 
 --- All of it runs in one state, so that a script finds what the code of a `-e` left behind.
