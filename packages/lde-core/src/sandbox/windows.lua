@@ -137,7 +137,10 @@ function windows.limit() ffi.C.lde_sandbox_joinJob(makeJob(60, LEAVES_CHILDREN_O
 function windows.run(policy, program, args, variables)
 	const own, shared = access.nameFor(policy.write[1] or ""), access.nameFor("tools")
 	const ownSid, sharedSid = access.toSid(own), access.toSid(shared)
-	for _, place in ipairs(policy.write) do access.allow(place, ownSid, true) end
+	for _, place in ipairs(policy.write) do
+		access.allow(place, ownSid, true)
+		access.allowWay(place, sharedSid)
+	end
 	for _, place in ipairs(policy.shared or {}) do
 		access.allow(place, sharedSid, false)
 		access.allowNames(place, sharedSid)

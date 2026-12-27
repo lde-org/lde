@@ -4,6 +4,7 @@ const path = require("path")
 
 const context = require("lde-core.build.rock.context")
 const getCompiler = require("lde-core.build.rock.compiler")
+const getStaticLibraries = require("lde-core.native.static-libraries")
 const store = require("lde-core.build.rock.store")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -19,7 +20,10 @@ const OWN_FIRST = "-Wl,--allow-multiple-definition"
 const PLATFORM_FLAGS = { ---@type table<string, { compile: string[], link: string[] }>
 	web = { compile = { "-O2" }, link = { "-r", "-nostdlib" } },
 	-- compat-5.3 believes that strerror_r exists, but there is only strerror_s.
-	windows = { compile = { "-O2", "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1" }, link = { "-shared", OWN_FIRST } },
+	windows = {
+		compile = { "-O2", "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1" },
+		link = { "-shared", "-static-libgcc", OWN_FIRST },
+	},
 	macos = { compile = { "-O2", "-fPIC" }, link = { "-shared", "-fPIC", "-undefined", "dynamic_lookup" } },
 }
 const OTHER_FLAGS = { compile = { "-O2", "-fPIC" }, link = { "-shared", "-fPIC", OWN_FIRST } }
@@ -74,6 +78,8 @@ function native.getOptions(rockContext, module, output)
 	append(compile, getDirs(rockContext, module.incdirs), "-I")
 
 	const libraries = {} ---@type string[]
+	const staticLibraries = getStaticLibraries()
+	if staticLibraries then append(libraries, { staticLibraries }, "-L") end
 	append(libraries, getDirs(rockContext, module.libdirs), "-L")
 	append(libraries, toList(module.libraries), "-l")
 

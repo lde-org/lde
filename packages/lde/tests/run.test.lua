@@ -11,8 +11,10 @@ const LOOP = "local function work() local sum = 0 for i = 1, 3000000 do sum = su
 
 test.it("a tool finds the modules of the package it is used in, and the Lua to start others with", function()
 	const user = project.create("tool-user", {}, { ["target/theirs.lua"] = "return 'theirs'", ["target/shared.lua"] = "return 'not this'" })
+	-- cmd.exe takes the first and the last quote of a line away.
+	const quote = jit.os == "Windows" and '"' or ""
 	const tool = project.create("some-tool", {}, {
-		["src/init.lua"] = "print(require('theirs'), require('shared')) io.stdout:flush() os.execute('\"' .. arg[-1] .. '\" -e \"print(jit ~= nil, require([[theirs]]))\"')",
+		["src/init.lua"] = "print(require('theirs'), require('shared')) io.stdout:flush() os.execute('" .. quote .. "\"' .. arg[-1] .. '\" -e \"print(jit ~= nil, require([[theirs]]))\"" .. quote .. "')",
 		["target/shared.lua"] = "return 'shared'",
 	})
 	test.equal((cli({ "x", "--path", tool }, user).stdout:gsub("\r", "")), "theirs\tshared\ntrue\ttheirs\n")

@@ -281,7 +281,7 @@ test.it("says through which modules a build.lua gets to something that it cannot
 	test.truthy(isDone, tostring(err))
 	const isBuilt, reason = pcall(build.run, package)
 	test.falsy(isBuilt)
-	test.includes(errors.message(reason), "deep-user/store.lua:2: a build.lua cannot require 'ffi'")
+	test.includes(errors.message(reason):gsub("\\", "/"), "deep-user/store.lua:2: a build.lua cannot require 'ffi'")
 	test.includes(errors.message(reason), "build.lua requires deep-user requires deep-user.store requires ffi")
 end)
 

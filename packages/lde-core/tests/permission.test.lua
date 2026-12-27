@@ -220,7 +220,7 @@ test.it("a rock has to ask as well, unless it is only copied", function()
 	permission.setTrusted({})
 	isDone, err = pcall(run, commanded, target)
 	test.falsy(isDone)
-	test.includes(errors.message(err), "asking wants to run shell commands, and you declined")
+	test.includes(errors.message(err), "asking wants to run " .. (jit.os == "Windows" and "echo" or "shell commands") .. ", and you declined")
 	permission.setTrusted({ "rocks:asking" })
 	asked = 0
 	run(native, target)

@@ -3,6 +3,7 @@ const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
+const apple = require("lde-core.native.apple")
 const dirs = require("lde-core.home.dirs")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -134,6 +135,13 @@ local function getToolPaths()
 	return found
 end
 
+--- With the tools of lde on Windows: CMake looks for some of them by their name, like dlltool.
+---@return string
+local function getSearchPath()
+	const searchPath = apple.getSearchPath()
+	return jit.os == "Windows" and searchPath .. ";" .. path.join(dirs.getMingwDir(), "bin") or searchPath
+end
+
 ---@class lde.build.Confined
 ---@field packageDir string
 ---@field outDir string
@@ -158,6 +166,7 @@ function confinement.forTools(confined, variables)
 
 	const visible = {} ---@type table<string, string>
 	for _, name in ipairs(VARIABLES) do visible[name] = env.var(name) end
+	visible.PATH, visible.SDKROOT = getSearchPath(), apple.getSdk()
 	for name, value in pairs(variables) do visible[name] = value end
 	-- It finds the compilers of Rust by the home directory, and that is another one now.
 	const home = getHome()

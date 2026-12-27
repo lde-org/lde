@@ -34,6 +34,7 @@ const FILE, WINDOW, LIST = 1, 7, 4
 const GRANT, TO_ALL_BELOW = 1, 3
 const READ, CHANGE = 0x1200A9, 0x1301BF
 const READ_NAMES = 0x1200A9 - 0x20 -- As READ, but for a directory alone it is only about what is in there.
+const SEE = 0x100080 -- To ask whether it exists, and what it is.
 const READ_WINDOWS = 0x2037F -- All but to change its rights, for a station or a desktop.
 const GENERIC_READ, GENERIC_ALL = 0xA0000000, 0x10000000
 
@@ -132,6 +133,37 @@ function access.allow(place, group, canChange, ...)
 	ffi.C.lde_access_free(descriptor[0])
 end
 
+--- Changes who may use a directory, and nothing below it. The other function would go through all of that.
+---@param place string
+---@param group ffi.ptr<unknown>
+---@param rights integer
+local function allowAlone(place, group, rights)
+	const list, made, descriptor = ListPointer(), ListPointer(), Pointer()
+	if security.lde_access_read(place, FILE, LIST, nil, nil, list, nil, descriptor) ~= 0 then return end
+	if list[0] ~= nil and not hasRights(list[0], { group, unpack(PUBLIC()) }, rights) then
+		const grant = Grant()
+		grant.rights, grant.mode, grant.sid = rights, GRANT, group
+		if security.lde_access_add(1, grant, list[0], made) == 0 then
+			const changed = Descriptor()
+			security.lde_access_makeDescriptor(changed, 1)
+			security.lde_access_setList(changed, 1, made[0], 0)
+			security.lde_access_writeAlone(place, LIST, changed)
+			ffi.C.lde_access_free(made[0])
+		end
+	end
+	ffi.C.lde_access_free(descriptor[0])
+end
+
+--- Lets a group see that the directories on the way exist. `mkdir -p` tries to make them otherwise, and fails.
+---@param place string
+---@param group ffi.ptr<unknown>
+function access.allowWay(place, group)
+	const above = path.dirname(place)
+	if above == place or above == "" or above == "." then return end
+	allowAlone(above, group, SEE)
+	access.allowWay(above, group)
+end
+
 --- Tools of LLVM ask for their own path without short names, like PROGRA~1. For a directory which could have one, Windows
 --- looks into the one above, and a compiler which is below the home of the user does not start. So the names in there can
 --- be read, but nothing else, and only if it is needed.
@@ -142,25 +174,7 @@ function access.allowNames(place, group)
 	if above == place or above == "" or above == "." then return end
 	const name = path.basename(place)
 	const isLikeShort = name:find("^[^. ]+%.?[^. ]*$") ~= nil and #name:gsub("%..*$", "") <= 8 and #(name:match("%.(.*)$") or "") <= 3
-	if isLikeShort then
-		const list, made, descriptor = ListPointer(), ListPointer(), Pointer()
-		if security.lde_access_read(above, FILE, LIST, nil, nil, list, nil, descriptor) == 0 then
-			const groups = { group, unpack(PUBLIC()) } ---@type ffi.ptr<unknown>[]
-			if list[0] ~= nil and not hasRights(list[0], groups, READ_NAMES) then
-				const grant = Grant()
-				grant.rights, grant.mode, grant.sid = READ_NAMES, GRANT, group
-				if security.lde_access_add(1, grant, list[0], made) == 0 then
-					-- The other function would go through everything below, although it is not about that.
-					const changed = Descriptor()
-					security.lde_access_makeDescriptor(changed, 1)
-					security.lde_access_setList(changed, 1, made[0], 0)
-					security.lde_access_writeAlone(above, LIST, changed)
-					ffi.C.lde_access_free(made[0])
-				end
-			end
-			ffi.C.lde_access_free(descriptor[0])
-		end
-	end
+	if isLikeShort then allowAlone(above, group, READ_NAMES) end
 	access.allowNames(above, group)
 end
 

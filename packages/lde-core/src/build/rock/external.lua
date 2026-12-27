@@ -3,7 +3,8 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const process = require("process")
+
+const apple = require("lde-core.native.apple")
 
 const external = {}
 
@@ -34,26 +35,15 @@ const LIBRARY_FILES = { ---@type table<string, string[]>
 }
 const OTHER_LIBRARY_FILES = { "lib%s.a", "lib%s.so" }
 
-local sdk ---@type string?
-
---- What macOS itself has, like zlib and expat, has its headers only in the SDK of Xcode.
----@return string? prefix
-local function getSdkPrefix()
-	if jit.os ~= "OSX" then return nil end
-	if not sdk then
-		const code, output = process.exec("xcrun", { "--show-sdk-path" })
-		sdk = env.var("SDKROOT") or code == 0 and output and output:match("^%s*(.-)%s*$") or ""
-	end
-	return sdk ~= "" and path.join(sdk, "usr") or nil
-end
-
 ---@param name string # Of the dependency.
 ---@return string[]
 local function getPrefixes(name)
 	const chosen = env.var(name .. "_DIR")
 	if chosen then return { (chosen:gsub("/+$", "")) } end
 	const prefixes = { unpack(PREFIXES[jit.os] or OTHER_PREFIXES) } ---@type string[]
-	prefixes[#prefixes + 1] = getSdkPrefix()
+	-- What macOS itself has, like zlib and expat, has its headers only there.
+	const sdk = apple.getSdk()
+	prefixes[#prefixes + 1] = sdk and path.join(sdk, "usr") or nil
 	return prefixes
 end
 

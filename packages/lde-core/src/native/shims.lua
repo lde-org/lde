@@ -7,6 +7,7 @@ const path = require("path")
 const util = require("util")
 const uniqueSuffix = require("util.system").uniqueSuffix
 
+const apple = require("lde-core.native.apple")
 const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
 const cache = require("lde-core.fetch.cache")
@@ -14,6 +15,8 @@ const shell = require("lde-core.native.shell")
 const toolchain = require("lde-core.native.toolchain")
 
 const NAMES = { "cc", "gcc", "clang", "c++", "g++", "clang++" }
+
+const APPLE_NAMES = { gcc = "clang", ["g++"] = "clang++" } ---@type table<string, string>
 
 const COMPILER = [[#!%s
 for argument in "$@"; do
@@ -39,7 +42,7 @@ const shims = {}
 ---@return string?
 local function find(name)
 	if path.isAbsolute(name) then return fs.isfile(name) and name or nil end
-	for dir in (env.var("PATH") or ""):gmatch("[^:]+") do
+	for dir in apple.getSearchPath():gmatch("[^:]+") do
 		const file = path.join(dir, name)
 		if fs.isfile(file) then return file end
 	end
@@ -59,7 +62,8 @@ function shims.get(luajitDir, chosen)
 	const files = { lua = INTERPRETER:format(sh, env.execPath() or "lde") } ---@type table<string, string>
 	files.luajit = files.lua
 	for _, name in ipairs({ chosen, unpack(NAMES) }) do
-		const program = find(name)
+		-- There, gcc is another name for clang, and only a stub.
+		const program = jit.os == "OSX" and apple.getSdk() and APPLE_NAMES[name] and find(APPLE_NAMES[name]) or find(name)
 		if program then files[path.basename(name)] = COMPILER:format(sh, program, stub, flags, program) end
 	end
 

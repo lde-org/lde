@@ -17,7 +17,8 @@ local function isLuaProgram(file)
 	end
 	-- `lua5.1`, `luajit` and `env lua` are lde as well, so that the program finds the modules of its package.
 	const interpreter = head:match("^#![^\r\n]-([^/%s]+)[ \t]*[\r\n]")
-	return not interpreter or interpreter:match("^lua") ~= nil
+	-- On Windows a makefile which writes $(LUA) there names lde itself.
+	return not interpreter or interpreter:match("^lua") ~= nil or interpreter:match("^lde") ~= nil
 end
 
 return isLuaProgram

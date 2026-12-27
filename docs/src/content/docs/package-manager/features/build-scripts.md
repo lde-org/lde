@@ -25,7 +25,7 @@ A build script is code of somebody else that runs on your machine, so lde locks 
 
 Choose with the arrows and enter, or press the first letter. "Yes" holds until lde ends. A line above says so if the package is neither from the registry nor from luarocks.org, or if your system has no sandbox.
 
-What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. They can only write to their own build directory, cannot read your files, and see a small set of environment variables, and a home directory of their own.
+What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. On Windows, HTTPS fails for tools that use the TLS of Windows itself, like `curl.exe` and `cargo`, as it refuses programs with such a token. `build:fetch` works everywhere. They can only write to their own build directory, cannot read your files, and see a small set of environment variables, and a home directory of their own.
 
 "Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
 

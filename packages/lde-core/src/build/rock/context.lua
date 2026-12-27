@@ -3,6 +3,7 @@ const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
+const apple = require("lde-core.native.apple")
 const builder = require("lde-core.native.builder")
 const dirs = require("lde-core.home.dirs")
 const getCompiler = require("lde-core.build.rock.compiler")
@@ -10,6 +11,7 @@ const external = require("lde-core.build.rock.external")
 const Launcher = require("lde-core.build.rock.launcher")
 const backend = require("lde-core.package.rock.backend")
 const programs = require("lde-core.build.rock.programs")
+const getStaticLibraries = require("lde-core.native.static-libraries")
 const shims = require("lde-core.native.shims")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -60,6 +62,7 @@ local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 	const include, libraries = toPosix(includeDir), toPosix(path.join(luajitDir, "lib"))
 	const stage = toPosix(stageDir)
 	const compiler = lde?.compiler or toolchain.getCCCommand()
+	const staticLibraries = getStaticLibraries()
 	const isPositionIndependent = platform ~= "windows" and platform ~= "web"
 	return {
 		LUA = lde?.interpreter or toPosix(env.execPath() or ""),
@@ -81,7 +84,7 @@ local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 		CPPFLAGS = "-I" .. include,
 		-- Set in any case, as a command may use it without asking.
 		CFLAGS = isPositionIndependent and "-O2 -fPIC" or "-O2",
-		LIBFLAG = LIBRARY_FLAGS[platform] or "-shared",
+		LIBFLAG = (LIBRARY_FLAGS[platform] or "-shared") .. (staticLibraries and " -static-libgcc -L" .. toPosix(staticLibraries) or ""),
 		INST_LIBDIR = stage .. "/lib",
 		INST_LUADIR = stage .. "/lua",
 		LIBDIR = stage .. "/lib",
@@ -177,7 +180,7 @@ end
 ---@param rockContext lde.build.RockContext?
 ---@return table<string, string>
 function context.getEnvironment(rockContext)
-	const searchPath = env.var("PATH") or ""
+	const searchPath = apple.getSearchPath()
 	const isWindows = jit.os == "Windows"
 	const compilers = isWindows and path.join(dirs.getMingwDir(), "bin") or rockContext?.shims?.dir
 	const places = {} ---@type string[]
