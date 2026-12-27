@@ -16,6 +16,10 @@ env.set("LDE_HOME", path.join(env.tmpdir(), "home"))
 consent.isTrustingAll = false
 env.set("CI", nil)
 
+-- Nobody is asked where there is one, so most of this is about systems without.
+local hasSandbox = false
+require("lde-core.sandbox").isSupported = || -> hasSandbox
+
 const URL = "https://github.com/someone/native"
 const versions = { ["1.0.0"] = { commit = ("a"):rep(40) }, ["1.1.0"] = { commit = ("b"):rep(40) } }
 registry.syncRegistry = || -> nil
@@ -47,30 +51,49 @@ end
 ---@param package lde.Package
 ---@param action lde.build.Action?
 ---@return boolean
-local function isAllowed(package, action) return (pcall(permission.require, package, { action or "cc" })) end
+local function isAllowed(package, action) return (pcall(permission.require, package, action or "run", true)) end
 
 test.it("nothing is allowed without an answer, and the message says what to do", function()
 	answer(nil)
-	const isDone, err = pcall(permission.require, download("native", { git = URL, commit = ("a"):rep(40) }), { "cc", "sh" })
+	const isDone, err = pcall(permission.require, download("native", { git = URL, commit = ("a"):rep(40) }), "run", true)
 	test.falsy(isDone)
-	test.includes(errors.message(err), "native wants to run the C compiler and to run shell commands")
+	test.includes(errors.message(err), "native wants to run programs")
 	test.includes(errors.message(err), '"trusted": ["native"]')
 end)
 
-test.it("in CI nobody has to answer, if what it runs is locked in", function()
-	answer(nil)
-	env.set("CI", "true")
+test.it("nobody is asked about what is locked in, but about a secret", function()
+	answer("decline")
+	asked = 0
+	hasSandbox = true
 	const package = download("native", { git = URL, commit = ("a"):rep(40) })
-	const isDone = pcall(permission.require, package, { "sh" }, true)
-	const isLooseFine = pcall(permission.require, package, { "sh" }, false)
-	const isSecretFine = pcall(permission.require, package, { "env:LDE_TEST_TOKEN" }, true)
-	env.set("CI", "false")
-	const isOff = pcall(permission.require, package, { "sh" }, true)
-	env.set("CI", nil)
-	test.equal(isDone, require("lde-core.sandbox").isSupported())
-	test.falsy(isOff)
+	const isFine = isAllowed(package)
+	const isLooseFine = pcall(permission.require, package, "run", false)
+	const isSecretFine = isAllowed(package, "env:LDE_TEST_TOKEN")
+	hasSandbox = false
+	permission.setTrusted({})
+	test.truthy(isFine)
 	test.falsy(isLooseFine, "nothing locks it in")
 	test.falsy(isSecretFine, "a build could send it somewhere")
+	test.equal(asked, 1, "the install has failed after the first no")
+end)
+
+test.it("in CI a system without a sandbox warns once and goes on", function()
+	const console = require("lde-core.base.console")
+	const warn = console.warning
+	local warnings = 0
+	console.warning = function() warnings += 1 end
+	answer(nil)
+	const package = download("native", { git = URL, commit = ("a"):rep(40) })
+	env.set("CI", "true")
+	const isFine, isAgainFine, isSecretFine = isAllowed(package), isAllowed(package), isAllowed(package, "env:LDE_TEST_TOKEN")
+	env.set("CI", "false")
+	const isFineOutside = isAllowed(package)
+	env.set("CI", nil)
+	console.warning = warn
+	test.truthy(isFine and isAgainFine)
+	test.equal(warnings, 1)
+	test.falsy(isSecretFine)
+	test.falsy(isFineOutside)
 end)
 
 --- Runs a build.lua which somebody else wrote.
@@ -86,11 +109,12 @@ local function build(name, code)
 	const needs = {} ---@type string[]
 	const realRequire = permission.require
 	---@param from lde.Package
-	---@param actions lde.build.Action[]
-	---@param isConfined boolean?
-	permission.require = function(from, actions, isConfined)
-		needs[#needs + 1] = table.concat(actions, "+")
-		return realRequire(from, actions, isConfined)
+	---@param action lde.build.Action
+	---@param isConfined boolean
+	---@param what string?
+	permission.require = function(from, action, isConfined, what)
+		needs[#needs + 1] = action
+		return realRequire(from, action, isConfined, what)
 	end
 	permission.setTrusted({})
 	const target = path.join(env.tmpdir(), "built-" .. name)
@@ -112,7 +136,7 @@ test.it("a build is halted when it does something, and goes on from there", func
 		build:write("runs.txt", build:read(counter))
 	]])
 	test.truthy(isDone, err)
-	test.equal(table.concat(needs, " "), "sh", "neither what it only mentions, nor twice")
+	test.equal(table.concat(needs, " "), "run", "neither what it only mentions, nor twice")
 	test.equal(fs.read(path.join(target, "runs.txt")), "x", "it did not start again")
 	test.includes(fs.read(path.join(target, "said.txt")) or "", "hello")
 end)
@@ -186,6 +210,69 @@ test.it("two builds at the same time for other values do not share a directory",
 	for index, mode in ipairs({ "alpha", "beta" }) do test.equal(fs.read(path.join(assert(targets[index]), "init.lua")), mode) end
 end)
 
+---@param name string
+---@param section string
+---@param source lde.fetch.Provenance
+---@param declared string? # `source` of the rockspec.
+---@return lde.Package
+local function downloadRock(name, section, source, declared)
+	count += 1
+	const dir = path.join(dirs.getGitCacheDir(), "download-" .. count)
+	fs.mkdirAll(dir)
+	fs.write(path.join(dir, name .. "-1.0-1.rockspec"), ('package = "%s" version = "1.0-1" source = { %s } build = %s'):format(name, declared or 'url = "x"', section))
+	provenance.note(dir, source)
+	return assert(packages.open(dir))
+end
+
+test.it("a rock has to ask as well, unless it is only copied", function()
+	const run = require("lde-core.build").run
+	const source = { archive = "https://luarocks.org/asking-1.0-1.src.rock" }
+	const plain = downloadRock("asking", '{ type = "none" }', source)
+	const native = downloadRock("asking", '{ type = "builtin", modules = { asking = "a.c" } }', source)
+	fs.write(path.join(native:getDir(), "a.c"), "int luaopen_asking(void *state) { return 0; }")
+	const commanded = downloadRock("asking", '{ type = "command", build_command = "echo" }', source)
+	const target = path.join(env.tmpdir(), "rocks-asking", "asking")
+	permission.setTrusted({})
+	answer("decline")
+	asked = 0
+	run(plain, target)
+	test.equal(asked, 0)
+	local isDone, err = pcall(run, native, target)
+	test.falsy(isDone)
+	test.includes(errors.message(err), "asking wants to run the C compiler, and you declined")
+	permission.setTrusted({})
+	isDone, err = pcall(run, commanded, target)
+	test.falsy(isDone)
+	test.includes(errors.message(err), "asking wants to run " .. (jit.os == "Windows" and "echo" or "shell commands") .. ", and you declined")
+	permission.setTrusted({ "rocks:asking" })
+	asked = 0
+	run(native, target)
+	run(commanded, target)
+	test.equal(asked, 0)
+end)
+
+test.it("only what luarocks.org has under a name is the rock of this name", function()
+	const host, commit = "https://luarocks.org/", ("c"):rep(40)
+	const git = "https://github.com/someone/rock.git"
+	require("lde-core.fetch.git").rememberCommit(git, "v1", commit)
+	const tagged = 'url = "git+https://github.com/someone/rock", tag = "v1"'
+	---@param source lde.fetch.Provenance
+	---@param declared string?
+	---@return string?
+	const idOf = function(source, declared) return origin.of(downloadRock("known", '{ type = "none" }', source, declared))?.id end
+	test.equal(idOf({ archive = host .. "known-1.0-1.src.rock" }), "rocks:known")
+	test.equal(idOf({ archive = "https://x/a.tar.gz", rockspec = host .. "known-1.0-1.rockspec" }, 'url = "https://x/a.tar.gz"'), "rocks:known")
+	test.equal(idOf({ git = git, commit = commit, rockspec = host .. "known-1.0-1.rockspec" }, tagged), "rocks:known")
+	for _, source in ipairs({
+		{ archive = host .. "other-1.0-1.src.rock" }, { archive = "https://evil.org/known-1.0-1.src.rock" },
+		{ archive = "https://evil.org/a.tar.gz", rockspec = host .. "known-1.0-1.rockspec" },
+		{ git = git, commit = ("d"):rep(40), rockspec = host .. "known-1.0-1.rockspec" },
+		{ git = git, commit = commit, rockspec = "https://evil.org/known-1.0-1.rockspec" },
+	} --[[@as lde.fetch.Provenance[] ]]) do
+		test.notEqual(idOf(source, tagged), "rocks:known")
+	end
+end)
+
 test.it("once is for this run, and declined is asked again", function()
 	const package = download("once", { git = "https://github.com/a/once", commit = ("1"):rep(40) })
 	answer("decline")
@@ -201,7 +288,7 @@ test.it("once is for this run, and declined is asked again", function()
 	test.truthy(isAllowed(package))
 	answer(nil)
 	test.truthy(isAllowed(package))
-	test.falsy(isAllowed(package, "sh"), "that is something else")
+	test.falsy(isAllowed(package, "env:LDE_TEST_TOKEN"), "that is something else")
 	test.falsy((fs.read(path.join(dirs.getUserDir(), "approvals.json")) or ""):find("once", 1, true))
 end)
 
@@ -235,14 +322,14 @@ end)
 test.it("the project says whom it trusts, by the name in the registry or by the exact source", function()
 	answer(nil)
 	permission.setTrusted({ "native", "exact", "git:github.com/a/unknown" })
-	test.truthy(isAllowed(download("native", { git = URL, commit = ("b"):rep(40) }), "sh"))
-	test.falsy(isAllowed(download("native", { git = URL, commit = ("c"):rep(40) }), "sh"))
-	test.falsy(isAllowed(download("exact", { git = "https://github.com/a/exact", commit = ("3"):rep(40) }), "sh"))
+	test.truthy(isAllowed(download("native", { git = URL, commit = ("b"):rep(40) }), "run"))
+	test.falsy(isAllowed(download("native", { git = URL, commit = ("c"):rep(40) }), "run"))
+	test.falsy(isAllowed(download("exact", { git = "https://github.com/a/exact", commit = ("3"):rep(40) }), "run"))
 	const package = download("exact", { git = "https://github.com/a/exact", commit = ("4"):rep(40) })
 	permission.setTrusted({ assert(origin.of(package)?.id) })
-	test.truthy(isAllowed(package, "sh"))
+	test.truthy(isAllowed(package, "run"))
 	permission.setTrusted({})
-	test.falsy(isAllowed(package, "sh"))
+	test.falsy(isAllowed(package, "run"))
 end)
 
 test.it("only the user can read or change the answers", function()

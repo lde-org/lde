@@ -3,9 +3,14 @@ const fs = require("fs")
 const path = require("path")
 const util = require("util")
 
+const errors = require("lde-core.base.error")
 const files = require("lde-core.build.rock.files")
+const installEntry = require("lde-core.build.rock.entry")
+const links = require("lde-core.build.rock.links")
 const patches = require("lde-core.build.rock.patches")
+const programs = require("lde-core.build.rock.programs")
 const newContext = require("lde-core.build.rock.context").new
+const mingw = require("lde-core.native.mingw")
 const toolchain = require("lde-core.native.toolchain")
 
 const rocks = {}
@@ -17,11 +22,10 @@ const LIST_FILE = ".lde-files"
 
 --- To be increased when rocks are built in another way. The version of lde would not do: several of them share a
 --- rock, and would build it again and again.
-const STAMP_VERSION = "5"
+const STAMP_VERSION = "8"
 
 const BACKENDS = { ---@type table<string, string>
-	builtin = "builtin", module = "builtin", none = "builtin", make = "make", cmake = "cmake", command = "command",
-	hooks = "luarocks",
+	builtin = "builtin", module = "builtin", none = "builtin", prebuilt = "builtin", make = "make", cmake = "cmake", command = "command",
 }
 
 --- Adds the hash of a file, or of each file in a directory.
@@ -60,8 +64,8 @@ function rocks.getStamp(rock)
 end
 
 ---@param outputDir string
----@return string[] # Relative to the modules.
-local function readList(outputDir)
+---@return string[] # Relative to the modules. Some are directories.
+function rocks.getFiles(outputDir)
 	const list = {} ---@type string[]
 	for file in (fs.read(path.join(outputDir, LIST_FILE)) or ""):gmatch("[^\n]+") do list[#list + 1] = file end
 	return list
@@ -72,7 +76,7 @@ end
 ---@return boolean
 function rocks.isBuilt(outputDir, stamp)
 	if fs.read(path.join(outputDir, STAMP_FILE)) ~= stamp then return false end
-	for _, file in ipairs(readList(outputDir)) do
+	for _, file in ipairs(rocks.getFiles(outputDir)) do
 		if not fs.exists(path.join(path.dirname(outputDir), file)) then return false end
 	end
 	return true
@@ -89,7 +93,7 @@ function rocks.remove(outputDir)
 	const modulesDir = path.dirname(outputDir)
 	fs.rmdir(path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir)))
 	const directories = { outputDir } ---@type string[]
-	for _, file in ipairs(readList(outputDir)) do
+	for _, file in ipairs(rocks.getFiles(outputDir)) do
 		const place = path.normalize(path.join(modulesDir, file))
 		if place:sub(1, #modulesDir) == modulesDir then
 			if fs.isdir(place) and not fs.islink(place) then fs.rmdir(place) else fs.delete(place) end
@@ -123,24 +127,31 @@ end
 local function prepareCompiler(rock)
 	if toolchain.getTarget()?.kind ~= "web" or not rock:needsCompiler() then return nil end
 	const isReady, err = pcall(require("lde-core.native.wasmcc").ensure)
-	return not isReady and require("lde-core.base.error").message(err) or nil
+	return not isReady and errors.message(err) or nil
 end
 
+---@param package lde.Package
 ---@param rock lde.Rock
 ---@param outputDir string
 ---@param stamp string
 ---@return boolean? isDone
 ---@return string? err
 ---@return lde.build.Deferred? deferred # If compilers are still running.
-function rocks.build(rock, outputDir, stamp)
+function rocks.build(package, rock, outputDir, stamp)
+	-- Both become a part of a path.
+	for _, part in ipairs({ rock.spec.package or "", rock.spec.version or "" }) do
+		if part:find("[/\\]") or part == ".." then return nil, "Not a name or a version of a rock: " .. part end
+	end
 	rocks.remove(outputDir)
 	fs.mkdirAll(outputDir)
 	const compilerError = prepareCompiler(rock)
 	if compilerError then return nil, compilerError end
-	const context, contextError = newContext(rock, outputDir)
-	if not context then return nil, contextError end
 	const hasStage = not rock:isBuiltin()
+	if hasStage then mingw.ensureTools() end
+	const context, contextError = newContext(package, rock, outputDir)
+	if not context then return nil, contextError end
 	if hasStage then files.createStage(context) end
+	if hasStage and context.platform ~= "web" then programs.publish(context.modulesDir, context.shims?.interpreter) end
 	const build = context.build
 	const hasCopy = hasStage or build.patches ~= nil or build.extra_files ~= nil
 	if hasCopy then
@@ -155,16 +166,20 @@ function rocks.build(rock, outputDir, stamp)
 	---@return string? err
 	local function finish()
 		if hasStage then files.installStage(context) end
-		const err = files.installDeclared(context)
+		const err = files.installDeclared(context) or installEntry(context)
 		if err then return nil, err end
+		if hasStage then links.keep(context) end
 		fs.write(path.join(outputDir, LIST_FILE), table.concat(context.installed, "\n") .. "\n")
 		if hasCopy then fs.rmdir(context.dir) end
+		fs.rmdir(path.join(outputDir, ".lde-tmp"))
 		fs.write(path.join(outputDir, STAMP_FILE), stamp)
 		return true
 	end
 
 	const backend = require("lde-core.build.rock.backend." .. (BACKENDS[rock.buildType] or "custom")) --[[@as lde.build.RockBackend]]
-	const isDone, err, deferred = backend.run(context)
+	const hasRun, isDone, err, deferred = pcall(backend.run, context)
+	-- The user may not have allowed it.
+	if not hasRun then return nil, errors.message(isDone) end
 	if not deferred then
 		if not isDone then return nil, err end
 		return finish()

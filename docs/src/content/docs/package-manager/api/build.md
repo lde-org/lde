@@ -196,7 +196,7 @@ The full hash of the commit your package is at, or `nil` if it is not in a git r
 
 ### `Build:sh(cmd: string) -> stdout: string`
 
-Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise, in the output directory. Errors if it fails. [Needs permission](/docs/package-manager/features/build-scripts#what-a-build-script-can-do), and has no network.
+Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise, in the output directory. Errors if it fails. [Needs permission](/docs/package-manager/features/build-scripts#what-a-build-script-can-do).
 
 > [!NOTE]
 > On Windows, `ninja` does not work in the sandbox. With CMake, use `-G "MinGW Makefiles"` there.
@@ -205,8 +205,15 @@ Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise,
 > In the future, this may use `sh` on windows as well.
 
 ```lua
-build:sh("make")
 build:sh("./configure --prefix=" .. build.outDir)
+```
+
+### `Build:make(args: string[]?) -> stdout: string`
+
+Runs `make` in the output directory. On Windows, that is the one which comes with the compiler of lde, elsewhere the one of the system. Needs the same permission as `build:sh`.
+
+```lua
+build:make({ "-C", "zlib", "-j4", "CC=" .. build.gccBin })
 ```
 
 ### `Build:lua(file: string, ...: string) -> stdout: string`
@@ -228,4 +235,10 @@ build:cc({ "-c", out .. "/foo.c", "-o", out .. "/foo.o" })
 local stdout, stderr = build:cc({ out .. "/foo.o", "-o", out .. "/foo.so" })
 ```
 
-The headers of Lua are found without a flag: a C module just includes `lua.h`.
+The headers of LuaJIT are found without a flag: a C module just includes `lua.h`. They count more than those of a Lua which is installed on the system.
+
+A C program can have LuaJIT inside. `-lluajit` links the static library which comes with lde:
+
+```lua
+build:cc({ build.packageDir .. "/csrc/main.c", "-lluajit", "-lm", "-ldl", "-o", "main" })
+```

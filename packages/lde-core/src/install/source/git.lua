@@ -91,10 +91,13 @@ function GitSource:fetch(activity)
 	return git.fetch(self.name, self.url, self:getCommit(), self.entry.branch, self.entry.sha256, activity)
 end
 
+---@return lde.fetch.Provenance
+function GitSource:getProvenance() return { git = self.url, commit = self:getCommit() } end
+
 ---@return lde.Package?
 ---@return string? err
 function GitSource:open()
-	provenance.note(self:directory(), { git = self.url, commit = self:getCommit() })
+	provenance.note(self:directory(), self:getProvenance())
 	return findPackage(self:directory(), self.name, self.entry.rockspec)
 end
 

@@ -3,7 +3,11 @@
 const fs = require("fs")
 const path = require("path")
 
+const errors = require("lde-core.base.error")
+const system = require("util.system")
+
 const VERSION = "v1"
+const READ_ATTEMPTS, READ_WAIT_MILLISECONDS = 100, 20
 
 ---@class lde.staticlib.Info
 ---@field objects string[] # Object files, best with absolute paths.
@@ -36,11 +40,25 @@ function metadata.write(dir, library, info)
 	return fs.write(file, table.concat(lines, "\n") .. "\n")
 end
 
+--- On Windows a virus scanner may hold a new file for a moment. That is not the same as no file: the library would be
+--- embedded without need.
+---@param file string
+---@return string? # nil if there is none.
+local function readFile(file)
+	for _ = 1, READ_ATTEMPTS do
+		const content = fs.read(file)
+		if content or not fs.exists(file) then return content end
+		if jit.os ~= "Windows" then break end
+		system.sleep(READ_WAIT_MILLISECONDS)
+	end
+	errors.raise("Cannot read " .. file)
+end
+
 ---@param dir string
 ---@param library string
 ---@return lde.staticlib.Info?
 function metadata.read(dir, library)
-	const content = fs.read(getPath(dir, library))
+	const content = readFile(getPath(dir, library))
 	if not content or content:match("^[^\n]*") ~= VERSION then return nil end
 	const objects, libs = {}, {} ---@type string[], string[]
 	for kind, value in content:gmatch("([^ \n]+) ([^\n]*)") do

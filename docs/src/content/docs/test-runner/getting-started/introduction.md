@@ -11,6 +11,8 @@ This is why lde ships with its own built-in test runner.
 
 This command runs all files matching `./tests/**/*.test.lua`.
 
+In a package with a rockspec, it runs what `test` in there says. Without that, it runs `test.lua`, or [busted](https://lunarmodules.github.io/busted/) if there is a `.busted` or a `spec/` with files like `parser_spec.lua`. lde gets busted by itself.
+
 > [!TIP]
 > It also supports files written in teal (`*.tl`).
 

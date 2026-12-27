@@ -6,13 +6,19 @@ const fs = require("fs")
 ---@field fingerprints table<string, string?> # By URL.
 ---@field files table<string, string> # By URL.
 ---@field requests string[]
-const server = { files = {}, requests = {}, fingerprints = {} }
+---@field failures table<string, integer?> # How often a URL still answers that it is not available.
+const server = { files = {}, requests = {}, fingerprints = {}, failures = {} }
 
 ---@param url string
 ---@return string content # A page about it if there is no such file, as real servers send.
 ---@return integer status
 local function send(url)
 	server.requests[#server.requests + 1] = url
+	const failures = server.failures[url] or 0
+	if failures > 0 then
+		server.failures[url] = failures - 1
+		return "<h1>Unavailable</h1>", 503
+	end
 	const content = server.files[url]
 	return content or "<h1>Not Found</h1>", content and 200 or 404
 end

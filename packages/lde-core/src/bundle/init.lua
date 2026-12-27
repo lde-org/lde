@@ -9,6 +9,7 @@ const errors = require("lde-core.base.error")
 const features = require("lde-core.package.features")
 const install = require("lde-core.install")
 const modules = require("lde-core.bundle.modules")
+const owners = require("lde-core.install.owners")
 const nativeext = require("lde-core.native.extensions")
 const write = require("lde-core.bundle.text")
 
@@ -21,7 +22,7 @@ local function readNative(package, platform)
 	const native = {} ---@type table<string, string>
 	for _, file in ipairs(nativeext.scan(package:getModulesDir(), {
 		exts = nativeext.extsFor(platform or nativeext.hostPlatform()),
-		rootName = package:getName(),
+		rootName = package:getName(), isShipped = owners.shippedOf(package),
 		excludesFor = features.resolverFor(package),
 	})) do
 		native[file.cpath] = fs.read(file.path)

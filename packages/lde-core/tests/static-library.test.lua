@@ -42,7 +42,7 @@ end
 ---@return lde.staticlib.Collected
 local function collect(package, extension)
 	return staticLibrary.collect(package, extensions.scan(package:getModulesDir(), {
-		exts = { extension or EXTENSION }, rootName = package:getName(), excludesFor = || -> nil,
+		exts = { extension or EXTENSION }, rootName = package:getName(), isShipped = || -> true, excludesFor = || -> nil,
 	}))
 end
 
@@ -58,6 +58,20 @@ test.it("links the objects build.lua told about, and embeds a library it knows n
 	test.equal(#known.shared, 0)
 	test.equal(path.basename(known.objects[1] or ""), "one.o")
 	test.equal(known.artifacts[1]?.symbols[1]?.name, "lde_one")
+end)
+
+test.skipUnless(jit.os == "Windows")("waits for a file which another program holds for a moment", function()
+	const metadata = require("lde-core.native.static-library.metadata")
+	const dir = project.write("held", {})
+	metadata.write(dir, "one.dll", { objects = { "one.o" }, libs = {} })
+	const file, marker = path.join(dir, metadata.DIR, "one.dll.meta"), path.join(dir, "marker")
+	const holder = assert(process.spawn("powershell", { "-NoProfile", "-Command",
+		("$held = [IO.File]::Open('%s', 'Open', 'ReadWrite', 'None'); New-Item '%s' | Out-Null; Start-Sleep -Milliseconds 700; $held.Close()")
+			:format(file, marker) }, { stdout = "null", stderr = "null" }))
+	while not fs.exists(marker) and holder:poll() == nil do require("util.system").sleep(10) end
+	test.equal(fs.read(file), nil, "it is held")
+	test.equal(metadata.read(dir, "one.dll")?.objects[1], "one.o")
+	holder:wait()
 end)
 
 test.it("of two libraries with a function of the same name, only one is linked", function()
@@ -92,6 +106,47 @@ test.it("of two libraries with a function of the same name, only one is linked",
 	if jit.os ~= "Windows" then test.includes(reasons.e or "", "the file it is in") end
 	test.equal(reasons.f, nil, "it knows what a program of lde is like")
 	test.equal(#collected.shared, #collected.fellBack)
+end)
+
+test.it("modules of which each has the same functions are all linked, and are what Lua calls", function()
+	const package, outputDir = create("sharing", "one." .. EXTENSION, {})
+	fs.delete(path.join(outputDir, "one." .. EXTENSION))
+	---@param name string
+	---@param code string
+	---@param object string?
+	---@return string object
+	local function compile(name, code, object)
+		const source = path.join(outputDir, name .. ".c")
+		object = object or name .. ".o"
+		fs.write(source, code)
+		test.equal(process.exec(toolchain.getCCBin(), { "-c", jit.os == "Windows" and "-O1" or "-fPIC", source, "-o", path.join(outputDir, object) }), 0)
+		return object
+	end
+	---@param name string
+	---@param objects string[]
+	local function link(name, objects)
+		const args = { "-shared", "-o", path.join(outputDir, name .. "." .. EXTENSION) } ---@type string[]
+		for _, object in ipairs(objects) do args[#args + 1] = path.join(outputDir, object) end
+		test.equal(process.exec(toolchain.getCCBin(), args), 0)
+		staticLibrary.writeMeta(outputDir, name .. "." .. EXTENSION, { objects = objects, libs = {} })
+	end
+	-- The same file is compiled once for each module.
+	const helper = "int lde_helper(void) { return 1; }"
+	link("first", { compile("first", "int lde_helper(void); int luaopen_sharing_first(void *L) { return lde_helper(); }"), compile("help", helper, "help1.o") })
+	link("a-second", { compile("second", "int lde_helper(void); int luaopen_second(void *L) { return lde_helper(); }"), compile("help", helper, "help2.o") })
+	test.equal(#collect(package).objects, 3, "the helper is there once")
+	-- And another one with the same name.
+	if jit.os ~= "Windows" then
+		link("third", { compile("third", "int lde_helper(void) { return 3; } int luaopen_sharing_third(void *L) { return lde_helper(); }") })
+	end
+
+	const collected = collect(package)
+	test.equal(collected.fellBack[1]?.reason, nil)
+	const openers = {} ---@type table<string, string>
+	for _, artifact in ipairs(collected.artifacts) do openers[artifact.name] = artifact.module or "none" end
+	test.equal(openers["sharing.first"], "luaopen_sharing_first")
+	test.equal(openers["sharing.a-second"], "luaopen_second")
+	if jit.os ~= "Windows" then test.equal(openers["sharing.third"], "luaopen_sharing_third") end
 end)
 
 test.it("does not take along a library of another architecture", function()

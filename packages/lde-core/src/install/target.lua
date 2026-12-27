@@ -11,47 +11,59 @@ const version = require("lde-core.base.version")
 
 const target = {}
 
---- The hash of all that can change an install. Below it, a line for each lde.json of a path dependency, as those
---- count as well.
+--- The hash of all that can change an install. Below it, a line for each path dependency, also indirect ones, with its
+--- name and its lde.json, as those count as well.
 const INSTALLED_FILE = ".installed"
 
 --- What the last install has put there. Other things are in target/ too: the package itself, dependencies of its
 --- tests, modules of rocks.
 const RUNTIME_FILE = ".runtime-deps"
 
+---@class lde.install.Local
+---@field alias string
+---@field manifest string
+
 ---@param package lde.Package
----@param manifests string[]
+---@param locals lde.install.Local[]
 ---@return string
-local function getHash(package, manifests)
+local function getHash(package, locals)
 	const parts = {
 		fs.read(package:getLockfilePath()) or "", version, fs.read(package:getConfigPath()) or "", toolchain.getTargetKey(),
 	}
-	for _, manifest in ipairs(manifests) do parts[#parts + 1] = fs.read(manifest) or "" end
+	for _, found in ipairs(locals) do parts[#parts + 1] = fs.read(found.manifest) or "" end
 	return util.hash(table.concat(parts, "\n"))
 end
 
 ---@param package lde.Package
 ---@return string? hash
----@return string[] manifests
+---@return lde.install.Local[] locals
 local function read(package)
 	const text = fs.read(path.join(package:getModulesDir(), INSTALLED_FILE)) or ""
 	const hash, rest = text:match("^([^\n]+)\n(.*)$")
-	const manifests = {} ---@type string[]
-	for line in (rest or ""):gmatch("[^\n]+") do manifests[#manifests + 1] = line end
-	return hash, manifests
+	const locals = {} ---@type lde.install.Local[]
+	for alias, manifest in (rest or ""):gmatch("([^\t\n]+)\t([^\n]+)") do locals[#locals + 1] = { alias = alias, manifest = manifest } end
+	return hash, locals
 end
 
---- What is built from a build.lua is a copy, which can be older than its source.
----@param package lde.Package
----@param entry lde.Dependency
+--- What is built is a copy, which can be older than its source, or than something else it was made from.
+---@param found lde.install.Local
 ---@param place string
 ---@return boolean
-local function isStale(package, entry, place)
-	if not entry.path then return false end
-	const dir = path.resolve(package:getDir(), path.normalize(entry.path))
-	if not fs.exists(path.join(dir, "build.lua")) then return false end
-	const dependency = packages.open(dir)
+local function isStale(found, place)
+	if fs.islink(place) then return false end
+	const dependency = packages.open(path.dirname(found.manifest))
 	return not dependency or build.isStale(dependency, place)
+end
+
+--- The packages which it needs to run, also indirect ones, by their names in target/.
+---@param package lde.Package
+---@return table<string, true>? # nil if nothing says so.
+function target.getInstalled(package)
+	const text = fs.read(path.join(package:getModulesDir(), RUNTIME_FILE))
+	if not text then return nil end
+	const names = {} ---@type table<string, true>
+	for alias in text:gmatch("[^\n]+") do names[alias] = true end
+	return names
 end
 
 --- Whether there is nothing to do. Every `lde run` asks this, so it has to be quick.
@@ -60,17 +72,18 @@ end
 ---@param enabled table<string, true> # Which of the optional ones.
 ---@return boolean
 function target.isCurrent(package, dependencies, enabled)
-	const hash, manifests = read(package)
-	if not hash or not fs.exists(package:getLockfilePath()) or hash ~= getHash(package, manifests) then return false end
+	const hash, locals = read(package)
+	if not hash or not fs.exists(package:getLockfilePath()) or hash ~= getHash(package, locals) then return false end
 	-- Indirect ones are links into the cache as well, which the user may have deleted.
-	for alias in (fs.read(path.join(package:getModulesDir(), RUNTIME_FILE)) or ""):gmatch("[^\n]+") do
+	const installed = target.getInstalled(package) or {}
+	for alias in pairs(installed) do
 		if not fs.exists(path.join(package:getModulesDir(), alias)) then return false end
 	end
 	for alias, entry in pairs(dependencies) do
-		const place = path.join(package:getModulesDir(), alias)
-		if (not entry.optional or enabled[alias]) and (not fs.exists(place) or isStale(package, entry, place)) then
-			return false
-		end
+		if (not entry.optional or enabled[alias]) and not fs.exists(path.join(package:getModulesDir(), alias)) then return false end
+	end
+	for _, found in ipairs(locals) do
+		if installed[found.alias] and isStale(found, path.join(package:getModulesDir(), found.alias)) then return false end
 	end
 	return true
 end
@@ -80,21 +93,22 @@ end
 ---@param nodes lde.install.Node[]
 ---@param isAddition boolean # What was installed before is still there.
 function target.write(package, nodes, isAddition)
-	const manifests, isKnown = {}, {} ---@type string[], table<string, true>
-	---@param manifest string
-	local function add(manifest)
-		if isKnown[manifest] then return end
-		isKnown[manifest] = true
-		manifests[#manifests + 1] = manifest
-	end
-	if isAddition then
-		for _, manifest in ipairs((select(2, read(package)))) do add(manifest) end
+	const locals, isKnown = {}, {} ---@type lde.install.Local[], table<string, true>
+	---@param found lde.install.Local
+	local function add(found)
+		if isKnown[found.alias] then return end
+		isKnown[found.alias] = true
+		locals[#locals + 1] = found
 	end
 	for _, node in ipairs(nodes) do
-		if node.entry.path and node.package then add(node.package:getConfigPath()) end
+		if node.entry.path and node.package then add({ alias = node.alias, manifest = node.package:getConfigPath() }) end
 	end
-	const hash = getHash(package, manifests)
-	fs.write(path.join(package:getModulesDir(), INSTALLED_FILE), hash .. "\n" .. table.concat(manifests, "\n") .. "\n")
+	if isAddition then
+		for _, found in ipairs((select(2, read(package)))) do add(found) end
+	end
+	const lines = { getHash(package, locals) } ---@type string[]
+	for _, found in ipairs(locals) do lines[#lines + 1] = found.alias .. "\t" .. found.manifest end
+	fs.write(path.join(package:getModulesDir(), INSTALLED_FILE), table.concat(lines, "\n") .. "\n")
 end
 
 --- Adds to what `removeOthers` knows. An install that fails has put some of it there already.

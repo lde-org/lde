@@ -179,7 +179,7 @@
 		},
 		"trusted": {
 			"type": "array",
-			"description": "Dependencies whose build.lua may run compilers and commands without a question, by their name in the registry. Only counts in your own project",
+			"description": "Dependencies whose build.lua may run compilers and commands without a question, by their name in the registry, or \"rocks:\" and the name of a rock. Only counts in your own project",
 			"items": { "type": "string" },
 			"uniqueItems": true
 		},

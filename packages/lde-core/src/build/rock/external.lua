@@ -3,7 +3,8 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const process = require("process")
+
+const apple = require("lde-core.native.apple")
 
 const external = {}
 
@@ -19,6 +20,7 @@ const external = {}
 ---@field kind lde.build.ExternalKind
 ---@field folders string[]
 ---@field files string[]
+---@field allowsVersions boolean? # "libxml2.so.2" is enough to load a library while a program runs.
 
 const PREFIXES = { ---@type table<string, string[]>
 	Windows = { "c:/external", "c:/mingw", "c:/windows/system32" },
@@ -26,25 +28,12 @@ const PREFIXES = { ---@type table<string, string[]>
 }
 const OTHER_PREFIXES = { "/usr/local", "/usr", "" }
 
---- Without a version: a program cannot be linked with "libyaml-0.so.2".
+--- Without a version: a program cannot be linked with "libyaml-0.so.2". See `allowsVersions`.
 const LIBRARY_FILES = { ---@type table<string, string[]>
 	Windows = { "lib%s.dll.a", "%s.dll.a", "lib%s.a", "cyg%s.dll", "lib%s.dll", "%s.dll", "%s.lib" },
 	OSX = { "lib%s.a", "lib%s.so", "lib%s.dylib", "lib%s.tbd" },
 }
 const OTHER_LIBRARY_FILES = { "lib%s.a", "lib%s.so" }
-
-local sdk ---@type string?
-
---- What macOS itself has, like zlib and expat, has its headers only in the SDK of Xcode.
----@return string? prefix
-local function getSdkPrefix()
-	if jit.os ~= "OSX" then return nil end
-	if not sdk then
-		const code, output = process.exec("xcrun", { "--show-sdk-path" })
-		sdk = env.var("SDKROOT") or code == 0 and output and output:match("^%s*(.-)%s*$") or ""
-	end
-	return sdk ~= "" and path.join(sdk, "usr") or nil
-end
 
 ---@param name string # Of the dependency.
 ---@return string[]
@@ -52,7 +41,9 @@ local function getPrefixes(name)
 	const chosen = env.var(name .. "_DIR")
 	if chosen then return { (chosen:gsub("/+$", "")) } end
 	const prefixes = { unpack(PREFIXES[jit.os] or OTHER_PREFIXES) } ---@type string[]
-	prefixes[#prefixes + 1] = getSdkPrefix()
+	-- What macOS itself has, like zlib and expat, has its headers only there.
+	const sdk = apple.getSdk()
+	prefixes[#prefixes + 1] = sdk and path.join(sdk, "usr") or nil
 	return prefixes
 end
 
@@ -94,12 +85,13 @@ end
 
 ---@param wanted lde.build.External
 ---@param prefix string
+---@param isCompiled boolean
 ---@return lde.build.ExternalCheck[]
-local function getChecks(wanted, prefix)
+local function getChecks(wanted, prefix, isCompiled)
 	const checks = {} ---@type lde.build.ExternalCheck[]
 	if wanted.library then
 		const files = getFiles(wanted.library, LIBRARY_FILES[jit.os] or OTHER_LIBRARY_FILES)
-		checks[#checks + 1] = { kind = "library", folders = getLibraryFolders(prefix), files = files }
+		checks[#checks + 1] = { kind = "library", folders = getLibraryFolders(prefix), files = files, allowsVersions = not isCompiled }
 	end
 	if wanted.header then
 		checks[#checks + 1] = { kind = "header", folders = { "include" }, files = getFiles(wanted.header, { "%s" }) }
@@ -111,6 +103,17 @@ local function getChecks(wanted, prefix)
 	return checks
 end
 
+---@param dir string
+---@param file string
+---@return boolean
+local function hasVersionOf(dir, file)
+	if not file:find("%.so$") then return false end
+	for entry in fs.readdir(dir) or || -> nil do
+		if entry.name:sub(1, #file + 1) == file .. "." and fs.isfile(path.join(dir, entry.name)) then return true end
+	end
+	return false
+end
+
 ---@param prefix string
 ---@param check lde.build.ExternalCheck
 ---@param tried string[] # Gets the files that do not exist.
@@ -119,22 +122,29 @@ local function findDir(prefix, check, tried)
 	for _, folder in ipairs(check.folders) do
 		for _, file in ipairs(check.files) do
 			const place = path.join(prefix, folder, file)
-			if fs.isfile(place) then return path.join(prefix, folder) end
+			const dir = path.join(prefix, folder)
+			if fs.isfile(place) or check.allowsVersions and hasVersionOf(dir, file) then return dir end
 			tried[#tried + 1] = place
 		end
 	end
 	return nil
 end
 
---- The directories of one dependency, if everything it needs is below this prefix.
+const SUFFIXES = { library = "LIBDIR", header = "INCDIR", program = "BINDIR" } ---@type table<lde.build.ExternalKind, string>
+
+--- The directories of one dependency, if everything it needs is below this prefix, or where the user says.
+---@param name string
 ---@param prefix string
 ---@param wanted lde.build.External
+---@param isCompiled boolean
 ---@param failure { kind: string?, tried: string[] }
 ---@return { DIR: string, BINDIR: string, INCDIR: string, LIBDIR: string }?
-local function findBelow(prefix, wanted, failure)
+local function findBelow(name, prefix, wanted, isCompiled, failure)
 	const dirs = {} ---@type table<lde.build.ExternalKind, string>
-	for _, check in ipairs(getChecks(wanted, prefix)) do
-		const dir = findDir(prefix, check, failure.tried)
+	for _, check in ipairs(getChecks(wanted, prefix, isCompiled)) do
+		const chosen = env.var(name .. "_" .. (SUFFIXES[check.kind] or ""))
+		if chosen then check.folders = { "" } end
+		const dir = findDir(chosen or prefix, check, failure.tried)
 		if not dir then
 			failure.kind = failure.kind or check.kind
 			return nil
@@ -149,25 +159,37 @@ local function findBelow(prefix, wanted, failure)
 	}
 end
 
+--- Where the user says that they are, which may be anywhere.
+---@param dependencies table<string, lde.build.External|string>
+---@return string[]
+function external.getChosenDirs(dependencies)
+	const found = {} ---@type string[]
+	for name in pairs(dependencies) do
+		for _, suffix in ipairs({ "DIR", "LIBDIR", "INCDIR", "BINDIR" }) do found[#found + 1] = env.var(name .. "_" .. suffix) end
+	end
+	return found
+end
+
 --- Something missing is an error here, as a build tool which gets an empty variable fails in strange ways.
 ---@param dependencies table<string, lde.build.External|string>
 ---@param packageName string
+---@param isCompiled boolean # Otherwise it only loads the libraries.
 ---@return table<string, string>? variables
 ---@return string? err
-function external.find(dependencies, packageName)
+function external.find(dependencies, packageName, isCompiled)
 	const variables = {} ---@type table<string, string>
 	for name, entry in pairs(dependencies) do
 		const wanted = type(entry) == "table" and entry or {} ---@cast wanted lde.build.External
 		const failure = { tried = {} } ---@type { kind: string?, tried: string[] }
 		local found
 		for _, prefix in ipairs(getPrefixes(name)) do
-			found = findBelow(prefix, wanted, failure)
+			found = findBelow(name, prefix, wanted, isCompiled, failure)
 			if found then break end
 		end
 		if not found then
 			return nil, "Could not find " .. (failure.kind or "a") .. " file for " .. name .. " (tried "
 				.. table.concat(failure.tried, ", ") .. "). " .. name .. " is an external dependency of '" .. packageName
-				.. "'; install it on your system or set " .. name .. "_DIR=<prefix> so lde can find an existing install."
+				.. "'; install it on your system or set " .. name .. "_DIR=<prefix>, or " .. name .. "_INCDIR and " .. name .. "_LIBDIR, so lde can find an existing install."
 		end
 		for suffix, dir in pairs(found) do variables[name .. "_" .. suffix] = dir end
 	end

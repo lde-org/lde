@@ -3,6 +3,8 @@ const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
+const apple = require("lde-core.native.apple")
+const getToolSearchPath = require("lde-core.native.search-path")
 const dirs = require("lde-core.home.dirs")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -14,21 +16,31 @@ const SYSTEM = {
 	"/run/current-system", "/home/linuxbrew/.linuxbrew", "/dev/urandom", "/dev/random", "/sys/devices/system/cpu",
 	"/proc/cpuinfo", "/proc/meminfo", "/proc/version", "/proc/filesystems",
 }
+if env.var("ANDROID_ROOT") then
+	for _, dir in ipairs({ "/system", "/apex", "/vendor", "/linkerconfig", "/dev/__properties__" }) do
+		SYSTEM[#SYSTEM + 1] = dir
+	end
+end
 const DEVICES = { "/dev/null", "/dev/zero", "/dev/full" }
 
---- To look up a name in the network.
-const NETWORK = { "/run", "/var/run", "/var/lib/sss" }
+--- To look up a name in the network. Not all of /run, where programs keep passwords and sockets.
+---@return string[]
+local function getNetworkFiles()
+	const files = { "/run/systemd/resolve", "/var/lib/sss/pubconf" } ---@type string[]
+	files[#files + 1] = fs.realpath("/etc/resolv.conf")
+	return files
+end
 
 --- Tools which may be installed below the home directory, and need more than the directory they are in.
 const TOOLS = {
-	"cmake", "ninja", "make", "meson", "pkg-config", "perl", "python3", "ar", "ld", "ld.lld", "strip", "glslc",
+	"gcc", "cmake", "ninja", "make", "meson", "pkg-config", "perl", "python3", "ar", "ld", "ld.lld", "strip", "glslc",
 	"glslangValidator", "glslang", "rustc", "cargo", "go", "zig",
 }
 
 --- What a build sees of the environment. All else may be a secret.
 const VARIABLES = {
 	"PATH", "CXX", "CFLAGS", "CPPFLAGS", "CXXFLAGS", "LDFLAGS", "PKG_CONFIG_PATH", "CMAKE_PREFIX_PATH", "CMAKE_GENERATOR",
-	"LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "CI", "NO_COLOR", "SOURCE_DATE_EPOCH", "SDKROOT", "DEVELOPER_DIR",
+	"LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "CI", "NO_COLOR", "SOURCE_DATE_EPOCH", "SDKROOT", "DEVELOPER_DIR", "RUSTUP_HOME",
 	"MACOSX_DEPLOYMENT_TARGET", "IPHONEOS_DEPLOYMENT_TARGET", "JAVA_HOME", "VULKAN_SDK", "NIX_CFLAGS_COMPILE", "NIX_LDFLAGS",
 	"LDE_ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "LDE_ANDROID_SDK", "ANDROID_HOME", "ANDROID_SDK_ROOT",
 	"SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
@@ -36,10 +48,15 @@ const VARIABLES = {
 	"VCINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir", "WindowsSDKVersion", "UniversalCRTSdkDir", "UCRTVersion",
 }
 
+-- Termux has no /usr. It changes the paths in scripts with a library that is loaded into every program.
+if env.var("ANDROID_ROOT") then
+	for _, name in ipairs({ "PREFIX", "LD_PRELOAD", "ANDROID_ROOT", "ANDROID_DATA" }) do VARIABLES[#VARIABLES + 1] = name end
+end
+
 --- Variables which name a directory that is needed as well.
 const DIRECTORIES = {
 	"SDKROOT", "DEVELOPER_DIR", "JAVA_HOME", "VULKAN_SDK", "LDE_ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT",
-	"LDE_ANDROID_SDK", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+	"LDE_ANDROID_SDK", "ANDROID_HOME", "ANDROID_SDK_ROOT", "RUSTUP_HOME",
 }
 
 const isHarmless = {} ---@type table<string, true>
@@ -77,6 +94,12 @@ end
 --- What an installation consists of.
 const PARTS = { "bin", "include", "lib", "lib64", "libexec", "share" }
 
+--- Termux has all of its programs in one, together with the temporary files of everybody.
+const termux = env.var("ANDROID_ROOT") and env.var("PREFIX") or nil
+if termux then
+	for _, part in ipairs({ "etc", "opt", unpack(PARTS) }) do SYSTEM[#SYSTEM + 1] = path.join(termux, part) end
+end
+
 --- Adds a program, with the installation it belongs to: `prefix/bin/cmake` needs `prefix/share`. A hidden directory of the
 --- user, like ~/.cargo or ~/.local, has more than programs: tokens, and what applications keep.
 ---@param into string[]
@@ -87,6 +110,7 @@ local function addProgram(into, program, home)
 	if not real then return end
 	const dir = path.dirname(real)
 	const prefix = path.basename(dir) == "bin" and path.dirname(dir) or dir
+	if termux and prefix == fs.realpath(termux) then return end
 	if path.dirname(prefix) == home and path.basename(prefix):sub(1, 1) == "." then
 		for _, part in ipairs(PARTS) do
 			const isData = part == "share" and path.basename(prefix) == ".local"
@@ -129,6 +153,13 @@ local function getToolPaths()
 	return found
 end
 
+--- With the tools of lde on Windows: CMake looks for some of them by their name, like dlltool.
+---@return string
+local function getSearchPath()
+	const searchPath = getToolSearchPath()
+	return jit.os == "Windows" and searchPath .. ";" .. path.join(dirs.getMingwDir(), "bin") or searchPath
+end
+
 ---@class lde.build.Confined
 ---@field packageDir string
 ---@field outDir string
@@ -147,18 +178,26 @@ function confinement.forTools(confined, variables)
 	const userDir = dirs.getUserDir()
 	const shared = getToolPaths()
 	for _, dir in ipairs({ path.join(userDir, "luajit"), dirs.getMingwDir(), dirs.getWasmDir() }) do shared[#shared + 1] = dir end
-	for _, list in ipairs({ { confined.packageDir, confined.executable }, confined.readable, SYSTEM, shared }) do
+	for _, list in ipairs({ { confined.packageDir, confined.executable }, confined.readable, SYSTEM, getNetworkFiles(), shared }) do
 		for _, file in ipairs(list) do read[#read + 1] = file end
 	end
 
 	const visible = {} ---@type table<string, string>
 	for _, name in ipairs(VARIABLES) do visible[name] = env.var(name) end
+	visible.PATH, visible.SDKROOT = getSearchPath(), apple.getSdk()
 	for name, value in pairs(variables) do visible[name] = value end
+	-- It finds the compilers of Rust by the home directory, and that is another one now.
+	const home = getHome()
+	const rustup = not visible.RUSTUP_HOME and home and path.join(home, ".rustup")
+	if rustup and fs.isdir(rustup) then
+		visible.RUSTUP_HOME = rustup
+		read[#read + 1] = rustup
+	end
 	-- Programs keep what they want there, and find nothing of the user.
 	for _, name in ipairs({ "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP" }) do
 		visible[name] = confined.temporaryDir
 	end
-	return { write = write, read = read, shared = shared, hasNetwork = false, variables = visible }
+	return { write = write, read = read, shared = shared, variables = visible }
 end
 
 ---@param link string
@@ -203,9 +242,8 @@ end
 function confinement.forWorker(tools, executable, logFile)
 	const read, write = { executable }, { logFile } ---@type string[], string[]
 	for _, file in ipairs(tools.read) do read[#read + 1] = file end
-	for _, file in ipairs(NETWORK) do read[#read + 1] = file end
 	for _, file in ipairs(tools.write) do write[#write + 1] = file end
-	return { write = write, read = read, hasNetwork = true }
+	return { write = write, read = read }
 end
 
 return confinement

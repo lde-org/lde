@@ -1,4 +1,5 @@
 --- The backend `cmake`.
+const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
@@ -15,7 +16,7 @@ return {
 		fs.mkdirAll(buildDir)
 		if type(build.cmake) == "string" then fs.write(path.join(rockContext.dir, "CMakeLists.txt"), build.cmake) end
 
-		const include, library = path.join(rockContext.luajitDir, "include"), path.join(rockContext.luajitDir, "lib", "liblde_stub.a")
+		const include, library = rockContext.includeDir, path.join(rockContext.luajitDir, "lib", "liblde_stub.a")
 		const configure = {
 			"-H.", "-B" .. buildDir,
 			"-DLUA_BUILD_TYPE=System",
@@ -35,6 +36,8 @@ return {
 		const environment = context.getEnvironment(rockContext)
 		-- CMake 4 refuses what was written for CMake 3.4 and before, unless it is told not to.
 		environment.CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+		-- Ninja does not work in the sandbox of Windows.
+		if jit.os == "Windows" then environment.CMAKE_GENERATOR = env.var("CMAKE_GENERATOR") or "MinGW Makefiles" end
 		if rockContext.shims then environment.CC = rockContext.shims.compiler end
 		const steps = { { name = "configure", args = configure } } ---@type { name: string, args: string[] }[]
 		if build.build_pass ~= false then
@@ -44,7 +47,7 @@ return {
 			steps[#steps + 1] = { name = "install", args = { "--build", buildDir, "--target", "install", "--config", "Release" } }
 		end
 		for _, step in ipairs(steps) do
-			const err = execute(rockContext.dir, "cmake", step.args, environment)
+			const err = execute(rockContext, "cmake", step.args, environment)
 			if err then return nil, "cmake " .. step.name .. " failed: " .. err end
 		end
 

@@ -13,6 +13,7 @@ const features = require("lde-core.package.features")
 ---@class lde.nativeext.ScanOptions
 ---@field exts string[]
 ---@field rootName string # Of the package.
+---@field isShipped fun(file: string): boolean # By its place among the modules.
 ---@field excludesFor fun(alias: string): string[]? # Modules which feature flags leave out.
 
 const nativeext = {}
@@ -63,7 +64,7 @@ local function scanPackage(files, dir, alias, options)
 	const known = {} ---@type table<string, boolean>
 	for file in fs.scan(dir, "**") do
 		const ext = matchExtension(file, options.exts)
-		if ext and not features.isExcluded(file, excludes) and not isBuildTree(dir, path.dirname(file), known) then
+		if ext and options.isShipped(path.join(alias, file)) and not features.isExcluded(file, excludes) and not isBuildTree(dir, path.dirname(file), known) then
 			const name = alias .. "." .. file:sub(1, -#ext - 2):gsub(path.separator, ".")
 			files[#files + 1] = {
 				name = name, ext = ext, path = path.join(dir, file), cpath = name:gsub("%.", "/") .. "." .. ext,
@@ -87,7 +88,7 @@ function nativeext.scan(modulesDir, options)
 		end
 		const ext = matchExtension(name, options.exts)
 		const module = ext and name:sub(1, -#ext - 2)
-		if ext and module and not features.isExcluded(name, options.excludesFor(module)) then
+		if ext and module and options.isShipped(name) and not features.isExcluded(name, options.excludesFor(module)) then
 			files[#files + 1] = { name = module, ext = ext, path = file, cpath = name }
 		end
 	end

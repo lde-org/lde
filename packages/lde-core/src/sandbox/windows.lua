@@ -1,7 +1,6 @@
 --- Windows asks twice whether a program with a restricted token may use something: once for the user, and once for the
 --- few groups in the token. What belongs to the user is not open to these. One of them is made up for each build, and
---- its directories let it in. The network is not a part of this. An app container would block it, but also the named
---- pipes which ninja needs.
+--- its directories let it in.
 const ffi = require("ffi")
 
 const access = require("lde-core.sandbox.windows-access")
@@ -57,7 +56,7 @@ const Limits = ffi.typeof("struct lde_sandbox_limits") --[[@as fun(): lde_sandbo
 const Startup = ffi.typeof("struct lde_sandbox_startup") --[[@as fun(): lde_sandbox_startup]]
 const Process = ffi.typeof("struct lde_sandbox_process") --[[@as fun(): lde_sandbox_process]]
 
-const windows = { isOffline = false }
+const windows = {}
 
 function windows.isSupported() return true end
 
@@ -138,7 +137,10 @@ function windows.limit() ffi.C.lde_sandbox_joinJob(makeJob(60, LEAVES_CHILDREN_O
 function windows.run(policy, program, args, variables)
 	const own, shared = access.nameFor(policy.write[1] or ""), access.nameFor("tools")
 	const ownSid, sharedSid = access.toSid(own), access.toSid(shared)
-	for _, place in ipairs(policy.write) do access.allow(place, ownSid, true) end
+	for _, place in ipairs(policy.write) do
+		access.allow(place, ownSid, true)
+		access.allowWay(place, sharedSid)
+	end
 	for _, place in ipairs(policy.shared or {}) do
 		access.allow(place, sharedSid, false)
 		access.allowNames(place, sharedSid)

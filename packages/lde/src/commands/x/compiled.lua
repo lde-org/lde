@@ -1,11 +1,13 @@
 --- `lde x` compiles what lde has downloaded, once, and runs that from then on: it starts faster than loading each
 --- module. A package anywhere else may be changed at any time, so it runs from its source.
+const env = require("env")
 const fs = require("fs")
 const path = require("path")
 const process = require("process")
 const util = require("util")
 
 const dirs = require("lde-core.home.dirs")
+const runPackage = require("lde-core.run.package")
 const ldeVersion = require("lde-core.base.version")
 
 const compiled = {}
@@ -36,7 +38,10 @@ end
 ---@return string
 local function executableOf(pkg)
 	const dir, name = pkg:getDir(), pkg:getName()
-	const key = table.concat({ dir, name, readCommit(dir) or "", ldeVersion, jit.version, jit.os, jit.arch }, "\0")
+	-- Two builds of lde may have the same version, while somebody works on it.
+	const lde = fs.stat(env.execPath() or "")
+	const build = lde and ("%s-%s"):format(tostring(lde.size), tostring(lde.modifyTime)) or ""
+	const key = table.concat({ dir, name, readCommit(dir) or "", ldeVersion, build, jit.version, jit.os, jit.arch }, "\0")
 	return path.join(dirs.getCacheDir(), "x", util.hash(key), name .. (jit.os == "Windows" and ".exe" or ""))
 end
 
@@ -64,11 +69,19 @@ end
 ---@param pkg lde.Package
 ---@param args string[]
 ---@param cwd string
-function compiled.run(pkg, args, cwd)
+---@param project lde.Package? # The one it is used in: it finds its modules, too.
+function compiled.run(pkg, args, cwd, project)
+	-- Many rocks look for files beside their own, which are not in a program.
+	if pkg.rock then return end
 	const owned = path.normalize(dirs.getDir()) .. path.separator
 	if path.normalize(pkg:getDir()):sub(1, #owned) ~= owned then return end
 	const executable = compile(pkg)
-	const child = executable and process.spawn(executable, args, { cwd = cwd, stdout = "inherit", stderr = "inherit" })
+	const variables = {} ---@type table<string, string>
+	if project then
+		const luaPath, luaCPath = runPackage.getLuaPaths(project)
+		variables.LUA_PATH, variables.LUA_CPATH = luaPath .. ";", luaCPath .. ";"
+	end
+	const child = executable and process.spawn(executable, args, { cwd = cwd, env = variables, stdout = "inherit", stderr = "inherit" })
 	if child then os.exit(child:wait() or 1) end
 end
 

@@ -5,14 +5,16 @@ const fetch = require("fetch")
 const fs = require("fs")
 const path = require("path")
 
+const retry = require("util.retry")
+const system = require("util.system")
+
 --- A server which never ends its answer shall not stop the build forever.
 const FETCH_SECONDS = 120
---- Servers have a bad moment now and then, and a build in CI would fail for that.
-const FETCH_ATTEMPTS = 3
 
 ---@class lde.build.Files
 ---@field outDir string
 ---@field places lde.build.Places
+---@field usage lde.build.Usage
 const Files = {}
 Files.__index = Files
 
@@ -21,12 +23,15 @@ Files.__index = Files
 ---@return fetch.Response? response
 ---@return string? err
 local function request(url)
-	local response, err ---@type fetch.Response?, string?
-	for _ = 1, FETCH_ATTEMPTS do
-		response, err = fetch(url, { timeout = FETCH_SECONDS })
-		if response and response.status < 500 and response.status ~= 429 then break end
+	local failures = 0
+	while true do
+		const response, err = fetch(url, { timeout = FETCH_SECONDS })
+		if response?.ok then return response end
+		failures += 1
+		const wait = retry.getWait(failures, response?.status)
+		if not wait then return response, err end
+		system.sleep(wait)
 	end
-	return response, err
 end
 
 ---@param url string
@@ -53,6 +58,7 @@ end
 ---@return string
 function Files:read(rel)
 	const file = self.places:toRead(rel)
+	self.usage:file(file)
 	return (assert(fs.read(file), "failed to read " .. file))
 end
 
@@ -61,6 +67,7 @@ end
 function Files:extract(rel, dest)
 	const file, dir = self.places:toRead(rel), self.places:toWrite(dest)
 	fs.mkdirAll(dir)
+	self.usage:file(file)
 	const entries, err = archive.new(assert(fs.read(file), "failed to read " .. file)):_decode()
 	if not entries then error("failed to extract " .. file .. ": " .. (err or "unknown error")) end
 	-- Each on its own, as an archive may name any place.
@@ -79,6 +86,7 @@ end
 function Files:copy(rel, dest)
 	const from, to = self.places:toRead(rel), self.places:toWrite(dest)
 	fs.mkdirAll(path.dirname(to))
+	if fs.isdir(from) then self.usage:tree(from) else self.usage:file(from) end
 	const isDone = fs.isfile(from) ? fs.copyAtomic(from, to) : fs.copy(from, to)
 	if not isDone then error("failed to copy " .. from .. ": copy failed") end
 end
@@ -102,7 +110,9 @@ end
 ---@param rel string
 ---@return boolean
 function Files:exists(rel)
-	return fs.exists(self.places:toRead(rel))
+	const file = self.places:toRead(rel)
+	self.usage:file(file)
+	return fs.exists(file)
 end
 
 --- All files below a directory. `*` and `?` stop at a separator, `**` does not.
@@ -112,6 +122,7 @@ end
 function Files:scan(rel, glob)
 	const root = path.normalize(rel)
 	const dir = self.places:toRead(root)
+	self.usage:list(dir)
 	if not fs.isdir(dir) then return {} end
 
 	const pattern = fs.globToPattern(glob or "**")

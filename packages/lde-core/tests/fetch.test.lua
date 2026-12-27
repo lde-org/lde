@@ -93,6 +93,20 @@ test.it("finds the source in an archive like LuaRocks does", function()
 	end
 end)
 
+test.it("waits for a server which has a bad moment, and the other files do not", function()
+	const batch, order = download.batch(), {} ---@type lde.fetch.Batch, string[]
+	for _, name in ipairs({ "busy", "ready" }) do
+		server.files["https://x/" .. name] = name
+		batch:add("https://x/" .. name, path.join(env.tmpdir(), "patient", name), |err| -> table.insert(order, name .. " " .. tostring(err)))
+	end
+	server.failures["https://x/busy"] = 2
+	const startedAt = os.time()
+	batch:run(function() end)
+	batch:close()
+	test.deepEqual(order, { "ready nil", "busy nil" })
+	test.truthy(os.time() - startedAt >= 1, "it waited")
+end)
+
 test.it("downloads many files at the same time, a common one only once, and tries again", function()
 	const batch, results = download.batch(), {} ---@type lde.fetch.Batch, string[]
 	---@param name string

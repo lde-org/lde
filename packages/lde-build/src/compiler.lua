@@ -1,7 +1,9 @@
 --- `build:cc`: runs the C compiler with whatever the build script gives it.
+const fs = require("fs")
 const path = require("path")
 
 const arguments = require("lde-build.arguments")
+const depfile = require("lde-build.depfile")
 const launch = require("lde-build.launch")
 const library = require("lde-build.library")
 
@@ -26,12 +28,19 @@ end
 ---@return string[]
 local function complete(options, args, isWeb)
 	const all = {} ---@type string[]
-	-- The compiler for the web has the headers already.
-	if not isWeb and arguments.hasCSource(args) then
-		all[1], all[2] = "-idirafter", path.join(options.getLuajitDir(), "include")
+	all[1] = options.targetFlag
+	local needsLuajit = false
+	for _, arg in ipairs(args) do
+		all[#all + 1] = arg
+		needsLuajit = needsLuajit or arg == "-lluajit"
 	end
-	all[#all + 1] = options.targetFlag
-	for _, arg in ipairs(args) do all[#all + 1] = arg end
+	-- The compiler for the web has the headers already. Elsewhere, those of the package count more, and those of the system
+	-- less: they may be of Lua 5.4.
+	if not isWeb and arguments.hasCSource(args) then
+		all[#all + 1] = "-isystem"
+		all[#all + 1] = path.join(options.getLuajitDir(), "include")
+	end
+	if needsLuajit and not isWeb then all[#all + 1] = "-L" .. path.join(options.getLuajitDir(), "lib") end
 	return all
 end
 
@@ -99,7 +108,9 @@ end
 ---@param processOptions process.Options
 ---@param webLinker string?
 ---@return lde.build.Job
+---@return string[] depfiles # Which are there when it is done.
 local function startLibrary(options, sorted, output, processOptions, webLinker)
+	const depfiles = {} ---@type string[]
 	const file = path.isAbsolute(output) and output or path.join(options.outDir, output)
 	const compile = {} ---@type string[]
 	for _, flag in ipairs(sorted.compile) do
@@ -126,18 +137,28 @@ local function startLibrary(options, sorted, output, processOptions, webLinker)
 		return getLinkArguments(sorted, compiled)
 	end
 
-	return library.start({
+	const job = library.start({
 		output = file,
 		compiler = options.compiler,
 		linker = webLinker,
 		process = processOptions,
 		wrap = options.wrap,
 		compile = compile,
+		getExtraFlags = function(source, object)
+			const list = object .. ".d"
+			if not depfile.isPossible(compile, source) then
+				if path.extension(source) ~= "s" then options.usage:everything() end
+				return {}
+			end
+			depfiles[#depfiles + 1] = list
+			return depfile.flags(list)
+		end,
 		sources = sorted.sources,
 		objects = given,
 		libraries = libraries,
 		getLinkArguments = getArguments,
 	})
+	return job, depfiles
 end
 
 ---@param options lde.build.Options
@@ -157,19 +178,41 @@ local function runAsGiven(options, args, processOptions)
 		.. ". Install gcc or clang, or set CC to the compiler to use."
 end
 
+--- For what is not a library. One source is what the compiler can write a list for.
+---@param options lde.build.Options
+---@param sorted lde.build.Arguments
+---@param args string[]
+---@param processOptions process.Options
+---@return boolean isDone
+---@return string stdout
+---@return string stderr
+local function runNoting(options, sorted, args, processOptions)
+	const source = sorted.sources[1]
+	if not source then return runAsGiven(options, args, processOptions) end
+	const list = path.join(options.outDir, ".lde-headers.d")
+	const isPossible = #sorted.sources == 1 and depfile.isPossible(args, source)
+	const all = isPossible and depfile.flags(list) or {}
+	for _, arg in ipairs(args) do all[#all + 1] = arg end
+	const isDone, stdout, stderr = runAsGiven(options, all, processOptions)
+	if isDone and not (isPossible and depfile.note(options.usage, list, options.outDir)) then options.usage:everything() end
+	fs.delete(list)
+	return isDone, stdout, stderr
+end
+
 ---@param options lde.build.Options
 ---@param args string[]
 ---@return boolean isDone
 ---@return string stdout
 ---@return string stderr
 function compiler.run(options, args)
+	depfile.noteArguments(options.usage, args, options.outDir)
 	const webLinker = options.ensureWasm and options.ensureWasm() or nil
 	const all = complete(options, args, webLinker ~= nil)
 	const processOptions = {
 		cwd = options.outDir, env = getVariables(options.compiler), stdout = "pipe", stderr = "pipe",
 	}
 	const sorted = arguments.sort(all)
-	if not sorted.isLibrary then return runAsGiven(options, all, processOptions) end
+	if not sorted.isLibrary then return runNoting(options, sorted, all, processOptions) end
 	if not webLinker and not hasArgument(all, STUB) then
 		const stub = path.join(options.getLuajitDir(), "lib", STUB)
 		all[#all + 1], sorted.link[#sorted.link + 1] = stub, stub
@@ -177,12 +220,18 @@ function compiler.run(options, args)
 
 	const hasInput = #sorted.sources + #sorted.objects + #sorted.archives > 0
 	if sorted.output and hasInput then
-		const isStarted, job = pcall(startLibrary, options, sorted, sorted.output, processOptions, webLinker)
-		if isStarted and job:finish() then return true, job.stdout, job.stderr end
+		const isStarted, job, depfiles = pcall(startLibrary, options, sorted, sorted.output, processOptions, webLinker)
+		if isStarted and job:finish() then
+			for _, list in ipairs(depfiles) do
+				if not depfile.note(options.usage, list, options.outDir) then options.usage:everything() end
+				fs.delete(list)
+			end
+			return true, job.stdout, job.stderr
+		end
 		if webLinker then return false, "", isStarted and job.stderr or tostring(job) end
 	end
 	-- There may be flags which only make sense together, so the command as it was given has the last word.
-	return runAsGiven(options, all, processOptions)
+	return runNoting(options, sorted, all, processOptions)
 end
 
 return compiler

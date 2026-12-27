@@ -1,4 +1,5 @@
---- Asks the user before a build script of somebody else runs a compiler or a command, and remembers the answer.
+--- Asks the user before a build of somebody else reads a variable which could be a secret, or runs a program where no
+--- sandbox locks it in. It remembers the answer.
 ---
 --- The answers are in a file which no build can write to, as each of them is locked in. What an answer is for is said
 --- by `origin`, not by the package.
@@ -8,6 +9,7 @@ const path = require("path")
 
 const dirs = require("lde-core.home.dirs")
 const consent = require("lde-core.base.consent")
+const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
 const json = require("lde-core.base.json")
 const lock = require("lde-core.base.lock")
@@ -15,7 +17,8 @@ const cache = require("lde-core.fetch.cache")
 const origin = require("lde-core.build.origin")
 const sandbox = require("lde-core.sandbox")
 
---- "cc", "sh", or "env:" and the name of a variable.
+--- "run" for programs of any kind: a compiler can start others as well, so there is no point in telling them apart. Or
+--- "env:" and the name of a variable.
 ---@alias lde.build.Action string
 
 ---@alias lde.build.Answer "once" | "always" | "decline"
@@ -23,14 +26,14 @@ const sandbox = require("lde-core.sandbox")
 --- What there is to decide.
 ---@class lde.build.Question
 ---@field origin lde.build.Origin
----@field actions lde.build.Action[]
----@field descriptions string[] # Of the actions.
+---@field action lde.build.Action
+---@field description string # Of the action: "run make".
 ---@field isIsolated boolean # Whether the system locks in what it runs.
----@field isOffline boolean # And blocks the network.
 
 const permission = {}
 
 local trusted = {} ---@type table<string, true>
+local hasWarned = false
 local hasDeclined = false -- Then this install fails, and there is no need to ask for the rest.
 const granted = {} ---@type table<string, true> # Until lde ends.
 
@@ -58,13 +61,13 @@ local function read()
 end
 
 ---@param id string
----@param actions lde.build.Action[]
-local function remember(id, actions)
+---@param action lde.build.Action
+local function remember(id, action)
 	-- Two terminals may do this at the same time.
 	const held = lock(getFile())
 	const approvals = read()
 	const known = approvals[id] or {}
-	for _, action in ipairs(actions) do known[action] = true end
+	known[action] = true
 	approvals[id] = known
 	cache.write(getFile(), json.encode({ packages = approvals }))
 	if jit.os ~= "Windows" then fs.chmod(getFile(), tonumber("600", 8) or 0) end
@@ -83,14 +86,6 @@ local function isAllowed(from, action, approvals)
 		or (approvals[id] or {})[action] or false
 end
 
----@param action lde.build.Action
----@return string
-local function describe(action)
-	if action == "cc" then return "run the C compiler" end
-	if action == "sh" then return "run shell commands" end
-	return "read the variable " .. action:sub(5)
-end
-
 --- Only what a terminal shows as it is: a name could hide the rest of the question otherwise.
 ---@param text string
 ---@return string
@@ -103,52 +98,49 @@ local function isCI()
 	return value ~= nil and value ~= "" and value ~= "false" and value ~= "0"
 end
 
---- In CI nobody can answer. What a build starts is locked in there, too, and sees no secrets. A variable may be one, and
---- the build could send it somewhere.
----@param actions lde.build.Action[]
+--- What a build starts can do no harm if the system locks it in: it sees neither files nor secrets, so nobody is asked.
+--- Without a sandbox somebody should know. In CI nobody can answer, and it would only break, so it is told there.
 ---@param isConfined boolean
 ---@return boolean
-local function isHarmlessInCI(actions, isConfined)
-	for _, action in ipairs(actions) do
-		if action ~= "cc" and action ~= "sh" then return false end
+local function mayRun(isConfined)
+	if isConfined and sandbox.isSupported() then return true end
+	if not isCI() then return false end
+	if not hasWarned then
+		hasWarned = true
+		console.warning("This system has no sandbox, so what packages run while they are built can read all files and variables of this job")
 	end
-	return isConfined and isCI() and sandbox.isSupported()
+	return true
 end
 
---- Raises an error if one of the actions is not allowed.
+--- Raises an error if it is not allowed.
 ---@param package lde.Package
----@param actions lde.build.Action[]
----@param isConfined boolean? # Whether what it starts is locked in, if the system can do that.
-function permission.require(package, actions, isConfined)
+---@param action lde.build.Action
+---@param isConfined boolean # Whether what it starts is locked in, if the system can do that.
+---@param what string? # What it is about to run: "run make".
+function permission.require(package, action, isConfined, what)
 	const from = origin.of(package)
 	-- What the user works on is their own.
-	if not from or #actions == 0 then return end
-	const approvals = read()
-	const missing, descriptions = {}, {} ---@type lde.build.Action[], string[]
-	for _, action in ipairs(actions) do
-		if not isAllowed(from, action, approvals) then
-			missing[#missing + 1], descriptions[#descriptions + 1] = action, describe(action)
-		end
-	end
-	if #missing == 0 then return end
+	if not from or isAllowed(from, action, read()) or action == "run" and mayRun(isConfined) then return end
 
 	const shown = { id = from.id, name = clean(from.name), place = clean(from.place) }
-	const wants = shown.name .. " wants to " .. table.concat(descriptions, " and to ")
+	const description = clean(what or action == "run" and "run programs" or "read the variable " .. action:sub(5))
+	const wants = shown.name .. " wants to " .. description
 	const ask = consent.getAsker()
 	if not ask then
-		if isHarmlessInCI(missing, isConfined == true) then return end
 		const entry = from.id and (from.id:find("^registry:") and shown.name or from.id)
 		const byName = entry and (', or add "trusted": ["%s"] to your lde.json'):format(entry) or ""
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName
-			.. ". LDE_TRUST=1 allows it to every package.")
+			.. ". `lde -A` allows it to every package.")
 	end ---@cast ask -nil
-	const answer = hasDeclined and "decline" or ask({ origin = shown, actions = missing, descriptions = descriptions, isIsolated = isConfined == true and sandbox.isSupported(), isOffline = sandbox.isOffline() })
-	if answer == "always" and from.id then return remember(from.id, missing) end
+	const answer = hasDeclined and "decline" or ask({
+		origin = shown, action = action, description = description, isIsolated = isConfined and sandbox.isSupported(),
+	})
+	if answer == "always" and from.id then return remember(from.id, action) end
 	if answer ~= "once" then
 		hasDeclined = true
 		errors.raise(wants .. ", and you declined")
 	end
-	for _, action in ipairs(missing) do granted[(from.id or from.place) .. "\n" .. action] = true end
+	granted[(from.id or from.place) .. "\n" .. action] = true
 end
 
 return permission

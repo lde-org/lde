@@ -47,7 +47,7 @@ runs:
         ANDROID_COMMAND: ${{ inputs.command }}
       run: |
         docker run --rm --privileged --platform linux/arm64 \
-          $RELEASE_FLAG \
+          -e CI $RELEASE_FLAG \
           -v "$GITHUB_WORKSPACE":/workspace \
           -w /workspace \
           termux-android:latest \

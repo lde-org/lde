@@ -7,6 +7,7 @@ const path = require("path")
 const util = require("util")
 const uniqueSuffix = require("util.system").uniqueSuffix
 
+const apple = require("lde-core.native.apple")
 const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
 const cache = require("lde-core.fetch.cache")
@@ -15,17 +16,23 @@ const toolchain = require("lde-core.native.toolchain")
 
 const NAMES = { "cc", "gcc", "clang", "c++", "g++", "clang++" }
 
+const APPLE_NAMES = { gcc = "clang", ["g++"] = "clang++" } ---@type table<string, string>
+
+--- `lde compile` wants to know what is in a library, see `build/rock/links.lua`.
 const COMPILER = [[#!%s
 for argument in "$@"; do
 	case "$argument" in
-		-shared|-bundle|-dynamiclib) exec "%s" "$@" "%s"%s ;;
+		-shared|-bundle|-dynamiclib)
+			"%s" "$@" "%s"%s || exit $?
+			[ -z "$LDE_LINKS" ] || printf '%%s\n' "$0" "$PWD" "$@" > "$LDE_LINKS/$$"
+			exit 0 ;;
 	esac
 done
 exec "%s" "$@"
 ]]
 
 const INTERPRETER = [[#!%s
-exec "%s" --lua "$@"
+LDE_LUA="$0" exec "%s" --lua "$@"
 ]]
 
 ---@class lde.Shims
@@ -39,7 +46,7 @@ const shims = {}
 ---@return string?
 local function find(name)
 	if path.isAbsolute(name) then return fs.isfile(name) and name or nil end
-	for dir in (env.var("PATH") or ""):gmatch("[^:]+") do
+	for dir in apple.getSearchPath():gmatch("[^:]+") do
 		const file = path.join(dir, name)
 		if fs.isfile(file) then return file end
 	end
@@ -48,17 +55,19 @@ end
 
 --- Not for Windows: there is no such shell, and the rockspecs name the library themselves.
 ---@param luajitDir string
+---@param chosen string # The compiler.
 ---@return lde.Shims?
-function shims.get(luajitDir)
+function shims.get(luajitDir, chosen)
 	if jit.os == "Windows" or luajitDir == "" then return nil end
 	const stub = path.join(luajitDir, "lib", "liblde_stub.a")
 	-- A rock may bring a function of a newer Lua itself. The first one is taken.
 	const flags = jit.os == "OSX" and "" or " -Wl,--allow-multiple-definition"
-	const chosen, sh = toolchain.getCCBin(), shell.getShellPath()
+	const sh = shell.getShellPath()
 	const files = { lua = INTERPRETER:format(sh, env.execPath() or "lde") } ---@type table<string, string>
 	files.luajit = files.lua
 	for _, name in ipairs({ chosen, unpack(NAMES) }) do
-		const program = find(name)
+		-- There, gcc is another name for clang, and only a stub.
+		const program = jit.os == "OSX" and apple.getSdk() and APPLE_NAMES[name] and find(APPLE_NAMES[name]) or find(name)
 		if program then files[path.basename(name)] = COMPILER:format(sh, program, stub, flags, program) end
 	end
 

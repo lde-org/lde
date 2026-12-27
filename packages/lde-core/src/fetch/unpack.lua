@@ -54,7 +54,8 @@ local function write(dir, name, entry)
 	fs.mkdirAll(path.dirname(target))
 	if not fs.write(target, entry.content or "") then return false end
 	const permissions = (tonumber(entry.mode) or 0) % 512
-	if jit.os ~= "Windows" and permissions > 0 then fs.chmod(target, permissions) end
+	-- Some archives have files which not even their owner may read.
+	if jit.os ~= "Windows" and permissions > 0 then fs.chmod(target, bit.bor(permissions, 0x180)) end
 	return true
 end
 

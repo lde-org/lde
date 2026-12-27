@@ -10,7 +10,7 @@ const link = require("lde-core.build.link")
 const lock = require("lde-core.base.lock")
 const progress = require("lde-core.base.progress")
 const shared = require("lde-core.build.shared")
-const stamp = require("lde-core.build.stamp")
+const record = require("lde-core.build.record")
 const teal = require("lde-core.language.teal")
 const verbosity = require("lde-core.base.verbosity")
 
@@ -60,8 +60,8 @@ local function start(package, dest, isAsync, run)
 
 	const reason = "Build script failed for package '" .. name .. "': " .. tostring(err)
 	-- A worker has written the log, and it is in the error.
-	if deferred then errors.raise(reason) end
-	errors.raise(capture and getLog().describe(reason, capture:write(dest), capture:getText()) or reason)
+	if deferred or not capture or capture:getText() == "" then errors.raise(reason) end
+	errors.raise(getLog().describe(reason, capture:write(dest), capture:getText()))
 end
 
 ---@param package lde.Package
@@ -74,20 +74,27 @@ local function buildRock(package, rock, dest, isAsync)
 	const rocks = getRocks()
 	const wanted = rocks.getStamp(rock)
 	if rocks.isBuilt(dest, wanted) then return false end
-	return true, start(package, dest, isAsync, || -> rocks.build(rock, dest, wanted))
+	return true, start(package, dest, isAsync, || -> rocks.build(package, rock, dest, wanted))
 end
 
 ---@param package lde.Package
 ---@param dest string
----@param current lde.Stamp
+---@param current lde.build.Check
 ---@param isAsync boolean
 ---@param modulesDir string
 ---@return lde.build.Deferred?
 local function runScript(package, dest, current, isAsync, modulesDir)
 	const dependencies = getScript().getDependencyDirs(package, modulesDir)
+	const startedAt = os.time()
+	---@param helper lde.build.Broker
+	local function finish(helper)
+		const used = path.join(dest, getScript().USAGE_FILE)
+		-- If something has changed while it was used, the next check has to see that.
+		if record.write(dest, used, helper.variables, helper.usesCompiler(), helper.files, startedAt) then current.save() end
+	end
 	const executable = getWorker().find()
 	if executable then
-		const job = getWorker().start(executable, package, dest, dependencies, modulesDir, current)
+		const job = getWorker().start(executable, package, dest, dependencies, modulesDir, finish)
 		if isAsync then return job end
 		start(package, dest, false, function() return nil, nil, job end)
 		return nil
@@ -103,8 +110,7 @@ local function runScript(package, dest, current, isAsync, modulesDir)
 		const refusal = helper.getRefusal()
 		return isDone and not refusal, refusal or err
 	end)
-	inputs.writeVariables(dest, helper.variables)
-	stamp.write(current)
+	finish(helper)
 	return nil
 end
 
@@ -118,15 +124,16 @@ local function buildInto(package, dest, isAsync)
 	if fs.islink(dest) then fs.delete(dest) end
 	if package.rock then return buildRock(package, package.rock, dest, isAsync) end
 
-	const current = inputs.check(package, dest)
+	const current = inputs.check(package, dest, package:getFeatures())
 	if not current.hasChanged then
-		if current.isOutdated then stamp.write(current) end
+		if current.isOutdated then current.save() end
 		return false
 	end
 	link.clear(dest)
 	if package:hasBuildScript() then return true, runScript(package, dest, current, isAsync, path.dirname(dest)) end
+	const startedAt = os.time()
 	teal.compileDir(package:getSrcDir(), dest)
-	stamp.write(current)
+	if record.write(dest, nil, {}, false, {}, startedAt) then current.save() end
 	return false
 end
 
@@ -139,7 +146,7 @@ end
 local function buildShared(package, select, dest, isAsync)
 	-- Its stamp is written last, so a directory with one is complete.
 	---@param dir string
-	const isBuilt = dir -> fs.isdir(dir) and not inputs.check(package, dir).hasChanged
+	const isBuilt = dir -> fs.isdir(dir) and not inputs.check(package, dir, package:getFeatures()).hasChanged
 	const present = select()
 	if isBuilt(present) then
 		link.update(present, dest)
@@ -149,7 +156,7 @@ local function buildShared(package, select, dest, isAsync)
 	---@param dir string
 	const job = shared.build(select, isBuilt, function(dir)
 		link.clear(dir)
-		return runScript(package, dir, inputs.check(package, dir), isAsync, path.dirname(dest))
+		return runScript(package, dir, inputs.check(package, dir, package:getFeatures()), isAsync, path.dirname(dest))
 	end)
 	const finalize = job.finalize
 	job.finalize = function()
@@ -204,19 +211,20 @@ function build.run(package, destination, options)
 	}
 end
 
---- Whether a package with a build.lua would be built again. The answer has to be cheap, as each `lde run` asks for
+--- Whether a package which is built, and not only linked, would be built again. The answer has to be cheap, as each `lde run` asks for
 --- all dependencies.
 ---@param package lde.Package
 ---@param dest string
 ---@return boolean
 function build.isStale(package, dest)
+	if package.rock then return not getRocks().isBuilt(dest, getRocks().getStamp(package.rock)) end
 	local current = inputs.check(package, dest)
 	if current.hasChanged or not current.isOutdated then return current.hasChanged end
 	-- Only times are different, after a checkout for example. The stamp is brought up to date, or each file would be
 	-- read again every time.
 	const held = lock(dest)
 	current = inputs.check(package, dest)
-	if not current.hasChanged then stamp.write(current) end
+	if not current.hasChanged then current.save() end
 	held:unlock()
 	return current.hasChanged
 end

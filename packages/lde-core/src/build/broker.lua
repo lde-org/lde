@@ -5,18 +5,24 @@ const env = require("env")
 
 const errors = require("lde-core.base.error")
 const confinement = require("lde-core.build.confinement")
+const head = require("lde-core.build.head")
 const permission = require("lde-core.build.permission")
 const toolchain = require("lde-core.native.toolchain")
 const util = require("util")
 
---- "cc" and "sh" to be allowed to do that, "env:" with the name of a variable, "commit", and "luajit" and "wasm" for what
---- the compiler needs of them.
+--- "cc", "sh" and "lua" to be allowed to do that, "make" for the program, "env:" with the name of a variable, "commit", and
+--- "luajit" and "wasm" for what the compiler needs of them.
 ---@alias lde.build.Need string
 
 ---@class lde.build.Broker
 ---@field answer fun(need: lde.build.Need): string? # Raises an error if the user does not allow it.
 ---@field variables table<string, string | false> # All it has asked for. false for those which are not set.
+---@field usesCompiler fun(): boolean
+---@field files string[] # Which it depends on without having read them.
 ---@field getRefusal fun(): string? # Why it was not allowed to do something. The script may have caught the error.
+
+--- What to tell the user.
+const WHAT = { sh = "run shell commands", make = "run make", lua = "run a Lua program of its own" } ---@type table<string, string>
 
 const broker = {}
 
@@ -25,7 +31,10 @@ const broker = {}
 ---@return lde.build.Broker
 function broker.new(package, isConfined)
 	const variables = {} ---@type table<string, string | false>
+	const files = {} ---@type string[]
+	local hasCompiled = false
 	const getLuajitDir = util.lazy(|| -> require("lde-core.native.builder").getLuajitDir(toolchain.getTarget(), toolchain.getCCBin()))
+	const getMake = util.lazy(|| -> require("lde-core.native.make")())
 	const getWasm = util.lazy(|| -> require("lde-core.native.wasmcc").ensure())
 
 	---@param name string
@@ -34,7 +43,7 @@ function broker.new(package, isConfined)
 		const value = env.var(name)
 		variables[name] = value or false
 		if name == "CC" then return toolchain.getCCCommand() end
-		if value and not confinement.isHarmless(name) then permission.require(package, { "env:" .. name }, isConfined) end
+		if value and not confinement.isHarmless(name) then permission.require(package, "env:" .. name, isConfined) end
 		return value
 	end
 
@@ -44,17 +53,20 @@ function broker.new(package, isConfined)
 		const name = need:match("^env:(.*)$")
 		if name then return getVariable(name) end
 		if need == "commit" then
+			for _, file in ipairs(head.files(package:getDir())) do files[#files + 1] = file end
 			const repository = require("lde-core.fetch.git-repository").openEnclosingRepo(package:getDir())
 			return repository and repository:revparse("HEAD") or nil
 		end
-		permission.require(package, { need == "sh" and "sh" or "cc" }, isConfined)
+		permission.require(package, "run", isConfined, WHAT[need] or "run the C compiler")
+		if need == "make" then return getMake() end
+		hasCompiled = true
 		if need == "cc" then variables.CC = env.var("CC") or false end
 		if need == "luajit" then return getLuajitDir() end
 		return need == "wasm" and getWasm() or nil
 	end
 	local refusal ---@type string?
 	return {
-		variables = variables, getRefusal = || -> refusal,
+		variables = variables, files = files, usesCompiler = || -> hasCompiled, getRefusal = || -> refusal,
 		answer = function(need)
 			const isAnswered, value = pcall(answer, need)
 			if isAnswered then return value --[[@as string?]] end

@@ -74,8 +74,8 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 		build[name] = function(_, ...) return method(...) end
 	end
 
-	const made = build --[[@as unknown]] --[[@as { scan: (fun(self: unknown, rel: string, glob: string?): string), cc: (fun(self: unknown, ...: string): string, string), env: (fun(self: unknown, name: string): string?) }]]
-	const scan, cc = made.scan, made.cc
+	const made = build --[[@as unknown]] --[[@as { scan: (fun(self: unknown, rel: string, glob: string?): string), cc: (fun(self: unknown, ...: string): string, string), make: (fun(self: unknown, ...: string): string), env: (fun(self: unknown, name: string): string?) }]]
+	const scan, cc, make = made.scan, made.cc, made.make
 	---@param rel string
 	---@param glob string?
 	function build:scan(rel, glob)
@@ -85,6 +85,8 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 	end
 	---@param args string[]
 	function build:cc(args) return cc(self, unpack(args)) end
+	---@param args string[]?
+	function build:make(args) return make(self, unpack(args or {})) end
 
 	const all, env = _G --[[@as table<string, unknown>]], {} ---@type table<string, unknown>, table<string, unknown>
 	for name in globals:gmatch("[^\n]+") do env[name] = all[name] end
@@ -118,16 +120,20 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 		return chunk
 	end
 	const loaded = { ["lde-build"] = build, ["lpm-build"] = build, bit = bit, jit = env.jit, string = text, table = table, math = math, os = env.os } ---@type table<string, unknown>
+	const loading = { "build.lua" } ---@type string[] # Who requires whom at the moment.
 	---@param name string
 	env.require = function(name)
 		if loaded[name] ~= nil then return loaded[name] end
 		const code, place = findModule(name)
 		if not code then
 			const other = instead(name)
-			error("a build.lua cannot require '" .. tostring(name) .. "'" .. (other and ". Use " .. other or ""), 2)
+			error("a build.lua cannot require '" .. tostring(name) .. "'" .. (other and ". Use " .. other or "")
+				.. (#loading > 1 and "\n  " .. table.concat(loading, " requires ") .. " requires " .. tostring(name) or ""), 2)
 		end
 		loaded[name] = true
+		loading[#loading + 1] = name
 		const result = compile(code, "@" .. (place or name))(name)
+		loading[#loading] = nil
 		if result ~= nil then loaded[name] = result end
 		return loaded[name]
 	end
@@ -211,6 +217,8 @@ function guest.run(state, build, source, options)
 	calls[#calls + 1] = untimed(scan --[[@as fun(...: unknown): ...]])
 	names[#names + 1] = "cc"
 	calls[#calls + 1] = untimed(function(...) return build:cc({ ... } --[[@as string[] ]]) end)
+	names[#names + 1] = "make"
+	calls[#calls + 1] = untimed(function(...) return build:make({ ... } --[[@as string[] ]]) end)
 
 	state:load(string.dump(setup), "@lde-build"):call(
 		source, table.concat(GLOBALS, "\n"),

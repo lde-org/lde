@@ -47,18 +47,22 @@ end
 ---@param options lde.build.LibraryOptions
 ---@param sourceDir string? # Of the rock. nil if it uses libraries of the system: these may change.
 ---@param name string # What to call it in the store.
+---@param allow fun(dir: string): lde.build.Launch # How to start a compiler that writes to this directory.
 ---@return lde.build.Pending
-function store.start(options, sourceDir, name)
-	if not sourceDir or not dirs.isShared(sourceDir) then return library.start(options) --[[@as lde.build.Pending]] end
-	const dir = path.join(dirs.getCacheDir(), "native", dirs.sanitize(name) .. "-" .. getKey(options))
+function store.start(options, sourceDir, name, allow)
 	const output = options.output
-	const stored = path.join(dir, path.basename(output))
-	if cache.isComplete(dir) then return reuse(stored, output) end
+	const isStored = sourceDir ~= nil and dirs.isShared(sourceDir)
+	const dir = isStored and path.join(dirs.getCacheDir(), "native", dirs.sanitize(name) .. "-" .. getKey(options)) or nil
+	const stored = dir and path.join(dir, path.basename(output))
+	if dir and stored and cache.isComplete(dir) then return reuse(stored, output) end
 
 	-- No lock: a process which waits for one could keep another one from going on. If two compile the same, the
-	-- first one's files are taken.
-	const staged = dir .. ".tmp" .. uniqueSuffix()
+	-- first one's files are taken. What is not stored has to stay, as `lde compile` needs the object files.
+	const staged = dir and dir .. ".tmp" .. uniqueSuffix() or library.getOwnDir(output, "alone")
+	const how = allow(staged)
+	if not dir then fs.rmdir(staged) end
 	fs.mkdirAll(staged)
+	options.wrap, options.variables = how.wrap, how.variables
 	options.output = path.join(staged, path.basename(output))
 	const job = library.start(options)
 	const pending = { poll = || -> job:poll(), stderr = "" }
@@ -66,14 +70,18 @@ function store.start(options, sourceDir, name)
 		local isDone = job:finish()
 		pending.stderr = job.stderr
 		if isDone then
-			-- It has the paths of the object files, which move now.
-			const list = library.getList(options.output)
-			const text = assert(fs.read(list)):gsub(staged:gsub("%W", "%%%0"), (dir:gsub("%%", "%%%%")))
-			const err = not (fs.write(list, text) and cache.publish(staged, dir)) and "failed to write " .. dir
-				or copy(stored, output)
+			local err ---@type string?
+			if dir and stored then
+				-- It has the paths of the object files, which move now.
+				const list = library.getList(options.output)
+				const text = assert(fs.read(list)):gsub(staged:gsub("%W", "%%%0"), (dir:gsub("%%", "%%%%")))
+				err = not (fs.write(list, text) and cache.publish(staged, dir)) and "failed to write " .. dir or copy(stored, output)
+			else
+				err = copy(options.output, output)
+			end
 			if err then isDone, pending.stderr = false, err end
 		end
-		fs.rmdir(staged)
+		if dir then fs.rmdir(staged) end
 		return isDone
 	end
 	fs.mkdirAll(path.dirname(library.getList(output)))

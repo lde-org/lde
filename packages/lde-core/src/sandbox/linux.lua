@@ -1,5 +1,5 @@
 --- Landlock says which files a process may use, and is kept by everything it starts. A filter for system calls takes
---- away what Landlock does not cover: the network, other processes, and keys. Neither needs any privilege.
+--- away what Landlock does not cover: services of this machine, other processes, and keys. Neither needs any privilege.
 const ffi = require("ffi")
 
 const posix = require("lde-core.sandbox.posix")
@@ -10,6 +10,9 @@ ffi.cdef([[
 	struct __attribute__((packed)) lde_landlock_path { uint64_t allowed; int32_t directory; };
 	long lde_landlock_call(long number, ...) __asm__("syscall");
 	int lde_landlock_prctl(int option, unsigned long value, unsigned long a, unsigned long b, unsigned long c) __asm__("prctl");
+	int lde_landlock_fork(void) __asm__("fork");
+	int lde_landlock_wait(int process, int *status, int options) __asm__("waitpid");
+	void lde_landlock_exit(int code) __asm__("_exit");
 ]])
 
 --- The same on all architectures.
@@ -37,10 +40,29 @@ local function call(number, ...)
 	return tonumber(ffi.C.lde_landlock_call(number, unpack(args))) or -1
 end
 
+local canAsk = nil ---@type boolean?
+
+--- Whether the system lets this process ask for Landlock. Android ends an app at once which does, but not what runs in a
+--- container or for root. So a process of its own tries it there.
+---@return boolean
+local function mayAsk()
+	if canAsk ~= nil then return canAsk end
+	canAsk = true
+	if os.getenv("ANDROID_ROOT") then
+		const child = ffi.C.lde_landlock_fork()
+		if child == 0 then
+			call(CREATE_RULESET, 0, 0, GET_VERSION)
+			ffi.C.lde_landlock_exit(0)
+		end
+		const status = ffi.new("int[1]") --[[@as ffi.ptr<ffi.int>]]
+		canAsk = child > 0 and ffi.C.lde_landlock_wait(child, status, 0) == child and status[0] == 0
+	end
+	return canAsk
+end
+
 ---@return integer # 0 without Landlock.
 local function getVersion()
-	-- For an app of Android, a system call which it does not know is the end of the process.
-	if os.getenv("ANDROID_ROOT") then return 0 end
+	if not mayAsk() then return 0 end
 	return math.max(call(CREATE_RULESET, 0, 0, GET_VERSION), 0)
 end
 
@@ -49,7 +71,7 @@ end
 ---@return boolean
 local function has(value, bit) return math.floor(value / bit) % 2 == 1 end
 
-const linux = { isOffline = true }
+const linux = {}
 
 function linux.isSupported() return getVersion() > 0 end
 
@@ -74,13 +96,10 @@ function linux.limit() posix.limitWorker() end
 ---@param policy lde.sandbox.Policy
 function linux.restrict(policy)
 	const version = getVersion()
-	local rights = 2 ^ (FILE_RIGHTS[version] or FILE_RIGHTS[#FILE_RIGHTS] or 13) - 1
-	-- To look up a name in the network may take a socket which is a file.
-	if policy.hasNetwork and has(rights, CONNECT_SOCKET) then rights -= CONNECT_SOCKET end
+	const rights = 2 ^ (FILE_RIGHTS[version] or FILE_RIGHTS[#FILE_RIGHTS] or 13) - 1
 	const hasScopes = version >= 6
-	-- TCP can neither be offered nor used, sockets without a file neither, and processes outside get no signals.
-	const rules = Ruleset(rights, not policy.hasNetwork and version >= 4 and 3 or 0,
-		hasScopes and (policy.hasNetwork and 2 or 3) or 0)
+	-- Sockets without a file cannot be used, and processes outside get no signals.
+	const rules = Ruleset(rights, 0, hasScopes and 3 or 0)
 	const size = hasScopes and 24 or version >= 4 and 16 or 8
 	const ruleset = call(CREATE_RULESET, rules, size, 0)
 	if ruleset < 0 then error("cannot make a sandbox", 0) end
@@ -96,7 +115,7 @@ function linux.restrict(policy)
 		error("cannot enter the sandbox", 0)
 	end
 	ffi.C.lde_sandbox_close(ruleset)
-	seccomp.install(policy.hasNetwork)
+	seccomp.install()
 end
 
 ---@param policy lde.sandbox.Policy

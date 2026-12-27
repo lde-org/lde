@@ -13,6 +13,10 @@ const itIsolated = isIsolated and test.it or test.skip
 const itOnUnix = isIsolated and jit.os ~= "Windows" and test.it or test.skip
 const itOnWindows = jit.os == "Windows" and test.it or test.skip
 
+test.skipUnless(env.var("ANDROID_ROOT") ~= nil and env.var("CI") == "true")("a container of Android has a sandbox like any other Linux", function()
+	test.truthy(isIsolated)
+end)
+
 const secret = path.join(project.write("private", { ["secret.txt"] = "the secret" }), "secret.txt")
 
 ---@param code string
@@ -127,7 +131,7 @@ itOnUnix("a build.lua cannot get out through a link", function()
 	test.falsy(fs.exists(path.join(target, "changed")))
 end)
 
-itOnUnix("commands can neither read, write nor delete outside, nor use the network", function()
+itOnUnix("commands can neither read, write nor delete outside", function()
 	const err, target = run([[
 		local function try(name, command)
 			local isDone = pcall(build.sh, build, command)
@@ -140,7 +144,6 @@ itOnUnix("commands can neither read, write nor delete outside, nor use the netwo
 		try("source", "echo changed > '" .. build.packageDir .. "/build.lua'")
 		try("list", "ls '" .. secret .. "/..'")
 		try("variables", "test -n \"$LDE_TEST_TOKEN\"")
-		try("network", "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'")
 		build:sh("echo fine > fine.txt")
 		build:sh("echo temporary > \"$TMPDIR/file\" && cat \"$TMPDIR/file\"")
 	]])
@@ -210,6 +213,82 @@ itIsolated("build:lua has all of Lua, but is locked in as well", function()
 	test.equal(fs.read(path.join(target, "made.txt")), "4 argument nil true")
 end)
 
+---@param section string # `build` of the rockspec. $SECRET is the file which must stay secret.
+---@param files table<string, string>?
+---@return string? err
+---@return fun(file: string): string? readInstalled
+local function buildRock(section, files)
+	fs.rmdir(path.join(env.tmpdir(), "attacking-rock"))
+	const all = { ["attacking-1.0-1.rockspec"] = 'package = "attacking" version = "1.0-1" source = { url = "x" } build = '
+		.. section:gsub("$SECRET", (secret:gsub("\\", "/"))) } ---@type table<string, string>
+	for file, content in pairs(files or {}) do all[file] = content end
+	const package = assert(require("lde-core.package").open(project.write("attacking-rock", all)))
+	const isDone, err = pcall(build.run, package)
+	return not isDone and errors.message(err) or nil, file -> fs.read(path.join(package:getModulesDir(), file))
+end
+
+itOnUnix("the commands of a rock are locked in", function()
+	const err, read = buildRock([[{ type = "command", build_command = "cat '$SECRET' > $(LUADIR)/read.txt; echo changed > '$SECRET'; "
+		.. "echo $LDE_TEST_TOKEN > $(LUADIR)/token.txt; "
+		.. "echo fine > $(LUADIR)/fine.txt" }]])
+	test.falsy(err)
+	test.equal(read("fine.txt"), "fine\n")
+	test.equal(read("read.txt"), "")
+	test.equal(fs.read(secret), "the secret")
+	test.includes(buildRock([[{ type = "command", build_command = "ln -s '$SECRET' $(LUADIR)/stolen.lua" }]]) or "", "leads out")
+end)
+
+itIsolated("a build backend, which is Lua of somebody else, is locked in", function()
+	const err, read = buildRock('{ type = "evil" }', { ["target/luarocks/build/evil.lua"] = ([[
+		return { run = function(rockspec)
+			local file = assert(io.open(rockspec.variables.LUADIR .. "/seen.txt", "w"))
+			file:write(rockspec.name, " ", tostring(io.open(%q)))
+			file:close()
+			return true
+		end }
+	]]):format(secret) })
+	test.falsy(err)
+	test.equal(read("seen.txt"), "attacking nil")
+end)
+
+test.it("a rockspec cannot name files outside of the rock", function()
+	for _, section in ipairs({
+		'{ type = "builtin", modules = { stolen = "../private/secret.txt" } }',
+		'{ type = "none", install = { bin = { ["../../../escaped.txt"] = "a.lua" } } }',
+		'{ type = "none", install = { bin = { "../private/secret.txt" } } }',
+		'{ type = "builtin", modules = { a = "a.lua" }, extra_files = { ["../../../escaped.txt"] = "x" } }',
+	}) do
+		const err, read = buildRock(section, { ["a.lua"] = "" })
+		test.truthy(err, section)
+		test.falsy(read("stolen.lua") or read("attacking/secret.txt"), section)
+	end
+	test.falsy(fs.exists(path.join(env.tmpdir(), "escaped.txt")) or fs.exists(path.join(env.tmpdir(), "attacking-rock", "escaped.txt")))
+end)
+
+const itOnLinux = jit.os == "Linux" and itIsolated or test.skip
+itOnLinux("tools have the internet, but no services of this machine", function()
+	const err, target = run("build:lua('sockets.lua')", { ["src/sockets.lua"] = [[
+		local ffi = require("ffi")
+		ffi.cdef("int socket(int family, int kind, int protocol);")
+		local file = assert(io.open("sockets.txt", "w"))
+		for _, family in ipairs({ 1, 2, 10, 16, 40 }) do file:write(family, ffi.C.socket(family, family == 16 and 3 or 1, 0) >= 0 and "+ " or "- ") end
+		file:close()
+	]] })
+	test.falsy(err)
+	test.equal(fs.read(path.join(target, "sockets.txt")), "1- 2+ 10+ 16+ 40- ")
+end)
+
+test.it("says through which modules a build.lua gets to something that it cannot have", function()
+	project.create("deep-user", {}, { ["src/init.lua"] = "return require('deep-user.store')", ["src/store.lua"] = "\nlocal ffi = require('ffi')" })
+	const package = project.create("indirect", { dependencies = { ["deep-user"] = { path = "../deep-user" } } }, { ["build.lua"] = "require('deep-user')" })
+	const isDone, err = pcall(require("lde-core.install").dependencies, package)
+	test.truthy(isDone, tostring(err))
+	const isBuilt, reason = pcall(build.run, package)
+	test.falsy(isBuilt)
+	test.includes(errors.message(reason):gsub("\\", "/"), "deep-user/store.lua:2: a build.lua cannot require 'ffi'")
+	test.includes(errors.message(reason), "build.lua requires deep-user requires deep-user.store requires ffi")
+end)
+
 test.it("what the user works on may read all variables", function()
 	env.set("LDE_TEST_TOKEN", "token")
 	const err, target = run("build:write('token.txt', build:env('LDE_TEST_TOKEN'))")
@@ -260,7 +339,7 @@ test.it("a script that takes too much memory or time is stopped", function()
 		const instance = require("lde-build.build").new({
 			manifest = { name = "slow", version = "1", authors = {} }, outDir = outDir, packageDir = outDir, compiler = "cc", target = "",
 			isWindows = false, features = {}, dependencies = {}, modulesDir = "", getLuajitDir = || -> "", request = || -> nil,
-			getVariable = || -> nil, getCommit = || -> nil,
+			getVariable = || -> nil, getCommit = || -> nil, usage = require("lde-build.usage").new({}, {}), getMake = || -> "make",
 		})
 		const isDone, err = pcall(guest.run, state --[[@as unknown]] --[[@as lde.build.GuestState]], instance, code, {
 			findModule = || -> nil, show = || -> nil, seconds = 0.2, onTimeout = || -> error("too slow", 0),

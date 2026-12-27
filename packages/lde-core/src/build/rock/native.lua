@@ -3,13 +3,17 @@ const fs = require("fs")
 const path = require("path")
 
 const context = require("lde-core.build.rock.context")
+const getCompiler = require("lde-core.build.rock.compiler")
+const getStaticLibraries = require("lde-core.native.static-libraries")
 const store = require("lde-core.build.rock.store")
+const tolerant = require("lde-core.native.tolerant")
 const toolchain = require("lde-core.native.toolchain")
 
 const native = {}
 
 --- What LuaJIT would say about itself, for modules that ask before they include its header.
-const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501" }
+--- Lua 5.1 has `luaL_reg` as well, which old modules use.
+const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501", "-DluaL_reg=luaL_Reg" }
 
 --- A rock may bring a function of a newer Lua itself, which LuaJIT has as well. Its own comes first, and is taken.
 const OWN_FIRST = "-Wl,--allow-multiple-definition"
@@ -18,8 +22,12 @@ const OWN_FIRST = "-Wl,--allow-multiple-definition"
 const PLATFORM_FLAGS = { ---@type table<string, { compile: string[], link: string[] }>
 	web = { compile = { "-O2" }, link = { "-r", "-nostdlib" } },
 	-- compat-5.3 believes that strerror_r exists, but there is only strerror_s.
-	windows = { compile = { "-O2", "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1" }, link = { "-shared", OWN_FIRST } },
-	macos = { compile = { "-O2", "-fPIC" }, link = { "-shared", "-fPIC", "-undefined", "dynamic_lookup" } },
+	windows = {
+		-- With the last one there are functions like asprintf.
+		compile = { "-O2", "-DCOMPAT53_HAVE_STRERROR_R=0", "-DCOMPAT53_HAVE_STRERROR_S=1", "-D_GNU_SOURCE", unpack(tolerant) },
+		link = { "-shared", "-static-libgcc", OWN_FIRST },
+	},
+	macos = { compile = { "-O2", "-fPIC", unpack(tolerant) }, link = { "-shared", "-fPIC", "-undefined", "dynamic_lookup" } },
 }
 const OTHER_FLAGS = { compile = { "-O2", "-fPIC" }, link = { "-shared", "-fPIC", OWN_FIRST } }
 
@@ -69,10 +77,12 @@ function native.getOptions(rockContext, module, output)
 	append(compile, flags.compile)
 	append(compile, VERSION_FLAGS)
 	append(compile, toList(module.defines), "-D")
-	append(compile, { path.join(luajitDir, "include") }, "-I")
+	append(compile, { rockContext.includeDir }, "-I")
 	append(compile, getDirs(rockContext, module.incdirs), "-I")
 
 	const libraries = {} ---@type string[]
+	const staticLibraries = getStaticLibraries()
+	if staticLibraries then append(libraries, { staticLibraries }, "-L") end
 	append(libraries, getDirs(rockContext, module.libdirs), "-L")
 	append(libraries, toList(module.libraries), "-l")
 
@@ -81,8 +91,8 @@ function native.getOptions(rockContext, module, output)
 
 	return {
 		output = output,
-		compiler = toolchain.getCCBin(),
-		process = { env = context.getEnvironment(), stdout = "pipe", stderr = "pipe" },
+		compiler = getCompiler(),
+		process = { stdout = "pipe", stderr = "pipe" },
 		compile = compile,
 		sources = sources,
 		libraries = libraries,
@@ -112,7 +122,9 @@ function native.start(rockContext)
 		const output = path.join(rockContext.modulesDir, place)
 		rockContext.installed[#rockContext.installed + 1] = place
 		fs.mkdirAll(path.dirname(output))
-		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name)
+		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name, dir -> rockContext.launcher:prepare({
+			what = "run the C compiler", variables = context.getEnvironment(), writable = { dir },
+		}))
 	end
 	return jobs
 end

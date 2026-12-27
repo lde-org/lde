@@ -1,4 +1,5 @@
 const test = require("lde-test")
+const path = require("path")
 const packages = require("lde-core.package")
 const project = require("tests.lib.project")
 
@@ -93,6 +94,32 @@ test.it("dependencies may be other ones on this platform, or of a certain user",
 	test.truthy(found.three and found.two and not found.one and not found.four)
 	addDependencies(found, { "kikito/md5 >= 1.1" })
 	test.deepEqual(found.md5, { luarocks = "kikito/md5", version = ">= 1.1" })
+end)
+
+test.skipUnless(jit.os == "Linux")("a library of the system may have a version in its name if nothing is linked with it", function()
+	const env = require("env")
+	const external = require("lde-core.build.rock.external")
+	const prefix = project.write("prefix", { ["lib/libversioned.so.2"] = "" })
+	env.set("VERSIONED_DIR", prefix)
+	const wanted = { VERSIONED = { library = "versioned" } }
+	const found, err = external.find(wanted, "rock", false)
+	const linked = external.find(wanted, "rock", true)
+	env.set("VERSIONED_DIR", nil)
+	test.equal(found?.VERSIONED_LIBDIR, path.join(prefix, "lib"), err)
+	test.equal(linked, nil)
+end)
+
+test.it("headers and libraries may be in directories that have nothing to do with each other", function()
+	const env = require("env")
+	const external = require("lde-core.build.rock.external")
+	const headers, libraries = project.write("some-headers", { ["apart.h"] = "" }), project.write("some-libraries", { ["libapart.a"] = "" })
+	env.set("APART_INCDIR", headers)
+	env.set("APART_LIBDIR", libraries)
+	const found, err = external.find({ APART = { header = "apart.h", library = "apart" } }, "rock", true)
+	env.set("APART_INCDIR", nil)
+	env.set("APART_LIBDIR", nil)
+	test.equal(found and path.normalize(found.APART_INCDIR or ""), path.normalize(headers), err)
+	test.equal(found and path.normalize(found.APART_LIBDIR or ""), path.normalize(libraries))
 end)
 
 test.it("a broken rockspec says so", function()

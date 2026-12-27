@@ -6,10 +6,12 @@ const versions = require("rocked.version")
 
 const errors = require("lde-core.base.error")
 const gitUrl = require("lde-core.fetch.git-url")
+const provenance = require("lde-core.fetch.provenance")
+const rockDirectory = require("lde-core.fetch.rock-directory")
 const rocks = require("lde-core.fetch.rocks")
 const Package = require("lde-core.package")
 const applyPlatforms = require("lde-core.package.rock.platforms")
-const addBackend = require("lde-core.package.rock.backend")
+const backend = require("lde-core.package.rock.backend")
 const addRockspecDependencies = require("lde-core.package.rock-dependencies")
 const ArchiveSource = require("lde-core.install.source.archive")
 const GitSource = require("lde-core.install.source.git")
@@ -17,6 +19,7 @@ const GitSource = require("lde-core.install.source.git")
 --- What is in a directory once it was fetched.
 ---@interface lde.install.RemoteSource: lde.install.Source
 ---@field directory fun(self: Self): string
+---@field getProvenance fun(self: Self): lde.fetch.Provenance
 
 const WITHOUT_COMPILER = { builtin = true, module = true, none = true } ---@type table<string, true>
 
@@ -26,6 +29,7 @@ const WITHOUT_COMPILER = { builtin = true, module = true, none = true } ---@type
 ---@field private version string? # If it was chosen here.
 ---@field private rockspecUrl string?
 ---@field private srcRock lde.install.ArchiveSource?
+---@field private isPrebuilt boolean # Then there is nothing left to build.
 ---@field private locked lde.Dependency? # Which commit or archive the lockfile says.
 ---@field private spec rocked.raw.Output?
 ---@field private declared lde.install.RemoteSource? # The source which the rockspec names.
@@ -42,6 +46,7 @@ function RockSource.new(name, rockspecUrl, srcUrl)
 		name = name,
 		rockspecUrl = rockspecUrl,
 		srcRock = srcUrl and ArchiveSource.new({ archive = srcUrl }) or nil,
+		isPrebuilt = srcUrl ~= nil and srcUrl:find("%.all%.rock$") ~= nil,
 	}, RockSource)
 end
 
@@ -111,8 +116,9 @@ function RockSource:dependencies()
 	if not spec then return nil end
 	const dependencies = {} ---@type table<string, lde.Dependency>
 	addRockspecDependencies(dependencies, spec.dependencies or {})
+	if self.isPrebuilt then return dependencies end
 	addRockspecDependencies(dependencies, spec.build_dependencies or {})
-	addBackend(dependencies, spec)
+	backend.addTo(dependencies, spec)
 	return dependencies
 end
 
@@ -134,12 +140,15 @@ function RockSource:createDeclared(source)
 	const locked = self.locked or {}
 	-- LuaRocks takes "git://", "git+https://" and all that ends in ".git" for a repository.
 	if locked.git or not locked.archive and (source.url:match("^git") or source.url:match("%.git$")) then
+		-- For LuaRocks, "master" is the default branch, whatever that is called by now.
+		const named = source.tag or source.branch
+		const reference = named ~= "master" and named or nil
 		return GitSource.create(self.name, {
 			git = locked.git or gitUrl.normalizeGitUrl(source.url),
 			commit = locked.commit,
-			branch = locked.branch or source.branch or source.tag,
+			branch = locked.branch or reference,
 			sha256 = locked.sha256,
-		}, nil, source.tag ~= nil)
+		}, nil, reference ~= nil and source.tag ~= nil)
 	end
 	return ArchiveSource.new({ archive = locked.archive or source.url, sha256 = locked.sha256 }, source)
 end
@@ -180,7 +189,13 @@ end
 ---@return string? err
 function RockSource:open()
 	if self.srcRock then return self.srcRock:open() end
-	return Package.openRock(assert(self:getContent()):directory(), self.rockspecUrl)
+	const content = assert(self:getContent())
+	const spec = content:lock().git and self:readSpec()
+	const dir = spec and rockDirectory(content:directory(), spec) or content:directory()
+	const source = content:getProvenance()
+	source.rockspec = self.rockspecUrl
+	provenance.note(dir, source)
+	return Package.openRock(dir, self.rockspecUrl)
 end
 
 ---@return lde.Dependency

@@ -16,6 +16,7 @@ end
 
 ---@param words string[]
 local function start(words)
+	if require("lde-core.run.lua-program").isRunning() then return require("lde.cli.evaluate").interpreter(words) end
 	const own, foreign = options.split(words)
 	local args = clap.parse(own)
 	-- The words after it may be anything, as they are not complete.

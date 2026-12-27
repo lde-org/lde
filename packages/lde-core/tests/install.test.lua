@@ -49,6 +49,9 @@ local function rewrite(dir, config)
 	return assert(packages.open(dir))
 end
 
+-- The server of these tests has no compiler for Windows, and nothing here needs its other tools.
+require("lde-core.native.mingw").ensureTools = || -> nil
+
 local packed = 0
 
 ---@param files table<string, string>
@@ -179,6 +182,30 @@ test.it("a package of the registry stays the same one when its repository moves"
 	test.equal(readLock(dir).moved?.git, places[2], "what the project asks for itself counts")
 end)
 
+test.it("a change in a package further down is seen, too", function()
+	const _, bottom = project.create("bottom", {}, { ["build.lua"] = "require('lde-build'):write('made.txt', '')" })
+	project.create("halfway", { dependencies = { bottom = { path = "../bottom" } } })
+	const package, dir = project.create("top", { dependencies = { halfway = { path = "../halfway" } } })
+	install.dependencies(package)
+	test.truthy(install.dependencies(package).isCached)
+	fs.write(path.join(bottom, "src", "init.lua"), "return 'changed'")
+	test.falsy(install.dependencies(package).isCached)
+	test.equal(fs.read(path.join(dir, "target", "bottom", "init.lua")), "return 'changed'")
+	test.truthy(install.dependencies(package).isCached)
+end)
+
+test.it("an install after another has nothing to do, also if commands were run", function()
+	for _, name in ipairs({ "noisy-a", "noisy-b" }) do
+		project.create(name, {}, { ["build.lua"] = "require('lde-build'):sh('echo > made.txt')" })
+	end
+	const package = project.create("quiet", { dependencies = { ["noisy-a"] = { path = "../noisy-a" }, ["noisy-b"] = { path = "../noisy-b" } } })
+	install.dependencies(package)
+	require("lde-core.build").run(package)
+	install.devDependencies(package)
+	require("util.system").sleep(1100)
+	test.truthy(install.dependencies(package).isCached)
+end)
+
 test.it("installs again what was deleted from the cache", function()
 	project.create("deep", { dependencies = { deeper = { path = "../deeper" } } })
 	project.create("deeper")
@@ -290,6 +317,116 @@ test.it("a failed build leaves no lock behind, and the lockfile as it was", func
 	test.truthy(hasInstalled(dir, "slow"))
 end)
 
+--- The list of luarocks.org. It is read only once, so it has the rocks of all tests.
+local function writeRocks()
+	const lines = {
+		'inner = { ["2.0-1"] = { { arch = "src" }, { arch = "rockspec" } }, ["3.0-1"] = { { arch = "rockspec" } } }',
+	}
+	for _, name in ipairs({ "outer", "gone", "beside", "forgiven", "newer", "dotted", "inside", "wrong", "renamed" }) do
+		lines[#lines + 1] = name .. ' = { ["1.0-1"] = { { arch = "rockspec" } } }'
+	end
+	lines[#lines + 1] = 'installed = { ["1.0-1"] = { { arch = "rockspec" }, { arch = "all" } } }'
+	lines[#lines + 1] = 'several = { ["1.0-1"] = { { arch = "src" }, { arch = "rockspec" } } }'
+	lines[#lines + 1] = 'shared = { ["1.7-1"] = { { arch = "rockspec" } }, ["1.9-1"] = { { arch = "rockspec" } } }'
+	for _, name in ipairs({ "with-header", "slow", "luarocks-build-own", "user" }) do
+		lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "src" }, { arch = "rockspec" } } }'
+	end
+	for _, name in ipairs({ "wants-old", "wants-new", "single", "beside-it" }) do lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "rockspec" } } }' end
+	project.write("home", { ["luarocks-manifest.raw"] = "repository = {\n" .. table.concat(lines, ",\n") .. "\n}\n" })
+end
+
+test.it("a rock in a git repository is built where LuaRocks builds it", function()
+	const spec = [[
+		%s package = "%s" version = "1.0-1" source = { url = "git+file://%s"%s }
+		build = { type = "builtin", modules = { ["%s"] = "%s" } }
+	]]
+	const names = {} ---@type table<string, lde.Dependency>
+	writeRocks()
+	---@param name string
+	---@param repositoryName string
+	---@param file string # In the repository.
+	---@param source string # As the rockspec says it.
+	---@param more { format: string?, dir: string?, tag: string? }
+	local function add(name, repositoryName, file, source, more)
+		const dir = project.write(repositoryName .. ".git", { [file] = "return '" .. name .. "'" })
+		repository(dir)
+		const url = (jit.os == "Windows" and "/" or "") .. dir:gsub("\\", "/"):gsub("%.git$", "")
+		server.files["https://luarocks.org/" .. name .. "-1.0-1.rockspec"] = spec:format(more.format or "", name, url,
+			(more.dir and ', dir = "' .. more.dir .. '"' or "") .. (more.tag and ', tag = "' .. more.tag .. '"' or ""), name, source)
+		names[name] = { luarocks = name }
+	end
+	server.files = {}
+	add("beside", "beside.lua", "src/a.lua", "beside.lua/src/a.lua", {})
+	add("forgiven", "forgiven.lua", "src/a.lua", "src/a.lua", {})
+	add("newer", "newer.lua", "src/a.lua", "src/a.lua", { format = 'rockspec_format = "3.0"' })
+	add("dotted", "dotted-repo", "src/a.lua", "dotted-repo/src/a.lua", { dir = "." })
+	add("inside", "inside-repo", "deep/down/a.lua", "a.lua", { dir = "inside-repo/deep/down" })
+	add("wrong", "wrong-repo", "a.lua", "a.lua", { dir = "wrong-1.0" })
+	add("renamed", "renamed-repo", "a.lua", "a.lua", { tag = "master" })
+	process.exec("git", { "branch", "-m", "main" }, { cwd = path.join(env.tmpdir(), "renamed-repo.git") })
+	const package, dir = project.create("rocks-of-git", { dependencies = names })
+	install.dependencies(package)
+	for name in pairs(names) do test.equal(fs.read(path.join(dir, "target", name .. ".lua")), "return '" .. name .. "'") end
+
+	-- The same from the lockfile.
+	fs.rmdir(path.join(dir, "target"))
+	install.dependencies(package)
+	for name in pairs(names) do test.truthy(fs.exists(path.join(dir, "target", name .. ".lua")), name) end
+end)
+
+test.it("rocks may be installed already, have several directories, and need versions which do not fit", function()
+	const host = "https://luarocks.org/"
+	---@param name string
+	---@param version string
+	---@param build string
+	---@param dependencies string?
+	---@return string
+	local function spec(name, version, build, dependencies)
+		return ('package = "%s" version = "%s" source = { url = "https://gone/%s-%s.tar.gz", dir = "." } dependencies = { %s } build = %s')
+			:format(name, version, name, version, dependencies or "", build)
+	end
+	const installed = spec("installed", "1.0-1", '{ type = "make" }') .. ' build_dependencies = { "nobody-has-this" }'
+	const beside = spec("beside-it", "1.0-1", '{ type = "builtin", modules = { besideit = "a.lua" } }'):gsub('dir = "%."', "")
+	const single = [[package = "single" version = "1.0-1" source = { url = "https://gone/raw/single.lua" }
+		build = { type = "builtin", modules = { single = "single.lua" } }]]
+	const several = spec("several", "1.0-1", '{ type = "builtin", modules = { several = "lib/a.lua" }, install = { lua = { ["several.page"] = "lib/page.html" } } }')
+	server.files = {
+		[host .. "installed-1.0-1.rockspec"] = installed,
+		[host .. "installed-1.0-1.all.rock"] = pack({ ["installed-1.0-1.rockspec"] = installed, ["rock_manifest"] = "rock_manifest = {}",
+			["lua/installed/part.lua"] = "return 'part'", ["bin/program"] = "print(1)" }),
+		[host .. "single-1.0-1.rockspec"] = single,
+		[host .. "beside-it-1.0-1.rockspec"] = beside,
+		["https://gone/beside-it-1.0-1.tar.gz"] = pack({ ["beside-it-1.0-1/a.lua"] = "return 'beside'", ["other.rockspec"] = "" }),
+		[host .. "packed-1.0-1.src.rock"] = pack({ ["packed-1.0-1.rockspec"] = spec("packed", "1.0-1", '{ type = "builtin", modules = { packed = "a.lua" } }'):gsub('dir = "%."', ""),
+			["packed-1.0.tar.gz"] = pack({ ["packed-1.0/a.lua"] = "return 'packed'", ["other.rockspec"] = "" }) }),
+		["https://gone/raw/single.lua"] = "return 'single'",
+		[host .. "several-1.0-1.rockspec"] = several,
+		[host .. "several-1.0-1.src.rock"] = pack({ ["several-1.0-1.rockspec"] = several, ["several.tar.gz"] = pack({ ["doc/a.txt"] = "", ["lib/a.lua"] = "return 'several'", ["lib/page.html"] = "page" }) }),
+	}
+	for name, range in pairs({ ["wants-old"] = "~> 1.7", ["wants-new"] = ">= 1.8" }) do
+		server.files[host .. name .. "-1.0-1.rockspec"] = spec(name, "1.0-1", '{ type = "none" }', '"shared ' .. range .. '"')
+		server.files["https://gone/" .. name .. "-1.0-1.tar.gz"] = pack({ ["a.txt"] = "" })
+	end
+	for _, version in ipairs({ "1.7-1", "1.9-1" }) do
+		server.files[host .. "shared-" .. version .. ".rockspec"] = spec("shared", version, '{ type = "builtin", modules = { shared = "a.lua" } }')
+		server.files["https://gone/shared-" .. version .. ".tar.gz"] = pack({ ["a.lua"] = "return '" .. version .. "'" })
+	end
+	const package, dir = project.create("many-rocks", { dependencies = {
+		installed = { luarocks = "installed" }, several = { luarocks = "several" }, single = { luarocks = "single" }, ["beside-it"] = { luarocks = "beside-it" }, packed = { archive = host .. "packed-1.0-1.src.rock" },
+		["wants-old"] = { luarocks = "wants-old" }, ["wants-new"] = { luarocks = "wants-new" }, shared = { luarocks = "shared", version = "1.7" },
+	} })
+	install.dependencies(package)
+	test.equal(fs.read(path.join(dir, "target", "installed", "part.lua")), "return 'part'")
+	test.equal(fs.read(path.join(dir, "target", "installed", "program")), "print(1)")
+	test.equal(fs.read(path.join(dir, "target", "several.lua")), "return 'several'")
+	test.equal(fs.read(path.join(dir, "target", "several", "page.html")), "page", "it is no module, and the rock needs it")
+	test.equal(fs.read(path.join(dir, "target", "besideit.lua")), "return 'beside'", "the directory with the name of the archive is the source")
+	test.equal(fs.read(path.join(dir, "target", "packed.lua")), "return 'packed'")
+	test.equal(fs.read(path.join(dir, "target", "single.lua")), "return 'single'", "the source is no archive")
+	test.equal(fs.read(path.join(dir, "target", "shared.lua")), "return '1.7-1'", "the project comes first")
+	test.truthy(install.dependencies(package).isCached)
+end)
+
 test.it("what a failed install has put into target/ leaves with the next one", function()
 	project.create("leaving", {})
 	project.create("failing", {}, { ["build.lua"] = "error('no')" })
@@ -305,13 +442,8 @@ test.it("what a failed install has put into target/ leaves with the next one", f
 end)
 
 test.it("installs rocks with their dependencies, and reports all which are not there", function()
-	project.write("home", { ["luarocks-manifest.raw"] = [[
-repository = {
-  outer = { ["1.0-1"] = { { arch = "rockspec" } } },
-  inner = { ["2.0-1"] = { { arch = "src" }, { arch = "rockspec" } }, ["3.0-1"] = { { arch = "rockspec" } } },
-  gone = { ["1.0-1"] = { { arch = "rockspec" } } }
-}
-]] })
+	writeRocks()
+
 	const spec = [[
 		package = "%s" version = "%s" source = { url = "%s" }
 		dependencies = { "lua >= 5.1", %s } build = { type = "builtin", modules = { %s = "main.lua" } }
@@ -405,7 +537,7 @@ test.it("a C module of a rock is compiled once for all projects", function()
 			package = "compiled" version = "1.0-1" source = { url = "https://x/compiled.tar.gz" }
 			build = { type = "builtin", modules = { compiled = "compiled.c" } }
 		]],
-		["compiled/compiled.c"] = "#include <lua.h>\nint luaopen_compiled(lua_State *L) { lua_pushinteger(L, 7); return 1; }",
+		["compiled/compiled.c"] = "#include <lua.h>\n#include <lauxlib.h>\nstatic const luaL_reg none[] = { { 0, 0 } };\nint luaopen_compiled(lua_State *L) { lua_pushinteger(L, none[0].name ? 0 : 7); return 1; }",
 	})
 	const entry = { archive = "https://luarocks.org/compiled-1.0-1.src.rock" }
 	const store = path.join(dirs.getCacheDir(), "native")
@@ -425,4 +557,39 @@ test.it("a C module of a rock is compiled once for all projects", function()
 	const list = assert(fs.read(path.join(store, assert(stored), ".lde-static", "compiled" .. (jit.os == "Windows" and ".dll" or ".so") .. ".meta")))
 	const object = assert(list:match("object ([^\n]+)"))
 	test.truthy(fs.exists(object), "`lde compile` links it")
+end)
+
+test.it("a build backend finds what its rock needs, and may add files to install", function()
+	const spec = 'package = "%s" version = "1.0-1" source = { url = "https://x/%s.tar.gz" } dependencies = { %s } build = %s'
+	---@param name string
+	---@param dependencies string
+	---@param build string
+	---@param files table<string, string>
+	local function add(name, dependencies, build, files)
+		const all = { [name .. "-1.0-1.rockspec"] = spec:format(name, name, dependencies, build) } ---@type table<string, string>
+		for file, content in pairs(files) do all[name .. "/" .. file] = content end
+		server.files["https://luarocks.org/" .. name .. "-1.0-1.rockspec"] = all[name .. "-1.0-1.rockspec"]
+		server.files["https://luarocks.org/" .. name .. "-1.0-1.src.rock"] = pack(all)
+	end
+	add("with-header", "", '{ type = "none", install = { conf = { ["part/it.h"] = "it.h" } } }', { ["it.h"] = "#define IT 7" })
+	add("slow", "", '{ type = "builtin", modules = { slow = "slow.c" } }',
+		{ ["slow.c"] = "#include <lua.h>\nint luaopen_slow(lua_State *L) { lua_pushinteger(L, 7); return 1; }" })
+	add("luarocks-build-own", '"slow"', '{ type = "builtin", modules = { ["luarocks.build.own"] = "own.lua" } }', { ["own.lua"] = [[
+		local cfg, fs, dir, path = require("luarocks.core.cfg"), require("luarocks.fs"), require("luarocks.dir"), require("luarocks.path")
+		local search, queries, manif = require("luarocks.search"), require("luarocks.queries"), require("luarocks.manif")
+		return { run = function(rockspec)
+			assert(fs.exists(dir.path(path.deploy_lib_dir(), "slow." .. cfg.lib_extension)), "slow is not built")
+			assert(fs.exists(dir.path(rockspec.variables.LUA_INCDIR, "lua.h")), "no headers")
+			local name, version, tree = search.pick_installed_rock(assert(queries.from_dep_string("with-header >= 1")))
+			assert(manif.load_rock_manifest(name, version, tree).conf.part["it.h"], "not in the manifest")
+			assert(fs.copy(dir.path(path.conf_dir(name, version, tree), "part/it.h"), dir.path(path.lua_dir(rockspec.name, rockspec.version), "found.lua")))
+			rockspec.build.install = { bin = { tool = "tool.lua" } }
+			return true
+		end }
+	]] })
+	add("user", '"with-header", "luarocks-build-own"', '{ type = "own" }', { ["tool.lua"] = "print(1)" })
+	const package, dir = project.create("own-backend", { dependencies = { user = { luarocks = "user" } } })
+	install.dependencies(package)
+	test.equal(fs.read(path.join(dir, "target", "found.lua")), "#define IT 7")
+	test.equal(fs.read(path.join(dir, "target", "user", "tool")), "print(1)")
 end)

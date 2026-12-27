@@ -6,6 +6,7 @@ const features = require("lde-core.package.features")
 const install = require("lde-core.install")
 const modules = require("lde-core.bundle.modules")
 const nativeext = require("lde-core.native.extensions")
+const owners = require("lde-core.install.owners")
 
 ---@class lde.bloat.File
 ---@field name string # As it is required.
@@ -65,7 +66,7 @@ local function measure(package)
 	end
 	for _, file in ipairs(nativeext.scan(package:getModulesDir(), {
 		exts = nativeext.extsFor(nativeext.hostPlatform()),
-		rootName = report.rootName,
+		rootName = report.rootName, isShipped = owners.shippedOf(package),
 		excludesFor = features.resolverFor(package),
 	})) do
 		const stat = fs.stat(file.path)

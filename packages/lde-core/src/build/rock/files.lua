@@ -3,7 +3,8 @@ const fs = require("fs")
 const path = require("path")
 
 const cache = require("lde-core.fetch.cache")
-
+const bounds = require("lde-core.build.rock.bounds")
+const dirs = require("lde-core.home.dirs")
 
 --- fs.copy may say that it copied something and did not.
 ---@param from string
@@ -28,8 +29,11 @@ const files = {}
 ---@param place string # Relative to the modules.
 ---@return boolean
 function files.installModule(context, from, place)
-	context.installed[#context.installed + 1] = place
-	return copyFile(from, path.join(context.modulesDir, place))
+	if not bounds.isBelow(place) then return false end
+	const free = bounds.getFree(context.modulesDir, place)
+	if not free then return true end
+	context.installed[#context.installed + 1] = free
+	return copyFile(from, path.join(context.modulesDir, free))
 end
 
 --- Copies every program out of a `bin` directory which a build system has filled.
@@ -53,7 +57,7 @@ function files.installModules(context)
 		if path.basename(source) == "init.lua" then
 			place = path.join(toPath((module:gsub("(.)%.init$", "%1"))), "init")
 		end
-		if not files.installModule(context, from, place .. ".lua") then
+		if not bounds.isInside(context.dir, from) or not files.installModule(context, from, place .. ".lua") then
 			return "Failed to install module source '" .. source .. "' for module '" .. module .. "'"
 		end
 		for _, extension in ipairs({ ".tl", ".d.tl" }) do
@@ -83,8 +87,11 @@ end
 ---@param place string # Below the root.
 ---@return string? err
 local function installFile(context, from, root, place)
-	const to = path.join(root, place)
-	if root == context.modulesDir then context.installed[#context.installed + 1] = place end
+	const free = bounds.getFree(root, place)
+	if not free then return nil end
+	const to = path.join(root, free)
+	if not bounds.isBelow(place) or not bounds.isInside(context.dir, from) then return "'" .. from .. "' or where it goes to is outside of the rock" end
+	if root == context.modulesDir then context.installed[#context.installed + 1] = free end
 	if not fs.isfile(from) and fs.isfile(to) or copyFile(from, to) then return nil end
 	return "Failed to install '" .. path.basename(from) .. "' from '" .. from .. "'"
 end
@@ -96,7 +103,9 @@ end
 ---@return string? err
 local function installEntries(context, entries, root, isModule)
 	for key, source in pairs(entries) do
-		const place = getPlace(key, source, isModule)
+		local place = getPlace(key, source, isModule)
+		-- There may be modules in a directory with the name of the program. See `run.package`.
+		if not isModule and fs.isdir(path.join(root, place)) then place = path.join(".bin", place) end
 		const to = path.join(root, place)
 		const err = installFile(context, path.join(context.dir, source), root, place)
 		if err then return err end
@@ -105,18 +114,17 @@ local function installEntries(context, entries, root, isModule)
 	return nil
 end
 
---- Lua and Teal files, which keep their extension: "tl.tl" is the module "tl".
+--- Lua and Teal files keep their extension: "tl.tl" is the module "tl". Others, like templates, keep their name.
 ---@param context lde.build.RockContext
 ---@return string? err
 local function installSources(context)
 	for key, source in pairs(context.rock.files.luaFiles) do
 		const name = path.basename(source)
 		const extension = name:match("%.d%.tl$") or name:match("%.tl$") or name:match("%.lua$")
-		if extension then
-			const module = type(key) == "string" and key or name:sub(1, -#extension - 1)
-			const err = installFile(context, path.join(context.dir, source), context.modulesDir, toPath(module) .. extension)
-			if err then return err end
-		end
+		const module = type(key) == "string" and key or extension and name:sub(1, -#extension - 1)
+		const place = extension and module and toPath(module) .. extension or getPlace(key, source, true)
+		const err = installFile(context, path.join(context.dir, source), context.modulesDir, place)
+		if err then return err end
 	end
 	return nil
 end
@@ -144,7 +152,7 @@ const NOT_NEEDED = {
 function files.copyDirectories(context)
 	for _, dir in ipairs(context.build.copy_directories or {}) do
 		const from, to = path.join(context.dir, dir), path.join(context.modulesDir, dir)
-		if fs.isdir(from) and not NOT_NEEDED[dir:lower()] then
+		if bounds.isBelow(dir) and bounds.isInside(context.dir, from) and fs.isdir(from) and not NOT_NEEDED[dir:lower()] then
 			context.installed[#context.installed + 1] = dir
 			fs.mkdirAll(to)
 			fs.copy(from, to)
@@ -167,8 +175,9 @@ const NOT_SOURCE = { [".git"] = true, target = true } ---@type table<string, tru
 ---@param from string
 ---@param to string
 ---@param newest number? # When the source was complete. What is newer is not of it.
+---@param root string? # A link may not lead out of it.
 ---@return boolean
-local function copyTree(from, to, newest)
+local function copyTree(from, to, newest, root)
 	const entries = fs.readdir(from)
 	if not entries or not fs.isdir(to) and not fs.mkdir(to) then return false end
 	for entry in entries do
@@ -176,8 +185,10 @@ local function copyTree(from, to, newest)
 		local isDone = true
 		if NOT_SOURCE[entry.name] then
 			-- Neither is needed.
+		elseif root and fs.islink(source) and not bounds.isInside(root, source) then
+			-- It could be a file of the user, which a program of the rock must not see.
 		elseif fs.isdir(source) then
-			isDone = copyTree(source, target, newest)
+			isDone = copyTree(source, target, newest, root)
 		else
 			const stat = fs.stat(source)
 			-- A link may lead to nowhere.
@@ -194,7 +205,7 @@ end
 function files.copySource(from, to)
 	fs.rmdir(to)
 	fs.mkdirAll(to)
-	return copyTree(from, to, cache.getTime(from))
+	return copyTree(from, to, cache.getTime(from), dirs.isShared(from) and from or nil)
 end
 
 --- In a tree of LuaRocks, the modules are two directories, and here there is one. They are only there for the build, as
@@ -263,19 +274,18 @@ function files.installStage(context)
 	files.copyPrograms(path.join(stage, "bin"), context.outputDir)
 	setTreeLinks(context, false)
 	-- The headers are for the rocks which need this one.
-	const headers = path.join(stage, "include")
-	if not fs.isdir(headers) then
-		fs.rmdir(path.dirname(stage))
-		return
-	end
-	for entry in fs.readdir(stage) or function() end do
+	local isNeeded = false
+	for entry in fs.readdir(stage) or || -> nil do
 		const place = path.join(stage, entry.name)
-		if entry.type == "dir" then
-			if entry.name ~= "include" then fs.rmdir(place) end
-		else
+		if entry.type ~= "dir" then
 			fs.delete(place)
+		elseif (entry.name == "include" or entry.name == "conf") and (fs.readdir(place) or || -> nil)() then
+			isNeeded = true
+		else
+			fs.rmdir(place)
 		end
 	end
+	if not isNeeded then fs.rmdir(path.dirname(stage)) end
 end
 
 return files

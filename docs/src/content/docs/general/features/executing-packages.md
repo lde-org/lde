@@ -88,3 +88,12 @@ To remove previously installed tools, you can run:
 ```bash
 lde uninstall triangle
 ```
+
+## Tools which load your code
+
+A tool finds its own modules first, and then those in the `target/` of the package you are in. So a test runner like busted can load what your code depends on. Run `lde sync` before, as `lde x` does not install the dependencies of your package:
+
+```sh
+lde sync
+ldx rocks:busted
+```

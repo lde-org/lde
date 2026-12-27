@@ -30,18 +30,29 @@ function Scheduler.new(nodes, byAlias, modulesDir)
 	return setmetatable({ nodes = nodes, byAlias = byAlias, modulesDir = modulesDir, changes = 0 }, Scheduler)
 end
 
+--- Whether all that a package depends on is built, also what is behind something that did not wait itself.
+---@private
+---@param node lde.install.Node
+---@param seen table<string, boolean>
+---@return boolean
+function Scheduler:hasDependencies(node, seen)
+	for alias in pairs(node.dependencies or {}) do
+		const needed = self.byAlias[alias]
+		if needed and needed.isWanted and not seen[alias] then
+			seen[alias] = true
+			if needed.state ~= "done" or not self:hasDependencies(needed, seen) then return false end
+		end
+	end
+	return true
+end
+
 ---@private
 ---@param node lde.install.Node
 ---@return boolean
 function Scheduler:isReady(node)
 	const rock = assert(node.package).rock
 	-- Its rockspec lists all it is made of. Any other backend may use what its dependencies built.
-	if rock and rock:isBuiltin() then return true end
-	for alias in pairs(node.dependencies or {}) do
-		const needed = self.byAlias[alias]
-		if needed and needed.isWanted and needed.state ~= "done" then return false end
-	end
-	return true
+	return rock ~= nil and rock:isBuiltin() or self:hasDependencies(node, { [node.alias] = true })
 end
 
 ---@private

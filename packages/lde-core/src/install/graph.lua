@@ -1,6 +1,7 @@
 --- Everything a package depends on. A package is known by its alias, and there is only one of each. The files of
 --- all packages are downloaded at the same time, and what a package depends on is added as soon as that is known.
 const errors = require("lde-core.base.error")
+const console = require("lde-core.base.console")
 const progress = require("lde-core.base.progress")
 const download = require("lde-core.fetch.download")
 const http = require("lde-core.fetch.http")
@@ -33,6 +34,7 @@ const sources = require("lde-core.install.source")
 ---@field private byAlias table<string, lde.install.Node>
 ---@field private baseDir string
 ---@field private pinned table<string, lde.Dependency>
+---@field private conflicts table<string, true> # Of which the user knows.
 ---@field private isLocked boolean?
 ---@field private batch lde.fetch.Batch
 ---@field private postponed lde.install.Node[]
@@ -51,7 +53,7 @@ function Graph.new(package, pinned, isLocked)
 		scheduler = Scheduler.new(nodes, byAlias, package:getModulesDir()),
 		byAlias = byAlias,
 		baseDir = package.dir,
-		pinned = pinned,
+		pinned = pinned, conflicts = {},
 		isLocked = isLocked,
 		batch = download.batch(),
 		postponed = {},
@@ -117,7 +119,15 @@ function Graph:add(alias, entry, baseDir, isWanted)
 	-- A package of the registry stays the same one when its repository moves.
 	const isSame = known.source.key == source.key or registryName ~= nil and known.registryName == registryName
 	if not isSame and not (known.source.satisfies and known.source:satisfies(entry)) then
-		errors.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. known.source.key .. "\n  " .. source.key)
+		-- LuaRocks installs several versions of a rock, and the program gets one of them. What is asked for closer to the
+		-- project comes first here, so that one stays.
+		if not (entry.luarocks and known.entry.luarocks) then
+			errors.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. known.source.key .. "\n  " .. source.key)
+		end
+		if not self.conflicts[alias] then
+			console.warning(("Rocks need different versions of '%s'. %s is used, and %s is not"):format(alias, known.source.key:gsub("^luarocks:", ""), (source.key:gsub("^luarocks:", ""))))
+		end
+		self.conflicts[alias] = true
 	end
 	if not isWanted then return nil end
 	const hasNewFeatures = addFeatures(known, entry.features)

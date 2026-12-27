@@ -76,7 +76,7 @@ test.it("finds the native libraries of all packages, without those of features t
 	const names = {} ---@type table<string, true>
 	const files = extensions.scan(path.join(dir, "target"), {
 		exts = extensions.extsFor(extensions.hostPlatform()), rootName = "scanned",
-		excludesFor = require("lde-core.package.features").resolverFor(package),
+		isShipped = || -> true, excludesFor = require("lde-core.package.features").resolverFor(package),
 	})
 	for _, file in ipairs(files) do names[file.name] = true end
 	test.deepEqual(names, { ["scanned.fast"] = true, ["dep.lib.inner"] = true })

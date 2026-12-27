@@ -5,6 +5,7 @@ const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
 const errorsnippet = require("lde.util.errorsnippet")
 const fetchPackage = require("lde.util.fetch-package")
+const Package = require("lde-core.package")
 const project = require("lde.util.project")
 const runPackage = require("lde-core.run.package")
 
@@ -23,9 +24,10 @@ local function run(args)
 	if args:peek() == "--" then args:pop() end
 
 	const programArgs, cwd = args:drain(), env.cwd()
-	compiled.run(pkg, programArgs, cwd)
+	const current = Package.open()
+	compiled.run(pkg, programArgs, cwd, current)
 	project.prepare(pkg)
-	const isDone, result = runPackage.file(pkg, nil, { args = programArgs, cwd = cwd })
+	const isDone, result = runPackage.file(pkg, nil, { args = programArgs, cwd = cwd, project = current })
 	if not isDone then errorsnippet.raise(result, { dir = pkg:getDir(), pkg = pkg }) end
 	if result ~= nil then
 		const name = pkg:getName()

@@ -5,12 +5,14 @@ const fs = require("fs")
 const path = require("path")
 
 const lock = require("lde-core.base.lock")
-const uniqueSuffix = require("util.system").uniqueSuffix
+const system = require("util.system")
 
 const MARKER = ".lde-complete"
 
 --- Older versions of lde wrote no version. Their clones may have the files of another commit.
 const VERSION = "2"
+
+const MOVE_ATTEMPTS, MOVE_WAIT_MILLISECONDS = 100, 20
 
 const cache = {}
 
@@ -28,6 +30,22 @@ function cache.getTime(dir)
 	return fs.stat(path.join(dir, MARKER))?.modifyTime
 end
 
+--- On Windows a virus scanner may hold what is new for a moment, which can not be renamed then.
+---@param from string
+---@param to string
+---@return string? err
+function cache.move(from, to)
+	local err
+	for _ = 1, MOVE_ATTEMPTS do
+		local isMoved
+		isMoved, err = fs.move(from, to)
+		if isMoved then return nil end
+		if jit.os ~= "Windows" then break end
+		system.sleep(MOVE_WAIT_MILLISECONDS)
+	end
+	return tostring(err)
+end
+
 --- The lock is there for a directory which is not complete: only one process may replace it.
 ---@param staged string
 ---@param dir string
@@ -37,7 +55,7 @@ local function moveIntoPlace(staged, dir)
 	local isThere = cache.isComplete(dir)
 	if not isThere then
 		fs.rmdir(dir)
-		isThere = fs.move(staged, dir)
+		isThere = cache.move(staged, dir) == nil
 	end
 	held:unlock()
 	return isThere
@@ -56,7 +74,7 @@ end
 ---@return boolean? isDone
 ---@return string? err
 function cache.create(dir, fill)
-	const staged = dir .. ".tmp" .. uniqueSuffix()
+	const staged = dir .. ".tmp" .. system.uniqueSuffix()
 	fs.mkdirAll(staged)
 	local isDone, err = fill(staged)
 	if isDone and not cache.publish(staged, dir) then isDone, err = nil, "failed to move it to " .. dir end
@@ -69,7 +87,7 @@ end
 ---@param content string
 function cache.write(file, content)
 	fs.mkdirAll(path.dirname(file))
-	const staged = file .. ".tmp" .. uniqueSuffix()
+	const staged = file .. ".tmp" .. system.uniqueSuffix()
 	if fs.write(staged, content) and fs.move(staged, file) then return end
 	fs.delete(staged)
 end

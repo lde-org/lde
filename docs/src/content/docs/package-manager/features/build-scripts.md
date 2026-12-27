@@ -17,37 +17,40 @@ A build script is code of somebody else that runs on your machine, so lde locks 
 - It downloads with `build:fetch`, over HTTPS.
 - It has 60 seconds of processor time and 512 MB of memory. The system enforces that, so it also ends a search with a bad pattern.
 
-`build:cc`, `build:sh` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
+`build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So the system locks those in, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. On Windows, HTTPS fails for tools that use the TLS of Windows itself, like `curl.exe` and `cargo`, as it refuses programs with such a token. `build:fetch` works everywhere. They can only write to their own build directory, cannot read your files, and see a small set of environment variables, and a home directory of their own.
+
+Your own package and dependencies with a `path` are locked in all the same.
+
+A rock of LuaRocks is treated in the same way: the compiler, `make`, `cmake`, a command of the rockspec or a build backend. A rock with nothing but Lua is only copied.
+
+### When lde asks
+
+Where the sandbox works, `lde sync` never asks before it runs something, also not in CI or while a container image is built. There are two cases in which a downloaded package needs your permission:
+
+- A script reads a variable of the environment that is set and could be a secret.
+- Your system has no sandbox, and the package wants to run a program. That is so on FreeBSD, on Android phones, and on Linux before 5.13 or without Landlock.
+
+The script is halted there until you have answered:
 
 ```
-native wants to run the C compiler
-  from the registry, https://github.com/someone/native
-  It can only write to its own build directory, has no network, and cannot read your files.
-? Allow it?
-  once     ask again the next time
-  always   for this package, also when it is updated
-  decline  do not build it
+? Allow native to run the C compiler? ❯ yes   always   no
 ```
 
-What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token, which does not block the network. They see a small set of environment variables, and a home directory of their own. If your system cannot do this, the question says so.
+Choose with the arrows and enter, or press the first letter. "Yes" holds until lde ends. One permission is for all programs, as a compiler can start others as well.
 
-"Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
-
-Your own package and dependencies with a `path` are never asked for, but locked in all the same.
+"Always" holds for a package in the registry, and only for the versions which the registry has. For a rock of luarocks.org it holds for the source which its rockspec there names. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
 
 ### Without anybody to ask
 
-In CI nobody can answer. If the variable `CI` is set, as it is on GitHub and GitLab, compilers and commands are allowed without a question, as long as the system can lock them in. Downloads never need permission. Reading a variable that is set does, as it could be a secret.
-
-Where nobody can answer and this does not apply, the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
+In CI, where the variable `CI` is set, a system without a sandbox gets a warning, and programs run anyway. Otherwise the install fails if it had to ask. Say in your `lde.json` which dependencies you trust, by their name in the registry, or with `rocks:` for a rock:
 
 ```json lde.json
 {
-	"trusted": ["json", "curl-sys"]
+	"trusted": ["json", "curl-sys", "rocks:lpeg"]
 }
 ```
 
-The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`.
+The `trusted` of a dependency means nothing. To allow everything, use `lde -A sync` (or `--trust`), or set `LDE_TRUST=1`. That does not turn the sandbox off.
 
 ### Scripts for an older lde
 
@@ -63,7 +66,18 @@ The `trusted` of a dependency means nothing. To allow everything, use `lde --tru
 
 ## Caching
 
-A build script runs only when its inputs change. lde records the size, mtime, and hash of every file under `src/`, plus `lde.json` and `build.lua`. An unchanged package skips the build script and keeps the previous output.
+A build script runs again when something changes that it depends on. You do not have to say what that is, as lde notes it while the script runs:
+
+- `src/`, `build.lua`, and the fields of `lde.json` which a build can see
+- files it reads, copies or looks for, also in other places than `src/`, and which files are in a directory it scans
+- modules it requires from its dependencies
+- the headers of C code it compiles with `build:cc`, and the compiler
+- variables it reads, and the commit if it asks for that
+- its results: if one is deleted or changed, it is made again
+
+Nobody knows what a command of `build:sh` or a program of `build:lua` reads. So with one of these, every file of the package counts, and of its dependencies with a `path`, but for `target/`, `node_modules/` and what starts with a dot.
+
+lde does not see a new version of a tool like CMake, nor another answer of a server to `build:fetch`. Delete `target/` after such a change.
 
 ## Examples
 

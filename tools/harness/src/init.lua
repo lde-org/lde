@@ -71,7 +71,8 @@ end
 ---@param items T[]
 ---@param limit integer
 ---@param work fun(item: T, index: integer)
-function harness.each(items, limit, work)
+---@param tick fun()? # Called again and again meanwhile, to show how far it is.
+function harness.each(items, limit, work, tick)
 	const running = {} ---@type thread[]
 	local nextIndex = 1
 	while nextIndex <= #items or #running > 0 do
@@ -87,6 +88,7 @@ function harness.each(items, limit, work)
 			if not isDone then error(debug.traceback(thread, tostring(err)), 0) end
 			if coroutine.status(thread) == "dead" then table.remove(running, index) end
 		end
+		if tick then tick() end
 		sleep(POLL_MILLISECONDS)
 	end
 end

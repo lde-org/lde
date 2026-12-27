@@ -6,7 +6,8 @@ const path = require("path")
 const cache = require("lde-core.fetch.cache")
 const unpack = require("lde-core.fetch.unpack")
 
-const srcRock = {}
+--- `LIST` is only there if the rock was installed before it was packed.
+const srcRock = { LIST = "rock_manifest" }
 
 --- The archive in the rock is unpacked beside itself.
 ---@param file string
@@ -17,7 +18,27 @@ local function unpackSource(file)
 	if cache.isComplete(dir) then return dir end
 	const content = fs.read(file)
 	if not content then return nil, "Failed to read " .. file end
-	const isDone, err = cache.create(dir, |staged| -> unpack(content, staged, true))
+	const isDone, err = cache.create(dir, function(staged)
+		-- One directory with everything in it is not a part of the source. Several are.
+		const all = path.join(staged, ".unpacked")
+		const isUnpacked, unpackError = unpack(content, all, false)
+		if not isUnpacked then return nil, unpackError end
+		const entries = {} ---@type fs.DirEntry[]
+		for entry in fs.readdir(all) or || -> nil do
+			if entry.name ~= "__MACOSX" then entries[#entries + 1] = entry end
+		end
+		local only = #entries == 1 and entries[1].type == "dir" and path.join(all, entries[1].name) or all
+		-- There may be other files beside the one with its name.
+		const named = path.join(all, path.basename(dir))
+		local hasOthers = false
+		for _, entry in ipairs(entries) do hasOthers = hasOthers or entry.type == "dir" and entry.name ~= path.basename(dir) end
+		if fs.isdir(named) and not hasOthers then only = named end
+		for entry in fs.readdir(only) or || -> nil do
+			if not fs.move(path.join(only, entry.name), path.join(staged, entry.name)) then return nil, "failed to move " .. entry.name end
+		end
+		fs.rmdir(all)
+		return true
+	end)
 	if not isDone then return nil, "Failed to extract " .. file .. ": " .. (err or "unknown error") end
 	return dir
 end
@@ -41,6 +62,8 @@ function srcRock.materialize(archiveDir)
 	end
 	if not rockspec then return nil, nil, "No rockspec found in src rock" end
 
+	-- It is installed already, so the directories are not its source.
+	if fs.exists(path.join(archiveDir, srcRock.LIST)) then return archiveDir, rockspec end
 	if nested then
 		const source, err = unpackSource(nested)
 		if not source then return nil, nil, err end

@@ -54,7 +54,8 @@ local function find(program, variables)
 	for _, variable in ipairs(variables) do
 		for dir in (variable:match("^PATH=(.*)$") or ""):gmatch("[^:]+") do
 			const file = dir .. "/" .. program
-			if ffi.C.lde_sandbox_access(file, EXECUTABLE) == 0 then return file end
+			-- A directory passes for something to execute.
+			if ffi.C.lde_sandbox_access(file, EXECUTABLE) == 0 and not require("fs").isdir(file) then return file end
 		end
 	end
 	return nil

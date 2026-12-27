@@ -32,13 +32,15 @@ const Places = require("lde-build.places")
 ---@field features string[]
 ---@field dependencies table<string, string> # Their output directories, by alias.
 ---@field getLuajitDir fun(): string
+---@field getMake fun(): string # Raises an error if there is none.
 ---@field ensureWasm (fun(): string)? # For WebAssembly: installs its compiler and returns the linker.
 ---@field packageDir string # The source of the package.
----@field request fun(action: "cc" | "sh") # Ends the build if the user did not allow it.
+---@field request fun(action: "cc" | "sh" | "lua") # Ends the build if the user did not allow it.
 ---@field getVariable fun(name: string): string? # Of the environment, as far as the package may see it.
 ---@field getCommit fun(): string? # The commit the source is at.
 ---@field luaProgram string? # Runs a file with `--lua`.
 ---@field modulesDir string # Has the dependencies, by alias.
+---@field usage lde.build.Usage # Gets what the script uses.
 ---@field wrap lde.build.wrap? # Locks in the programs which are started.
 ---@field variables table<string, string>? # For these programs, if they are not locked in.
 
@@ -67,6 +69,7 @@ function Instance.new(options)
 	return setmetatable({
 		outDir = options.outDir,
 		places = Places.new({ options.outDir, cache }, readable),
+		usage = options.usage,
 		cacheDir = cacheDir,
 		packageDir = options.packageDir,
 		gccBin = options.compiler,
@@ -110,12 +113,24 @@ function Instance:commit() return self.options.getCommit() end
 function Instance:sh(command)
 	const options = self.options
 	options.request("sh")
+	options.usage:everything()
 	const isWindows = jit.os == "Windows"
 	-- It would wait for its own pipe without an end. See `lde-core.sandbox.windows`.
 	if isWindows and options.wrap and command:lower():find("ninja", 1, true) then
 		error("ninja does not work in the sandbox of Windows. With cmake, use -G \"MinGW Makefiles\"", 0)
 	end
 	return self:start(command, isWindows and "cmd" or "sh", { isWindows and "/c" or "-c", command })
+end
+
+--- Runs make in the output directory: the one of the system, or on Windows the one which comes with lde. The user has to
+--- allow that like a command.
+---@param args string[]?
+---@return string stdout
+function Instance:make(args)
+	const options = self.options
+	const make = options.getMake()
+	options.usage:everything()
+	return self:start("make " .. table.concat(args or {}, " "), make, args or {})
 end
 
 --- Runs a Lua program of the package in the output directory, with all of Lua. It can require the dependencies. That is
@@ -125,7 +140,8 @@ end
 ---@return string stdout
 function Instance:lua(file, ...)
 	const options = self.options
-	options.request("sh")
+	options.request("lua")
+	options.usage:everything()
 	const program = options.luaProgram or error("build:lua is not possible here", 0) ---@cast program -nil
 	const modules = path.join(options.modulesDir, "?.lua") .. ";" .. path.join(options.modulesDir, "?", "init.lua")
 	return self:start("lua " .. file, program, { "--lua", "-e", ("package.path = %q"):format(modules), self.places:toRead(file), ... })

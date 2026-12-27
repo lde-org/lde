@@ -6,7 +6,8 @@
 		"fs": { "version": "^0.3.7" },
 		"path": { "version": "^0.1.1" },
 		"archive": { "version": "^0.1.1" },
-		"process": { "version": "^0.1.5" }
+		"process": { "version": "^0.1.6" },
+		"util": { "path": "../util" }
 	},
 	"trusted": ["curl-sys", "deflate-sys", "mbedtls-sys"]
 }
