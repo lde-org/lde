@@ -58,7 +58,7 @@ its name in `cli/list.lua`.
 Code of strangers, so there are three walls, each for what gets through the one before:
 
 1. `lde-build/guest.lua`: a Lua state without `os`, `io`, `ffi` and `load`. `places.lua` checks where each path really leads.
-2. `build/permission.lua`: the process that installs asks the user before `:cc` and `:sh`. What an answer is for comes from `build/origin.lua`, never from the package. A worker that needs more ends with an exit code of its own, and is started again after the answer.
+2. `build/permission.lua`: the process that installs asks the user before `:cc`, `:sh` and a variable that may be a secret. What an answer is for comes from `build/origin.lua`, never from the package. The script is not read for that: the worker asks through `build/channel.lua` at the moment it needs something, and is halted until `build/broker.lua` has the answer.
 3. `sandbox`: the worker locks itself in, and starts each tool as `lde __sandbox`, which has no network and a clean environment. `build/confinement.lua` says what they may use.
 
 ## Things with kinds

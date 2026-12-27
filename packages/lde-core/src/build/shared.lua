@@ -15,7 +15,7 @@ const toolchain = require("lde-core.native.toolchain")
 const shared = {}
 
 --- To be increased when a build.lua makes something else of the same inputs than before.
-const VERSION = "2"
+const VERSION = "3"
 
 --- What compilers and build tools read by themselves.
 const VARIABLES = {
@@ -54,10 +54,19 @@ function shared.find(package, dest)
 	const flags = {} ---@type string[]
 	for index, flag in ipairs(package:getFeatures()) do flags[index] = flag end
 	table.sort(flags)
-	const parts = { VERSION, package:getDir(), inputs.getKey(package), compiler.describe(toolchain.getCCBin()),
+	const parts = { VERSION, package:getDir(), toolchain.getTargetKey(), compiler.describe(toolchain.getCCBin()),
 		table.concat(flags, ","), table.concat(dependencies, "\n") }
 	for _, name in ipairs(VARIABLES) do parts[#parts + 1] = name .. "=" .. (env.var(name) or "") end
-	return path.join(dirs.getBuildsDir(), dirs.sanitize(package:getName()) .. "-" .. util.hash(table.concat(parts, "\n\n")))
+
+	local key = table.concat(parts, "\n\n")
+	while true do
+		const dir = path.join(dirs.getBuildsDir(), dirs.sanitize(package:getName()) .. "-" .. util.hash(key))
+		-- Which variables matter is only known from a build. One for other values is still used by other projects, so this
+		-- one goes next to it.
+		const changed = inputs.findChangedVariables(dir)
+		if not changed then return dir end
+		key ..= "\n\n" .. changed
+	end
 end
 
 --- Builds in the shared directory, or waits for another process which does. That never blocks: this one may have

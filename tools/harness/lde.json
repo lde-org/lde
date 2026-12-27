@@ -5,7 +5,7 @@
 		"env": { "version": "0.1" },
 		"fs": { "version": "^0.3.7" },
 		"path": { "version": "^0.1.1" },
-		"process": { "version": "^0.1.4" },
+		"process": { "version": "^0.1.5" },
 		"tui": { "version": "^0.1.0" },
 		"util": { "path": "../../packages/util" }
 	},

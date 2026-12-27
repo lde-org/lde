@@ -95,12 +95,11 @@ local function runScript(package, dest, current, isAsync, modulesDir)
 
 	-- An older lde runs this one from its source, and cannot start a worker of this kind. So nothing is locked in, but
 	-- the user is asked all the same.
-	const permission = require("lde-core.build.permission")
-	permission.require(package, getScript().findActions(package))
+	const helper = require("lde-core.build.broker").new(package)
 	start(package, dest, false, capture -> getScript().run(package, {
-		outDir = dest, dependencies = dependencies, modulesDir = modulesDir, readable = {}, capture = capture, isAllowed = || -> true,
-		onForbidden = action -> error(action .. " is not allowed", 0),
+		outDir = dest, dependencies = dependencies, modulesDir = modulesDir, readable = {}, capture = capture, ask = helper.answer,
 	}))
+	inputs.writeVariables(dest, helper.variables)
 	stamp.write(current)
 	return nil
 end

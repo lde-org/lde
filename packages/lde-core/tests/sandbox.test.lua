@@ -31,11 +31,11 @@ end
 test.it("a build.lua has nothing of Lua that gets at files, programs or memory", function()
 	const err, target = run([[
 		local found = {}
-		for _, name in ipairs({ "os", "io", "ffi", "debug", "package", "load", "loadstring", "loadfile", "dofile", "getfenv", "setfenv", "newproxy", "collectgarbage" }) do
+		for _, name in ipairs({ "io", "ffi", "debug", "package", "load", "loadstring", "loadfile", "dofile", "getfenv", "setfenv", "newproxy", "collectgarbage" }) do
 			local isThere, value = pcall(function() return _G[name] end)
 			if isThere and value ~= nil then found[#found + 1] = name end
 		end
-		for _, name in ipairs({ "ffi", "io", "os", "debug", "jit.util", "jit.opt", "string.buffer", "package", "table.new", "lua-sys", "../../private/secret", "fs" }) do
+		for _, name in ipairs({ "ffi", "io", "debug", "jit.util", "jit.opt", "string.buffer", "package", "table.new", "lua-sys", "../../private/secret", "fs" }) do
 			if pcall(require, name) then found[#found + 1] = "require " .. name end
 		end
 		if string.dump or ("").dump then found[#found + 1] = "string.dump" end
@@ -210,7 +210,7 @@ itIsolated("build:lua has all of Lua, but is locked in as well", function()
 	test.equal(fs.read(path.join(target, "made.txt")), "4 argument nil true")
 end)
 
-test.it("a variable is only there if its name is in the script", function()
+test.it("what the user works on may read all variables", function()
 	env.set("LDE_TEST_TOKEN", "token")
 	const err, target = run("build:write('token.txt', build:env('LDE_TEST_TOKEN'))")
 	test.falsy(err)

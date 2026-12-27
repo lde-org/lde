@@ -70,22 +70,92 @@ test.it("in CI nobody has to answer, if what it runs is locked in", function()
 	test.falsy(isSecretFine, "a build could send it somewhere")
 end)
 
-test.it("the text of a build.lua says what to ask for", function()
-	const script = require("lde-core.build.script")
-	---@param text string
-	---@return string
-	local function find(text)
-		const package = download("scanned")
-		fs.write(package:getBuildScriptPath(), text)
-		return table.concat(script.findActions(package), " ")
+--- Runs a build.lua which somebody else wrote.
+---@param name string
+---@param code string
+---@return boolean isDone
+---@return string target # Where it was built.
+---@return string[] asked # In this order.
+---@return string err
+local function build(name, code)
+	const package = download(name, { git = "https://github.com/a/" .. name, commit = ("1"):rep(40) })
+	fs.write(package:getBuildScriptPath(), "local build = require('lde-build')\n" .. code)
+	const needs = {} ---@type string[]
+	const realRequire = permission.require
+	---@param from lde.Package
+	---@param actions lde.build.Action[]
+	permission.require = function(from, actions)
+		needs[#needs + 1] = table.concat(actions, "+")
+		return realRequire(from, actions)
 	end
-	test.equal(find("build:cc({ '-o' }) build:sh 'make'"), "cc sh")
-	test.equal(find("pcall(build.sh, build, 'make')"), "sh")
-	test.equal(find("build:lua('generate.lua')"), "sh")
-	test.equal(find("build:write('init.lua', build:read('install.sh') .. 'a.cc')"), "")
-	env.set("LDE_TEST_TOKEN", "x")
-	test.equal(find("build:env('LDE_TEST_TOKEN') build:env('PATH') build:env('LDE_TEST_UNSET')"), "env:LDE_TEST_TOKEN")
+	permission.setTrusted({})
+	const target = path.join(env.tmpdir(), "built-" .. name)
+	const isDone, err = pcall(require("lde-core.build").run, package, target)
+	permission.require = realRequire
+	return isDone, target, needs, isDone and "" or errors.message(err)
+end
+
+test.it("a build is halted when it does something, and goes on from there", function()
+	answer("once")
+	const isDone, target, needs, err = build("halting", [[
+		local counter = build.cacheDir .. "/runs"
+		build:write(counter, (build:exists(counter) and build:read(counter) or "") .. "x")
+		if false then build:cc({ "never.c" }) end
+		build:write("note.txt", "build:cc({}) build:sh 'make'")
+		local hidden = "s" .. "h"
+		build:write("said.txt", build[hidden](build, "echo hello"))
+		build:sh("echo again")
+		build:write("runs.txt", build:read(counter))
+	]])
+	test.truthy(isDone, err)
+	test.equal(table.concat(needs, " "), "sh", "neither what it only mentions, nor twice")
+	test.equal(fs.read(path.join(target, "runs.txt")), "x", "it did not start again")
+	test.includes(fs.read(path.join(target, "said.txt")) or "", "hello")
+end)
+
+test.it("a script cannot go on after a no", function()
+	answer("decline")
+	const isDone, target, _, err = build("refused", "pcall(function() build:sh('echo') end) build:write('after.txt', '')")
+	test.falsy(isDone)
+	test.includes(err, "refused wants to run shell commands, and you declined")
+	test.falsy(fs.exists(path.join(target, "after.txt")))
+end)
+
+test.it("os.getenv asks for a variable that is set, and there is no other os", function()
+	env.set("LDE_TEST_TOKEN", "a secret")
+	answer("once")
+	const isDone, target, needs, err = build("reading", [[
+		local name = "LDE_TEST_" .. "TOKEN"
+		build:write("value.txt", os.getenv(name))
+		assert(os.getenv("LDE_TEST_UNSET") == nil and os.getenv("PATH") and os.getenv("LDE_OUTPUT_DIR") == build.outDir)
+		local isThere, message = pcall(function() return os.execute end)
+		assert(not isThere and message:find("build:sh", 1, true))
+	]])
 	env.set("LDE_TEST_TOKEN")
+	test.truthy(isDone, err)
+	test.equal(table.concat(needs, " "), "env:LDE_TEST_TOKEN")
+	test.equal(fs.read(path.join(target, "value.txt")), "a secret")
+end)
+
+test.it("each value of a variable has a build of its own", function()
+	answer("once")
+	const code = "build:write('init.lua', 'return ' .. (os.getenv('LDE_TEST_' .. 'BACKEND') or 'nil'))"
+	const package = download("choosing", { git = "https://github.com/a/choosing", commit = ("1"):rep(40) })
+	fs.write(package:getBuildScriptPath(), "local build = require('lde-build')\n" .. code)
+	const target = path.join(env.tmpdir(), "choosing")
+	const run = require("lde-core.build").run
+	const read = || -> fs.read(path.join(target, "init.lua"))
+	run(package, target)
+	test.equal(read(), "return nil")
+	const first = fs.realpath(target)
+	env.set("LDE_TEST_BACKEND", "1")
+	test.truthy(run(package, target))
+	test.equal(read(), "return 1")
+	test.notEqual(fs.realpath(target), first)
+	test.falsy(run(package, target), "it is there already")
+	env.set("LDE_TEST_BACKEND")
+	test.falsy(run(package, target), "so is the other one")
+	test.equal(fs.realpath(target), first)
 end)
 
 test.it("once is for this run, and declined is asked again", function()
