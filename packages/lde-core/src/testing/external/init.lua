@@ -37,7 +37,15 @@ const backends = {
 --- Any other type is a module `luarocks.test.<type>`, from a rock among the `test_dependencies`.
 const custom = require("lde-core.testing.external.custom")
 
---- What `test.type` says, else what LuaRocks would find.
+--- Busted looks for these if nothing tells it otherwise.
+---@param dir string
+---@return boolean
+local function hasSpecs(dir)
+	const specs = path.join(dir, "spec")
+	return fs.isdir(specs) and fs.scan(specs, "**/*_spec.*")() ~= nil
+end
+
+--- What `test.type` says, else what LuaRocks would find. That does not know a `spec/` without a `.busted`, as many have it.
 ---@param spec rocked.raw.Output
 ---@param dir string
 ---@return string?
@@ -45,6 +53,7 @@ local function detectType(spec, dir)
 	if spec.test?.type then return spec.test.type end
 	if fs.exists(path.join(dir, ".busted")) then return "busted" end
 	if fs.exists(path.join(dir, "test.lua")) then return "command" end
+	if hasSpecs(dir) then return "busted" end
 	return nil
 end
 
@@ -86,7 +95,7 @@ local function runExternal(package, filters, hasCoverage)
 	const spec = assert(package.rock).spec
 	const testType = detectType(spec, package:getDir())
 	if not testType then
-		return toResults(nil, "could not detect test type -- no test suite for " .. spec.package)
+		return toResults(nil, spec.package .. " has no tests: neither `spec/*_spec.lua`, `.busted`, `test.lua` nor a `test` in its rockspec")
 	end
 	const backend = backends[testType] or custom
 
