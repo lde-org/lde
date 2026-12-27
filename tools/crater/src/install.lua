@@ -198,7 +198,7 @@ end
 ---@param name string
 ---@return string?
 function install.getLdeVersion(place, name)
-	const lock = json.decode(fs.read(path.join((getDirs(place)), "lde.lock")) or "{}") --[[@as { dependencies: table<string, { archive: string?, rockspec: string? }>? }]]
+	const lock = json.decode(fs.read(path.join((getDirs(place)), "lde.lock")) or "{}"):unpack() --[[@as { dependencies: table<string, { archive: string?, rockspec: string? }>? }]]
 	const entry = lock.dependencies?.[name]
 	for _, url in ipairs({ entry?.rockspec or "", entry?.archive or "" }) do
 		const version = url:match("%-([^-/]+%-%d+)%.rockspec$") or url:match("%-([^-/]+%-%d+)%.src%.rock$")

@@ -114,18 +114,17 @@ local function installEntries(context, entries, root, isModule)
 	return nil
 end
 
---- Lua and Teal files, which keep their extension: "tl.tl" is the module "tl".
+--- Lua and Teal files keep their extension: "tl.tl" is the module "tl". Others, like templates, keep their name.
 ---@param context lde.build.RockContext
 ---@return string? err
 local function installSources(context)
 	for key, source in pairs(context.rock.files.luaFiles) do
 		const name = path.basename(source)
 		const extension = name:match("%.d%.tl$") or name:match("%.tl$") or name:match("%.lua$")
-		if extension then
-			const module = type(key) == "string" and key or name:sub(1, -#extension - 1)
-			const err = installFile(context, path.join(context.dir, source), context.modulesDir, toPath(module) .. extension)
-			if err then return err end
-		end
+		const module = type(key) == "string" and key or extension and name:sub(1, -#extension - 1)
+		const place = extension and module and toPath(module) .. extension or getPlace(key, source, true)
+		const err = installFile(context, path.join(context.dir, source), context.modulesDir, place)
+		if err then return err end
 	end
 	return nil
 end

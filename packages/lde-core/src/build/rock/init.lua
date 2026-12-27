@@ -6,6 +6,7 @@ const util = require("util")
 const errors = require("lde-core.base.error")
 const files = require("lde-core.build.rock.files")
 const installEntry = require("lde-core.build.rock.entry")
+const links = require("lde-core.build.rock.links")
 const patches = require("lde-core.build.rock.patches")
 const programs = require("lde-core.build.rock.programs")
 const newContext = require("lde-core.build.rock.context").new
@@ -20,7 +21,7 @@ const LIST_FILE = ".lde-files"
 
 --- To be increased when rocks are built in another way. The version of lde would not do: several of them share a
 --- rock, and would build it again and again.
-const STAMP_VERSION = "7"
+const STAMP_VERSION = "8"
 
 const BACKENDS = { ---@type table<string, string>
 	builtin = "builtin", module = "builtin", none = "builtin", prebuilt = "builtin", make = "make", cmake = "cmake", command = "command",
@@ -165,6 +166,7 @@ function rocks.build(package, rock, outputDir, stamp)
 		if hasStage then files.installStage(context) end
 		const err = files.installDeclared(context) or installEntry(context)
 		if err then return nil, err end
+		if hasStage then links.keep(context) end
 		fs.write(path.join(outputDir, LIST_FILE), table.concat(context.installed, "\n") .. "\n")
 		if hasCopy then fs.rmdir(context.dir) end
 		fs.rmdir(path.join(outputDir, ".lde-tmp"))

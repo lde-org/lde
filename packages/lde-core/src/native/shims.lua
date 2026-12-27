@@ -18,10 +18,14 @@ const NAMES = { "cc", "gcc", "clang", "c++", "g++", "clang++" }
 
 const APPLE_NAMES = { gcc = "clang", ["g++"] = "clang++" } ---@type table<string, string>
 
+--- `lde compile` wants to know what is in a library, see `build/rock/links.lua`.
 const COMPILER = [[#!%s
 for argument in "$@"; do
 	case "$argument" in
-		-shared|-bundle|-dynamiclib) exec "%s" "$@" "%s"%s ;;
+		-shared|-bundle|-dynamiclib)
+			"%s" "$@" "%s"%s || exit $?
+			[ -z "$LDE_LINKS" ] || printf '%%s\n' "$0" "$PWD" "$@" > "$LDE_LINKS/$$"
+			exit 0 ;;
 	esac
 done
 exec "%s" "$@"

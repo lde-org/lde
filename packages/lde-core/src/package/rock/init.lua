@@ -103,8 +103,10 @@ function Rock:readConfig()
 	const dependencies = {} ---@type table<string, lde.Dependency>
 	addDependencies(dependencies, self.spec.dependencies or {})
 	-- Build backends are rocks as well.
-	addDependencies(dependencies, self.spec.build_dependencies or {})
-	backend.addTo(dependencies, self.spec)
+	if self.buildType ~= "prebuilt" then
+		addDependencies(dependencies, self.spec.build_dependencies or {})
+		backend.addTo(dependencies, self.spec)
+	end
 	return {
 		name = self.spec.package or "?",
 		version = self.spec.version or "",

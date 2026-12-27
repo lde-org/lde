@@ -324,15 +324,20 @@ end)
 
 test.skipIf(jit.os == "Windows")("what a makefile links gets the functions of Lua from lde", function()
 	const package = createRock("linked-by-make", [[{
-		type = "make", install_pass = false, build_target = "all", install = { lib = { "bymake.so" } },
+		type = "make", install_pass = false, build_target = "all", install = { lib = { "bymake.so", "onestep.so" } },
 		variables = { CC = "$(CC)", CFLAGS = "$(CFLAGS)", LIBFLAG = "$(LIBFLAG)", INCDIR = "$(LUA_INCDIR)" },
 	}]], {
 		["made.c"] = "#include <lua.h>\nint luaopen_bymake(lua_State *L) { lua_pushinteger(L, 7); return 1; }",
-		["Makefile"] = "all:\n\t$(CC) $(CFLAGS) -I$(INCDIR) -c made.c -o made.o\n\t$(CC) $(LIBFLAG) -o bymake.so made.o\n",
+		["Makefile"] = "all:\n\t$(CC) $(CFLAGS) -I$(INCDIR) -c made.c -o made.o\n\t$(CC) $(LIBFLAG) -o bymake.so made.o\n\t$(CC) $(LIBFLAG) $(CFLAGS) -I$(INCDIR) -o onestep.so made.c\n",
 	})
 	build.run(package)
 	const open = assert(loadlib(path.join(package:getModulesDir(), "bymake.so"), "luaopen_bymake"))
 	test.equal((open --[[@as fun(): integer]])(), 7)
+	for _, name in ipairs({ "bymake.so", "onestep.so" }) do
+		const known = require("lde-core.native.static-library.metadata").read(package:getModulesDir(), name)
+		const object = known and known.objects[1]
+		test.truthy(object and fs.exists(object), "`lde compile` links " .. name)
+	end
 end)
 
 test.it("a rock is removed without the modules which others have put into its directory", function()

@@ -93,6 +93,10 @@ end
 ---@return lde.TestResults
 local function runExternal(package, filters, hasCoverage)
 	const spec = assert(package.rock).spec
+	for _, name in ipairs({ "command", "script" }) do
+		const value = (spec.test --[[@as table<string, unknown>?]])?.[name]
+		if value ~= nil and type(value) ~= "string" then return toResults(nil, "'test." .. name .. "' in the rockspec is not a string") end
+	end
 	const testType = detectType(spec, package:getDir())
 	if not testType then
 		return toResults(nil, spec.package .. " has no tests: neither `spec/*_spec.lua`, `.busted`, `test.lua` nor a `test` in its rockspec")

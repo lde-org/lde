@@ -14,7 +14,7 @@ local function warnAboutOpeners(artifacts)
 		for _, symbol in ipairs(artifact.module and {} or artifact.symbols) do
 			if symbol.name:find("^luaopen_") then
 				console.warning(("'%s' has the function %s, but require(\"%s\") needs it to be named luaopen_%s"):format(
-					path.basename(assert(artifact.path)), symbol.name, artifact.name, (artifact.name:gsub("[%.-]", "_"))))
+					path.basename(assert(artifact.path)), symbol.name, artifact.name, (artifact.name:gsub("^[^-]*%-", ""):gsub("[%.-]", "_"))))
 			end
 		end
 	end

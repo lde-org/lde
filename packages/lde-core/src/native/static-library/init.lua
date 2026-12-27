@@ -10,6 +10,7 @@ const libraryExports = require("lde-core.native.library-exports")
 const architecture = require("lde-core.native.static-library.architecture")
 const Conflicts = require("lde-core.native.static-library.conflicts")
 const readCMake = require("lde-core.native.static-library.cmake")
+const isolate = require("lde-core.native.static-library.isolate")
 const metadata = require("lde-core.native.static-library.metadata")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -65,17 +66,30 @@ end
 ---@param file string
 ---@param wanted string # Architecture
 ---@return lde.staticlib.Info?
----@return lde.library.Exports | string # Why not, if there is nothing to link.
+---@return lde.library.Exports
+---@return string? err # Why there is nothing to link.
 local function readLibrary(file, wanted)
 	const dir, name = path.dirname(file), path.basename(file)
 	const info = metadata.read(dir, name) or readCMake(dir, name)
-	if not info then return nil, "no object files are available for " .. file .. "; compile it with build:cc" end
-	if #info.objects == 0 then return nil, "no objects" end
+	if not info then return nil, {}, "no object files are available for " .. file .. "; compile it with build:cc" end
+	if #info.objects == 0 then return nil, {}, "no objects" end
 	const objects, objectsError = checkObjects(dir, info.objects, wanted)
-	if not objects then return nil, objectsError or "" end
+	if not objects then return nil, {}, objectsError end
 	const exports, exportsError = libraryExports.exports(file)
-	if not exports then return nil, "cannot read exports of " .. file .. ": " .. (exportsError or "unknown error") end
+	if not exports then return nil, {}, "cannot read exports of " .. file .. ": " .. (exportsError or "unknown error") end
 	return { objects = objects, libs = info.libs }, exports
+end
+
+--- Lua leaves out what is before a hyphen: "lua-utf8" has luaopen_utf8.
+---@param module string
+---@param exports lde.library.Exports
+---@return string?
+local function findOpener(module, exports)
+	for _, name in ipairs({ module:gsub("^[^-]*%-", "", 1), module }) do
+		const opener = "luaopen_" .. tostring(name):gsub("[%.-]", "_")
+		if exports[opener] then return opener end
+	end
+	return nil
 end
 
 ---@param file lde.nativeext.File
@@ -85,8 +99,7 @@ local function describe(file, exports)
 	const symbols = {} ---@type lde.staticlib.Symbol[]
 	for name, kind in pairs(exports) do symbols[#symbols + 1] = { name = name, kind = kind } end
 	table.sort(symbols, |a, b| -> a.name < b.name)
-	const opener = "luaopen_" .. file.name:gsub("[%.-]", "_")
-	return { name = file.name, path = file.path, symbols = symbols, module = exports[opener] and opener or nil }
+	return { name = file.name, path = file.path, symbols = symbols, module = findOpener(file.name, exports) }
 end
 
 ---@param list string[]
@@ -133,10 +146,20 @@ function staticlib.collect(package, files)
 	const wanted = #files > 0 and getWantedArchitecture() or ""
 
 	for _, file in ipairs(files) do
-		const info, exports = readLibrary(file.path, wanted)
-		const conflict = info and conflicts:add(file.name, info.objects)
-		if info and not conflict and type(exports) == "table" then
-			addMissing(collected.objects, isListed, info.objects)
+		local info, exports, err = readLibrary(file.path, wanted)
+		local objects ---@type string[]?
+		if info then
+			objects, err = conflicts:add(file.name, info.objects)
+			const opener = findOpener(file.name, exports)
+			const alone = not objects and opener and isolate(file.path, info.objects, opener)
+			if alone and opener then
+				-- It may still ask for the file it is in.
+				objects, err = conflicts:add(file.name, { alone })
+				exports = { [opener] = "func" } --[[@as lde.library.Exports]]
+			end
+		end
+		if info and objects then
+			addMissing(collected.objects, isListed, objects)
 			for _, lib in ipairs(info.libs) do
 				if path.basename(lib) ~= STUB then addMissing(collected.libs, isListed, { lib }) end
 			end
@@ -148,7 +171,7 @@ function staticlib.collect(package, files)
 				errors.raise(("The library '%s' was built for %s, not %s"):format(file.name, actual, wanted), { hint = "It is at " .. file.path })
 			end
 			collected.shared[#collected.shared + 1] = { name = file.name, path = file.path }
-			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = conflict or exports --[[@as string]] }
+			collected.fellBack[#collected.fellBack + 1] = { name = file.name, reason = err or "" }
 		end
 	end
 

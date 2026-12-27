@@ -130,16 +130,21 @@ local function findDir(prefix, check, tried)
 	return nil
 end
 
---- The directories of one dependency, if everything it needs is below this prefix.
+const SUFFIXES = { library = "LIBDIR", header = "INCDIR", program = "BINDIR" } ---@type table<lde.build.ExternalKind, string>
+
+--- The directories of one dependency, if everything it needs is below this prefix, or where the user says.
+---@param name string
 ---@param prefix string
 ---@param wanted lde.build.External
 ---@param isCompiled boolean
 ---@param failure { kind: string?, tried: string[] }
 ---@return { DIR: string, BINDIR: string, INCDIR: string, LIBDIR: string }?
-local function findBelow(prefix, wanted, isCompiled, failure)
+local function findBelow(name, prefix, wanted, isCompiled, failure)
 	const dirs = {} ---@type table<lde.build.ExternalKind, string>
 	for _, check in ipairs(getChecks(wanted, prefix, isCompiled)) do
-		const dir = findDir(prefix, check, failure.tried)
+		const chosen = env.var(name .. "_" .. (SUFFIXES[check.kind] or ""))
+		if chosen then check.folders = { "" } end
+		const dir = findDir(chosen or prefix, check, failure.tried)
 		if not dir then
 			failure.kind = failure.kind or check.kind
 			return nil
@@ -159,7 +164,9 @@ end
 ---@return string[]
 function external.getChosenDirs(dependencies)
 	const found = {} ---@type string[]
-	for name in pairs(dependencies) do found[#found + 1] = env.var(name .. "_DIR") end
+	for name in pairs(dependencies) do
+		for _, suffix in ipairs({ "DIR", "LIBDIR", "INCDIR", "BINDIR" }) do found[#found + 1] = env.var(name .. "_" .. suffix) end
+	end
 	return found
 end
 
@@ -176,13 +183,13 @@ function external.find(dependencies, packageName, isCompiled)
 		const failure = { tried = {} } ---@type { kind: string?, tried: string[] }
 		local found
 		for _, prefix in ipairs(getPrefixes(name)) do
-			found = findBelow(prefix, wanted, isCompiled, failure)
+			found = findBelow(name, prefix, wanted, isCompiled, failure)
 			if found then break end
 		end
 		if not found then
 			return nil, "Could not find " .. (failure.kind or "a") .. " file for " .. name .. " (tried "
 				.. table.concat(failure.tried, ", ") .. "). " .. name .. " is an external dependency of '" .. packageName
-				.. "'; install it on your system or set " .. name .. "_DIR=<prefix> so lde can find an existing install."
+				.. "'; install it on your system or set " .. name .. "_DIR=<prefix>, or " .. name .. "_INCDIR and " .. name .. "_LIBDIR, so lde can find an existing install."
 		end
 		for suffix, dir in pairs(found) do variables[name .. "_" .. suffix] = dir end
 	end

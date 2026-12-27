@@ -2,6 +2,7 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
+const rocked = require("rocked")
 
 const apple = require("lde-core.native.apple")
 const builder = require("lde-core.native.builder")
@@ -10,6 +11,7 @@ const getCompiler = require("lde-core.build.rock.compiler")
 const external = require("lde-core.build.rock.external")
 const Launcher = require("lde-core.build.rock.launcher")
 const backend = require("lde-core.package.rock.backend")
+const links = require("lde-core.build.rock.links")
 const programs = require("lde-core.build.rock.programs")
 const getStaticLibraries = require("lde-core.native.static-libraries")
 const shims = require("lde-core.native.shims")
@@ -110,6 +112,22 @@ local function getIncludeDir(modulesDir, luajitDir, mayShare, isWritten)
 	return fs.copy(own, shared) and shared or nil
 end
 
+--- Where the other rocks have what is no module, as LuaRocks 3.13 names it: NAME_ROCKDIR.
+---@param variables table<string, string>
+---@param spec rocked.raw.Output
+---@param modulesDir string
+local function addRockDirs(variables, spec, modulesDir)
+	for _, list in ipairs({ spec.dependencies or {}, spec.build_dependencies or {} }) do
+		for _, dependency in ipairs(list) do
+			const name = (rocked.parseDependency(dependency) or ""):match("[^/]+$") or ""
+			const versionsDir = path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", name)
+			const version = fs.isdir(versionsDir) and (fs.readdir(versionsDir) or || -> nil)()
+			const dir = version and path.join(versionsDir, version.name) or path.join(modulesDir, name)
+			if name ~= "" and fs.isdir(dir) then variables[name:upper() .. "_ROCKDIR"] = context.toPosix(dir) end
+		end
+	end
+end
+
 ---@param package lde.Package
 ---@param rock lde.Rock
 ---@param outputDir string
@@ -131,6 +149,7 @@ function context.new(package, rock, outputDir)
 	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?", rock:needsCompiler())
 	if not found then return nil, err end
 	for name, value in pairs(found) do variables[name] = value end
+	addRockDirs(variables, spec, modulesDir)
 
 	const created = {
 		dir = rock.dir,
@@ -188,7 +207,9 @@ function context.getEnvironment(rockContext)
 	if rockContext then places[#places + 1] = programs.getDir(rockContext.modulesDir) end
 	if #places == 0 then return {} end
 	places[#places + 1] = searchPath
-	return { PATH = table.concat(places, isWindows and ";" or ":") }
+	const variables = { PATH = table.concat(places, isWindows and ";" or ":") } ---@type table<string, string>
+	if rockContext?.shims then variables.LDE_LINKS = links.prepare(rockContext) end
+	return variables
 end
 
 return context

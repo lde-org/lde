@@ -6,6 +6,7 @@ What is needed to work on lde, and is no part of it. Each directory is a package
 | --- | --- |
 | `layers` | Checks the hierarchy in [ARCHITECTURE.md](../ARCHITECTURE.md). Runs for each pull request |
 | `crater` | Installs the most popular rocks with lde and with LuaRocks, and compares what works |
+| `luarocks-suite` | Runs the tests of LuaRocks against the commands of lde |
 | `fuzz` | Runs random commands in random projects, and looks for crashes |
 | `benchmarks` | Compares how long lde, LuaRocks and Lux take |
 | `harness` | Runs many programs at once, with limits and in a jail. The three above use it |
@@ -39,6 +40,21 @@ It needs `luarocks` and `luajit` in `/usr/bin`. Rocks which use a C library need
 those, `--sysroot <dir>` names a directory with a `usr/include`.
 
 `rocks.txt` has the names in the order of their downloads. `--update 1000` reads them from luarocks.org again.
+
+## luarocks-suite
+
+```sh
+cd tools/luarocks-suite
+lde run                    # build, install, make, deps, remove, test, external, loader and quick
+lde run -- build --verbose
+```
+
+The tests of LuaRocks start `luarocks`. Here they start a program which does the same with `lde add`, `lde install`,
+`lde remove` and `lde test`, and shows what came out as a tree of LuaRocks. What lde has no counterpart for, like `--keep`,
+is counted on its own, with the reason. A test which fails is a mistake of lde, or a difference which is not in the list in
+`src/runner.lua` yet.
+
+It needs `git`, a C compiler and `unzip`, and downloads a few rocks.
 
 ## fuzz
 

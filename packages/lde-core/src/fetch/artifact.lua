@@ -60,6 +60,14 @@ function Artifact:check(content)
 	return nil
 end
 
+--- The source of a rock may be one file and no archive, as LuaRocks has it.
+---@param url string
+---@return string? name
+local function getSingleFile(url)
+	const name = url:gsub("[?#].*$", ""):match("[^/]+$") or ""
+	return (name:find("%.lua$") or name:find("%.c$")) and name or nil
+end
+
 ---@private
 ---@return string? err
 function Artifact:unpack()
@@ -67,11 +75,15 @@ function Artifact:unpack()
 	if not content then return "Failed to read " .. self.file end
 	local err = self:check(content)
 	if not err then
-		const isStripped = self.isStripped
+		const isStripped, single = self.isStripped, getSingleFile(self.url)
 		local isDone
 		isDone, err = cache.create(self.dir, function(staged)
-			const isUnpacked, unpackError = unpack(content, staged, isStripped)
-			if not isUnpacked then return nil, unpackError end
+			if single then
+				if not fs.write(path.join(staged, single), content) then return nil, "failed to write " .. single end
+			else
+				const isUnpacked, unpackError = unpack(content, staged, isStripped)
+				if not isUnpacked then return nil, unpackError end
+			end
 			const failure = self.complete and self.complete(staged)
 			return failure == nil, failure
 		end)

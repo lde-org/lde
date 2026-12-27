@@ -29,6 +29,7 @@ const WITHOUT_COMPILER = { builtin = true, module = true, none = true } ---@type
 ---@field private version string? # If it was chosen here.
 ---@field private rockspecUrl string?
 ---@field private srcRock lde.install.ArchiveSource?
+---@field private isPrebuilt boolean # Then there is nothing left to build.
 ---@field private locked lde.Dependency? # Which commit or archive the lockfile says.
 ---@field private spec rocked.raw.Output?
 ---@field private declared lde.install.RemoteSource? # The source which the rockspec names.
@@ -45,6 +46,7 @@ function RockSource.new(name, rockspecUrl, srcUrl)
 		name = name,
 		rockspecUrl = rockspecUrl,
 		srcRock = srcUrl and ArchiveSource.new({ archive = srcUrl }) or nil,
+		isPrebuilt = srcUrl ~= nil and srcUrl:find("%.all%.rock$") ~= nil,
 	}, RockSource)
 end
 
@@ -114,6 +116,7 @@ function RockSource:dependencies()
 	if not spec then return nil end
 	const dependencies = {} ---@type table<string, lde.Dependency>
 	addRockspecDependencies(dependencies, spec.dependencies or {})
+	if self.isPrebuilt then return dependencies end
 	addRockspecDependencies(dependencies, spec.build_dependencies or {})
 	backend.addTo(dependencies, spec)
 	return dependencies
