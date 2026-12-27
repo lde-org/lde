@@ -4,6 +4,7 @@ const lua = require("lua-sys")
 
 --- How a program is run.
 ---@class lde.ExecuteOptions
+---@field luaProgram string? # How to start another Lua, for arg[-1].
 ---@field env table<string, string>?
 ---@field args string[]? # args[0] is what the program is called.
 ---@field globals table<string, unknown>?

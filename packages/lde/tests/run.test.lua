@@ -9,6 +9,15 @@ const project = require("tests.lib.project")
 
 const LOOP = "local function work() local sum = 0 for i = 1, 3000000 do sum = sum + i % 7 end return sum end for _ = 1, 30 do work() end"
 
+test.it("a tool finds the modules of the package it is used in, and the Lua to start others with", function()
+	const user = project.create("tool-user", {}, { ["target/theirs.lua"] = "return 'theirs'", ["target/shared.lua"] = "return 'not this'" })
+	const tool = project.create("some-tool", {}, {
+		["src/init.lua"] = "print(require('theirs'), require('shared')) io.stdout:flush() os.execute('\"' .. arg[-1] .. '\" -e \"print(jit ~= nil, require([[theirs]]))\"')",
+		["target/shared.lua"] = "return 'shared'",
+	})
+	test.equal((cli({ "x", "--path", tool }, user).stdout:gsub("\r", "")), "theirs\tshared\ntrue\ttheirs\n")
+end)
+
 test.it("runs the package, a file of it or a script, and hands over the arguments", function()
 	-- No `echo`: that of cmd.exe also prints the quotes around an argument.
 	const program = '"' .. assert(env.execPath()):gsub("\\", "/") .. '"'

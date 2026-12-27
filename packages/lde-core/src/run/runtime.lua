@@ -58,7 +58,7 @@ local function executeFile(file, options)
 	const source, err = readCompiledFile(place)
 	if not source then return false, err end
 	-- With the "@", errors say path:line.
-	return execute(source, "@" .. place, { [0] = place, unpack(settings.args or {}) }, settings)
+	return execute(source, "@" .. place, { [-1] = settings.luaProgram, [0] = place, unpack(settings.args or {}) }, settings)
 end
 
 ---@param code string

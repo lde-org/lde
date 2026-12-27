@@ -4,6 +4,7 @@ const fs = require("fs")
 const path = require("path")
 const process = require("process")
 
+const getLuaProgram = require("lde-core.run.lua-program")
 const isLuaProgram = require("lde-core.run.program")
 const runtime = require("lde-core.run.runtime")
 
@@ -14,6 +15,7 @@ const run = {}
 ---@field env table<string, string>?
 ---@field cwd string? # The directory of the package by default.
 ---@field profiling lde.ProfilingOptions?
+---@field project lde.Package? # Whose modules it finds after its own: a test runner loads the code of another package.
 
 --- Where the modules of a package are, for `package.path` and `package.cpath`.
 ---@param package lde.Package
@@ -31,10 +33,19 @@ end
 ---@param options lde.RunOptions
 ---@return lde.ExecuteOptions
 local function executeOptions(package, options)
-	const luaPath, luaCPath = run.getLuaPaths(package)
+	local luaPath, luaCPath = run.getLuaPaths(package)
+	local variables = options.env
+	if options.project then
+		const more, moreC = run.getLuaPaths(options.project)
+		luaPath, luaCPath = luaPath .. more, luaCPath .. moreC
+		-- What it starts belongs to that package as well. The default places are where the second ";" is.
+		variables = { LUA_PATH = luaPath .. ";", LUA_CPATH = luaCPath .. ";" }
+		for name, value in pairs(options.env or {}) do variables[name] = value end
+	end
 	return {
+		luaProgram = getLuaProgram(),
 		args = options.args,
-		env = options.env,
+		env = variables,
 		cwd = options.cwd or package:getDir(),
 		packagePath = luaPath,
 		packageCPath = luaCPath,
