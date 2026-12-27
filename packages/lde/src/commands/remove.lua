@@ -23,7 +23,6 @@ end
 return {
 	name = "remove",
 	usage = "lde remove <name>...",
-	summary = "Remove a package",
 	description = "Remove a dependency from lde.json.",
 	arguments = "<name>  Dependency key to remove",
 	run = run,

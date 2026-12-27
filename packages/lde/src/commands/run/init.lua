@@ -132,7 +132,6 @@ end
 return {
 	name = "run",
 	usage = "lde run [--target web] [<script>] [-- <args>...]",
-	summary = "Run the project, a script or a file",
 	description = "Run the project's entry point (src/init.lua or bin), a named script from lde.json, or a Lua file.",
 	arguments = "<script>  Entry point, script name, or path to a Lua file. Args after -- are passed to the script.",
 	options = {

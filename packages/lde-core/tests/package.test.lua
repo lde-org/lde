@@ -47,9 +47,10 @@ end)
 test.it("a dependency has what the lockfile found, and what only lde.json says", function()
 	const package, dir = project.create("pinned", { dependencies = {
 		followed = { git = "https://example.com/a", features = { "x" }, package = "a" },
-		fixed = { git = "https://example.com/b", commit = COMMIT },
+		fixed = { git = "https://example.com/b", commit = COMMIT }, published = { version = "^1.0.0" },
 	} })
 	const lockfile = Lockfile.new(path.join(dir, "lde.lock"), {
+		published = { path = "../published" },
 		followed = { git = "https://example.com/a", commit = ("b"):rep(40) },
 		fixed = { git = "https://example.com/b", commit = ("c"):rep(40) },
 	})
@@ -58,6 +59,7 @@ test.it("a dependency has what the lockfile found, and what only lde.json says",
 
 	const dependencies = package:getDependencies()
 	test.match(assert(dependencies.followed), { commit = ("b"):rep(40), name = "a", features = { "x" } })
+	test.equal(dependencies.published?.path, nil, "it was a directory once")
 	test.equal(dependencies.fixed?.commit, COMMIT, "a commit in lde.json is what the user wants")
 
 	lockfile:setManifestHash("2:of something else")

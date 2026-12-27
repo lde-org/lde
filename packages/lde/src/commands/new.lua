@@ -39,7 +39,6 @@ end
 return {
 	name = "new",
 	usage = "lde new [<name>] [--type <blank|library>] [--language <lua|teal>] [--name <pkg>]",
-	summary = "Create a project",
 	description = "Create a new project directory with a package skeleton. Prompts interactively for the project name, type, language, and package name; flags skip the prompts.",
 	arguments = "<name>  Project name, also used as the directory name (prompted for when omitted)",
 	options = project.options,

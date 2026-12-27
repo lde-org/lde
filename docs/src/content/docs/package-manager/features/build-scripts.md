@@ -11,13 +11,13 @@ This allows you to do things like preprocess your files, pull in and compile a C
 
 ## What a build script can do
 
-A build script is code of somebody else that runs on your machine, so lde locks it in. It has the `lde-build` API and the plain functions of Lua (`string`, `table`, `math`, `bit`, `require` for modules of the package and its dependencies). There is no `os`, `io`, `ffi`, `debug` or `load`.
+A build script is code of somebody else that runs on your machine, so lde locks it in. It has the `lde-build` API and the plain functions of Lua (`string`, `table`, `math`, `bit`, `require` for modules of the package and its dependencies). `os.getenv` is there as well. There is no other `os`, and no `io`, `ffi`, `debug` or `load`.
 
 - It can write to its output directory and `build.cacheDir`, and read its package and its dependencies. Nothing else, also not through links.
 - It downloads with `build:fetch`, over HTTPS.
-- It has 60 seconds of processor time and 512 MB of memory.
+- It has 60 seconds of processor time and 512 MB of memory. The system enforces that, so it also ends a search with a bad pattern.
 
-`build:cc`, `build:sh` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them:
+`build:cc`, `build:sh` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
 
 ```
 native wants to run the C compiler
@@ -37,7 +37,9 @@ Your own package and dependencies with a `path` are never asked for, but locked 
 
 ### Without anybody to ask
 
-In CI nobody can answer, and the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
+In CI nobody can answer. If the variable `CI` is set, as it is on GitHub and GitLab, compilers and commands are allowed without a question, as long as the system can lock them in. Downloads never need permission. Reading a variable that is set does, as it could be a secret.
+
+Where nobody can answer and this does not apply, the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
 
 ```json lde.json
 {
@@ -45,7 +47,7 @@ In CI nobody can answer, and the install fails. Say in your `lde.json` which dep
 }
 ```
 
-The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`. In GitHub Actions, `lde-org/setup-lde` does that by default.
+The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`.
 
 ### Scripts for an older lde
 
@@ -107,7 +109,5 @@ build:write("init.lua", preprocessed)
 
 Your own package, and dependencies with a `path`, are built in your project whenever their files change.
 
-A dependency that was downloaded is only built once. All your projects share the result, which is in `~/.lde/cache/builds`. It is built again if something else would come out: with another version, other features, another target or compiler, or if a variable has changed that the script reads with `build:env("NAME")`.
+A dependency that was downloaded is only built once. All your projects share the result, which is in `~/.lde/cache/builds`. It is built again if something else would come out: with another version, other features, another target or compiler, or if a variable has changed that the script has asked for.
 
-> [!TIP]
-> Write the name of the variable right into the call. lde finds it by reading the script.

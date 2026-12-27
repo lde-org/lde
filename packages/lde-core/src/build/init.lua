@@ -95,12 +95,15 @@ local function runScript(package, dest, current, isAsync, modulesDir)
 
 	-- An older lde runs this one from its source, and cannot start a worker of this kind. So nothing is locked in, but
 	-- the user is asked all the same.
-	const permission = require("lde-core.build.permission")
-	permission.require(package, getScript().findActions(package))
-	start(package, dest, false, capture -> getScript().run(package, {
-		outDir = dest, dependencies = dependencies, modulesDir = modulesDir, readable = {}, capture = capture, isAllowed = || -> true,
-		onForbidden = action -> error(action .. " is not allowed", 0),
-	}))
+	const helper = require("lde-core.build.broker").new(package, false)
+	start(package, dest, false, function(capture)
+		const isDone, err = getScript().run(package, {
+			outDir = dest, dependencies = dependencies, modulesDir = modulesDir, readable = {}, capture = capture, ask = helper.answer,
+		})
+		const refusal = helper.getRefusal()
+		return isDone and not refusal, refusal or err
+	end)
+	inputs.writeVariables(dest, helper.variables)
 	stamp.write(current)
 	return nil
 end
@@ -128,27 +131,30 @@ local function buildInto(package, dest, isAsync)
 end
 
 ---@param package lde.Package
----@param dir string # See `shared.find`.
+---@param select fun(): string # See `shared.find`.
 ---@param dest string
 ---@param isAsync boolean
 ---@return boolean hasBuilt
 ---@return lde.build.Deferred?
-local function buildShared(package, dir, dest, isAsync)
+local function buildShared(package, select, dest, isAsync)
 	-- Its stamp is written last, so a directory with one is complete.
-	const isBuilt = || -> fs.isdir(dir) and not inputs.check(package, dir).hasChanged
-	if isBuilt() then
-		link.update(dir, dest)
+	---@param dir string
+	const isBuilt = dir -> fs.isdir(dir) and not inputs.check(package, dir).hasChanged
+	const present = select()
+	if isBuilt(present) then
+		link.update(present, dest)
 		return false
 	end
 
-	const job = shared.build(dir, isBuilt, function()
+	---@param dir string
+	const job = shared.build(select, isBuilt, function(dir)
 		link.clear(dir)
 		return runScript(package, dir, inputs.check(package, dir), isAsync, path.dirname(dest))
 	end)
 	const finalize = job.finalize
 	job.finalize = function()
 		const isDone, err = finalize()
-		if isDone then link.update(dir, dest) end
+		if isDone then link.update(job.getDir(), dest) end
 		return isDone, err
 	end
 	if isAsync then
@@ -178,8 +184,8 @@ function build.run(package, destination, options)
 		return false
 	end
 
-	const place = shared.find(package, dest)
-	if place then return buildShared(package, place, dest, options?.async == true) end
+	const select = shared.find(package, dest)
+	if select then return buildShared(package, select, dest, options?.async == true) end
 
 	const held = lock(dest)
 	const isDone, hasBuilt, deferred = pcall(buildInto, package, dest, options?.async == true)

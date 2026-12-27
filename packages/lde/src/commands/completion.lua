@@ -143,6 +143,7 @@ local function optionsWith(kind, separator)
 			if option.kind == kind and not seen[option.name] then
 				seen[option.name] = true
 				names[#names + 1] = option.name
+				if option.short then names[#names + 1] = option.short end
 			end
 		end
 	end
@@ -168,7 +169,6 @@ end
 return {
 	name = "completion",
 	usage = "lde completion <bash|zsh|fish>",
-	summary = "Print completions for bash, zsh or fish",
 	description = "Print a shell completion script. Add it to your shell rc, e.g. eval \"$(lde completion bash)\".",
 	arguments = "<shell>  One of: bash, zsh, fish",
 	complete = || -> { "bash", "zsh", "fish" },

@@ -27,7 +27,6 @@ return {
 	name = "install",
 	aliases = { "i" },
 	usage = "lde install [<name>[@<version>]]",
-	summary = "Install a program from a package",
 	description = "Install the current project's dependencies, or install a tool to PATH via --git, --path, rocks:, or a git shorthand (gh:owner/repo).",
 	options = {
 		{ name = "--git", value = "url", text = "Install a tool from a git repository" },

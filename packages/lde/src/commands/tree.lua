@@ -4,7 +4,8 @@ const path = require("path")
 const errors = require("lde-core.base.error")
 const features = require("lde-core.package.features")
 const locate = require("lde-core.install.location")
-const Package = require("lde-core.package")
+const findPackage = require("lde-core.package.find")
+const packages = require("lde-core.package")
 const project = require("lde.util.project")
 
 ---@class lde.tree.Dependency
@@ -38,7 +39,10 @@ end
 local function open(pkg, dependency)
 	const dir, err = locate(pkg, dependency.name, dependency.info)
 	if not dir then return nil, err end
-	return Package.open(dir, dependency.info.rockspec)
+	const info = dependency.info
+	-- Only a repository can have several, of which one is meant. The others may have any name.
+	if info.path or info.luarocks then return packages.open(dir, info.rockspec) end
+	return findPackage(dir, info.name or dependency.name, info.rockspec)
 end
 
 --- Everything on a way from the root to one dependency.
@@ -147,7 +151,6 @@ end
 return {
 	name = "tree",
 	usage = "lde tree [--why <name>]",
-	summary = "Show which package needs which",
 	description = "Show the dependency tree. --why highlights the chain that pulls in <name> and dims the rest.",
 	options = {
 		{

@@ -2,17 +2,21 @@
 --- are here: `start` for the process that installs, `main` for the worker.
 const env = require("env")
 const fs = require("fs")
+const path = require("path")
 const process = require("process")
 
 const buildTarget = require("lde-core.base.target")
+const broker = require("lde-core.build.broker")
+const channel = require("lde-core.build.channel")
 const console = require("lde-core.base.console")
+const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
+const inputs = require("lde-core.build.inputs")
 const json = require("lde-core.base.json")
 const link = require("lde-core.build.link")
 const log = require("lde-core.build.log")
 const origin = require("lde-core.build.origin")
 const packages = require("lde-core.package")
-const permission = require("lde-core.build.permission")
 const script = require("lde-core.build.script")
 const stamp = require("lde-core.build.stamp")
 const toolchain = require("lde-core.native.toolchain")
@@ -21,7 +25,7 @@ const verbosity = require("lde-core.base.verbosity")
 const worker = {}
 
 --- What `lde __build-protocol` prints. To be increased whenever a build.lua has to run in another way.
-worker.PROTOCOL = "4"
+worker.PROTOCOL = "5"
 
 const isUsable = {} ---@type table<string, boolean>
 
@@ -55,69 +59,70 @@ local function describeFailure(package, code, dest)
 	return isOld and message .. "\nThis version was made for an older lde. Try a newer one: lde update " .. package:getName() or message
 end
 
---- How a worker ends that wanted to do something it was not allowed to. Nobody but the process that installs can ask the
---- user.
-const FORBIDDEN = { cc = 91, sh = 92 } ---@type table<string, integer>
-
 --- What a worker has to know that is not in the package. In LDE_BUILD, as JSON.
 ---@class lde.build.Request
 ---@field features table<string, string>
 ---@field modulesDir string
 ---@field dependencies table<string, string>
 ---@field readable table<string, string>
----@field allowed table<string, string>
----@field isOwn boolean # The user works on this package, and nothing is asked for.
 
 ---@param executable string
 ---@param package lde.Package
 ---@param dest string
 ---@param dependencies table<string, string>
 ---@param modulesDir string
----@param inputs lde.Stamp # Written when it is done.
+---@return process.Child
+local function spawn(executable, package, dest, dependencies, modulesDir)
+	link.clear(dest)
+	fs.mkdirAll(dest) -- A process cannot start in a directory that does not exist.
+	-- What it is locked in to has to exist by then, also if the compiler is only downloaded when it asks for it.
+	for _, dir in ipairs({ path.join(dirs.getUserDir(), "luajit"), dirs.getWasmDir() }) do fs.mkdirAll(dir) end
+	const request = {
+		readable = script.getReadable(dependencies, modulesDir, origin.of(package) == nil),
+		features = package:getFeatures(), dependencies = dependencies, modulesDir = modulesDir,
+	}
+	const child, err = process.spawn(executable, { "__build-pkg", package:getDir(), dest, toolchain.getTargetKey() }, {
+		keepsStdin = true, stdout = "pipe", stderr = "inherit", cwd = dest,
+		env = { LDE_BUILD = json.encode(request), LDE_VERBOSE = verbosity.isVerbose and "1" or "" },
+	})
+	if not child then
+		errors.raise("Failed to spawn build worker for '" .. package:getName() .. "': " .. (err or "spawn failed"))
+	end ---@cast child -nil
+	return child
+end
+
+---@param executable string
+---@param package lde.Package
+---@param dest string
+---@param dependencies table<string, string>
+---@param modulesDir string
+---@param current lde.Stamp # Written when it is done.
 ---@return lde.build.Deferred
-function worker.start(executable, package, dest, dependencies, modulesDir, inputs)
-	const actions = script.findActions(package)
-	permission.require(package, actions)
-
-	---@return process.Child
-	local function start()
-		link.clear(dest)
-		fs.mkdirAll(dest) -- A process cannot start in a directory that does not exist.
-		const isOwn = origin.of(package) == nil
-		const request = {
-			readable = script.getReadable(dependencies, modulesDir, isOwn),
-			features = package:getFeatures(), dependencies = dependencies, modulesDir = modulesDir, allowed = actions, isOwn = isOwn,
-		}
-		const child, err = process.spawn(executable, { "__build-pkg", package:getDir(), dest, toolchain.getTargetKey() }, {
-			stdout = "inherit", stderr = "inherit", cwd = dest,
-			env = { LDE_BUILD = json.encode(request), LDE_VERBOSE = verbosity.isVerbose and "1" or "" },
-		})
-		if not child then
-			errors.raise("Failed to spawn build worker for '" .. package:getName() .. "': " .. (err or "spawn failed"))
-		end ---@cast child -nil
-		return child
-	end
-
-	local child = start()
+function worker.start(executable, package, dest, dependencies, modulesDir, current)
+	const child = spawn(executable, package, dest, dependencies, modulesDir)
+	const helper = broker.new(package, true)
 	return {
 		poll = function()
 			const code = child:poll()
-			if code == nil then return nil end
-			for action, exitCode in pairs(FORBIDDEN) do
-				if code == exitCode then
-					permission.require(package, { action })
-					actions[#actions + 1] = action
-					child = start()
-					return nil
-				end
+			if code ~= nil then return true end
+			const need = channel.receive(child)
+			if not need then return nil end
+			const isAnswered, value = pcall(helper.answer, need)
+			if isAnswered then
+				channel.reply(child, value --[[@as string?]])
+				return nil
 			end
+			child:kill(true)
 			return true
 		end,
 		finalize = function()
 			const code = child:wait()
+			const refusal = helper.getRefusal()
+			if refusal then return nil, refusal end
 			if code ~= 0 then return nil, describeFailure(package, code, dest) end
 			fs.delete(log.pathFor(dest))
-			stamp.write(inputs)
+			inputs.writeVariables(dest, helper.variables)
+			stamp.write(current)
 			return true
 		end,
 	}
@@ -147,15 +152,11 @@ local function build(packageDir, outputDir, targetName, capture)
 
 	const package = assert(packages.open(packageDir))
 	package:setFeatures(toList(request.features))
-	const isAllowed = {} ---@type table<string, true>
-	for _, action in ipairs(toList(request.allowed)) do isAllowed[action] = true end
 	-- It has to exist before this process is locked in, which cannot make files there any more.
 	fs.write(log.pathFor(outputDir), "")
 	const isDone, err = script.run(package, {
 		outDir = outputDir, dependencies = request.dependencies, modulesDir = request.modulesDir,
-		readable = toList(request.readable), capture = capture, executable = env.execPath(),
-		isAllowed = action -> request.isOwn or isAllowed[action] == true,
-		onForbidden = function(action) os.exit(FORBIDDEN[action] or 1) end,
+		readable = request.readable, capture = capture, executable = env.execPath(), ask = channel.ask,
 	})
 	if not isDone then error(err or "build failed", 0) end
 end

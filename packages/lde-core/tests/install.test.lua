@@ -132,6 +132,75 @@ test.it("each package means its own directory with a path, also when it is in th
 	test.truthy(hasInstalled(dir, "shared"))
 end)
 
+test.it("a package with a path may ask for something else, and the lockfile does not hold it back", function()
+	const source = project.write("moving", { ["lde.json"] = { name = "moving", version = "0.1.0" }, ["src/init.lua"] = "return 1" })
+	const first = repository(source)
+	const middle = project.write("middle", { ["src/init.lua"] = "" })
+	---@param commit string?
+	---@param extra table<string, unknown>?
+	local function ask(commit, extra)
+		fs.write(path.join(middle, "lde.json"), json.encode({
+			name = "middle", version = "0.1.0", dependencies = { moving = { git = source, commit = commit } }, devDependencies = extra,
+		}))
+	end
+	ask(nil)
+	const package, dir = project.create("holding", { dependencies = { middle = { path = "../middle" } } })
+	install.dependencies(package)
+	fs.write(path.join(source, "src", "init.lua"), "return 2")
+	const second = repository(source)
+
+	ask(nil, { something = { path = "../nowhere" } })
+	install.dependencies(package)
+	test.equal(readLock(dir).moving?.commit, first, "what only its own tests need changes nothing")
+
+	fs.write(path.join(middle, "lde.json"), json.encode({
+		name = "middle", version = "0.1.0", dependencies = { moving = { git = source, features = { "more" } } },
+	}))
+	test.falsy(pcall(install.dependencies, package, { isLocked = true }), "--locked says that it is outdated")
+	install.dependencies(package)
+	test.equal(readLock(dir).moving?.commit, second)
+end)
+
+test.it("a package of the registry stays the same one when its repository moves", function()
+	const registry = require("lde-core.fetch.registry")
+	const versions, places = {}, {} ---@type table<string, { commit: string, git: string }>, string[]
+	for index, version in ipairs({ "0.1.0", "0.1.1" }) do
+		const dir = project.write("place" .. index, { ["lde.json"] = { name = "moved", version = version }, ["src/init.lua"] = "return " .. index })
+		places[index], versions[version] = dir, { commit = repository(dir), git = dir }
+	end
+	const realSync, realLookup = registry.syncRegistry, registry.lookupRegistryPackage
+	registry.syncRegistry = || -> nil
+	registry.lookupRegistryPackage = || -> { name = "moved", git = places[1], versions = versions } --[[@as unknown]] --[[@as lde.Portfile]]
+	project.create("old-user", { dependencies = { moved = { version = "0.1.0" } } })
+	const package, dir = project.create("new-user", { dependencies = { moved = { version = "0.1.1" }, ["old-user"] = { path = "../old-user" } } })
+	const isDone, err = pcall(install.dependencies, package)
+	registry.syncRegistry, registry.lookupRegistryPackage = realSync, realLookup
+	test.truthy(isDone, isDone and "" or errors.message(err))
+	test.equal(readLock(dir).moved?.git, places[2], "what the project asks for itself counts")
+end)
+
+test.it("installs again what was deleted from the cache", function()
+	project.create("deep", { dependencies = { deeper = { path = "../deeper" } } })
+	project.create("deeper")
+	const package, dir = project.create("cleared", { dependencies = { deep = { path = "../deep" } } })
+	install.dependencies(package)
+	test.truthy(install.dependencies(package).isCached)
+	fs.delete(path.join(dir, "target", "deeper"))
+	install.dependencies(package)
+	test.truthy(hasInstalled(dir, "deeper"))
+end)
+
+test.it("what a build.lua requires can require its own dependencies", function()
+	project.create("deepest", {}, { ["src/init.lua"] = "return 'deepest'" })
+	project.create("between", { dependencies = { deepest = { path = "../deepest" } } }, { ["src/init.lua"] = "return require('deepest') .. ' and between'" })
+	project.create("generated", { dependencies = { between = { path = "../between" } } }, {
+		["build.lua"] = "require('lde-build'):write('init.lua', 'return ' .. string.format('%q', require('between')))",
+	})
+	const package, dir = project.create("generating", { dependencies = { generated = { path = "../generated" } } })
+	install.dependencies(package)
+	test.equal(fs.read(path.join(dir, "target", "generated", "init.lua")), 'return "deepest and between"')
+end)
+
 test.it("optional dependencies are only there if a feature needs them", function()
 	for _, name in ipairs({ "linux-only", "android-only", "extra" }) do project.create(name) end
 	project.create("choosing", {

@@ -43,11 +43,18 @@ function sandbox.isSupported() return getBackend() ~= nil end
 ---@return boolean
 function sandbox.isOffline() return getBackend()?.isOffline == true end
 
+--- Limits the processor time of this process, and its priority. The system enforces it, so it also ends a single call
+--- which never returns, like a search with a bad pattern.
+function sandbox.limit()
+	const backend = getBackend()
+	if backend and backend.limit then return backend.limit() end
+	if jit.os ~= "Windows" then require("lde-core.sandbox.posix").limitWorker() end
+end
+
 --- Locks this process in, as far as the system can do that to one which runs already.
 ---@param policy lde.sandbox.Policy
 function sandbox.restrict(policy)
 	const backend = getBackend()
-	if backend and backend.limit then backend.limit() end
 	if backend and backend.restrict then backend.restrict(policy) end
 end
 

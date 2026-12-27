@@ -15,6 +15,7 @@ const sources = require("lde-core.install.source")
 ---@field alias string # Its name in target/, and for `require`.
 ---@field entry lde.Dependency # With the features everybody asks for.
 ---@field source lde.install.Source
+---@field registryName string? # In the registry, if that is where it is from.
 ---@field isWanted boolean # Not if it is optional, and no feature turns it on. Then it is only in the lockfile.
 ---@field state "loading" | "waiting" | "building" | "done"
 ---@field dependencies table<string, lde.Dependency>? # As soon as they are known.
@@ -100,18 +101,22 @@ function Graph:add(alias, entry, baseDir, isWanted)
 	if self.isLocked and not entry.path and (not locked or entry.commit and entry.commit ~= locked.commit) then
 		errors.raise("Lockfile is out of date: '" .. alias .. "' is not pinned. Run `lde sync` to update it.")
 	end
+	const isFromRegistry = entry.version and not (entry.path or entry.git or entry.archive or entry.luarocks)
+	const registryName = isFromRegistry and (entry.name or alias) or nil
 	entry = pin(entry, locked)
 	const source = sources.create(alias, entry, baseDir)
 
 	const known = self.byAlias[alias]
 	if not known then
-		const node = { alias = alias, entry = entry, source = source, isWanted = isWanted, state = "loading" } ---@type lde.install.Node
+		const node = { alias = alias, entry = entry, source = source, registryName = registryName, isWanted = isWanted, state = "loading" } ---@type lde.install.Node
 		self.byAlias[alias] = node
 		table.insert(self.nodes, node)
 		return node
 	end
 
-	if known.source.key ~= source.key and not (known.source.satisfies and known.source:satisfies(entry)) then
+	-- A package of the registry stays the same one when its repository moves.
+	const isSame = known.source.key == source.key or registryName ~= nil and known.registryName == registryName
+	if not isSame and not (known.source.satisfies and known.source:satisfies(entry)) then
 		errors.raise("Conflicting sources for dependency '" .. alias .. "':\n  " .. known.source.key .. "\n  " .. source.key)
 	end
 	if not isWanted then return nil end

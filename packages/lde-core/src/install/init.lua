@@ -73,11 +73,19 @@ end
 ---@param known lde.Lockfile?
 ---@param nodes lde.install.Node[]
 local function writeLockfile(package, known, nodes)
-	const entries = {} ---@type table<string, lde.Dependency>
+	const entries, dirsWithPath = {}, {} ---@type table<string, lde.Dependency>, string[]
 	for alias, entry in pairs(known and known:getDependencies() or {}) do entries[alias] = entry end
-	for _, node in ipairs(nodes) do entries[node.alias] = lockEntry(node) end
+	for relative in pairs(known?.raw.paths or {}) do
+		dirsWithPath[#dirsWithPath + 1] = path.resolve(package:getDir(), path.normalize(relative))
+	end
+	for _, node in ipairs(nodes) do
+		entries[node.alias] = lockEntry(node)
+		const found = node.entry.path and node.package
+		if found and not dirs.isShared(found:getDir()) then dirsWithPath[#dirsWithPath + 1] = found:getDir() end
+	end
 	const lockfile = Lockfile.new(package:getLockfilePath(), entries)
 	lockfile:setManifestHash(Lockfile.manifestHash(package:readConfig()))
+	lockfile:setPaths(dirsWithPath)
 	lockfile:save()
 end
 

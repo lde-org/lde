@@ -19,6 +19,8 @@ This file is generated upon installs and stores all information needed by lde to
 > [!WARNING]
 > Explicit pins in `lde.json`, ie `commit` for git deps, win over the lockfile.
 
+If you change the dependencies in `lde.json`, or in that of a package you use by its `path`, the next install writes the lockfile again.
+
 ### Updating
 
 You can update the lockfile by running an `lde sync`.

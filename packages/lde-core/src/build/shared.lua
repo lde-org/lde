@@ -15,7 +15,7 @@ const toolchain = require("lde-core.native.toolchain")
 const shared = {}
 
 --- To be increased when a build.lua makes something else of the same inputs than before.
-const VERSION = "2"
+const VERSION = "3"
 
 --- What compilers and build tools read by themselves.
 const VARIABLES = {
@@ -41,10 +41,11 @@ local function describeDependencies(package, modulesDir)
 	return found
 end
 
---- The directory a package is built in, whose name says all that the build depends on.
+--- Finds the directory a package is built in, whose name says all that the build depends on. That may be another one
+--- after somebody else has built it, as only then it is known which variables matter.
 ---@param package lde.Package
 ---@param dest string # Where the project wants it.
----@return string? # nil if it cannot be shared.
+---@return (fun(): string)? # nil if it cannot be shared.
 function shared.find(package, dest)
 	-- A rock is built as its rockspec says, whatever else is in it.
 	if package.rock or not package:hasBuildScript() or not dirs.isShared(package:getDir()) then return nil end
@@ -54,30 +55,52 @@ function shared.find(package, dest)
 	const flags = {} ---@type string[]
 	for index, flag in ipairs(package:getFeatures()) do flags[index] = flag end
 	table.sort(flags)
-	const parts = { VERSION, package:getDir(), inputs.getKey(package), compiler.describe(toolchain.getCCBin()),
+	const parts = { VERSION, package:getDir(), toolchain.getTargetKey(), compiler.describe(toolchain.getCCBin()),
 		table.concat(flags, ","), table.concat(dependencies, "\n") }
 	for _, name in ipairs(VARIABLES) do parts[#parts + 1] = name .. "=" .. (env.var(name) or "") end
-	return path.join(dirs.getBuildsDir(), dirs.sanitize(package:getName()) .. "-" .. util.hash(table.concat(parts, "\n\n")))
+
+	const base, name = table.concat(parts, "\n\n"), dirs.sanitize(package:getName())
+	return function()
+		local key = base
+		while true do
+			const dir = path.join(dirs.getBuildsDir(), name .. "-" .. util.hash(key))
+			-- One for other values is still used by other projects, so this one goes next to it.
+			const changed = inputs.findChangedVariables(dir)
+			if not changed then return dir end
+			key ..= "\n\n" .. changed
+		end
+	end
 end
+
+---@class lde.build.SharedJob: lde.build.Deferred
+---@field getDir fun(): string # Where it is, once it is done.
 
 --- Builds in the shared directory, or waits for another process which does. That never blocks: this one may have
 --- builds of its own which the other one waits for.
----@param dir string
----@param isBuilt fun(): boolean
----@param start fun(): lde.build.Deferred? # Raises an error if it fails.
----@return lde.build.Deferred
-function shared.build(dir, isBuilt, start)
+---@param select fun(): string
+---@param isBuilt fun(dir: string): boolean
+---@param start fun(dir: string): lde.build.Deferred? # Raises an error if it fails.
+---@return lde.build.SharedJob
+function shared.build(select, isBuilt, start)
 	local held, job, failure ---@type fs.Lock?, lde.build.Deferred?, unknown
-	local hasStarted = false
+	local hasStarted, dir = false, select()
 	fs.mkdirAll(path.dirname(dir))
 	return {
+		getDir = || -> dir,
 		poll = function()
 			if not hasStarted then
 				held = held or fs.lock(dir, { timeout = 0 })
 				if not held then return nil end
+				const chosen = select()
+				if chosen ~= dir then
+					-- Who had the lock has built it for other variables.
+					held:unlock()
+					held, dir = nil, chosen
+					return nil
+				end
 				hasStarted = true
-				if isBuilt() then return true end
-				const isStarted, result = pcall(start)
+				if isBuilt(dir) then return true end
+				const isStarted, result = pcall(start, dir)
 				if isStarted then job = result else failure = result end
 			end
 			return not job or job.poll()

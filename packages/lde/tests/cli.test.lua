@@ -33,13 +33,17 @@ test.it("every command has help, which `lde help` lists", function()
 	for _, name in ipairs(list.names()) do
 		const command = list.get(name)
 		test.equal(command.name, name)
-		test.includes(overview, command.summary)
+	end
+	for _, group in ipairs(list.groups) do
+		for _, command in ipairs(group.commands) do test.includes(overview, command.summary) end
 	end
 	const help = succeed({ "add", "--help" })
 	test.includes(help, "lde add <name>")
 	test.includes(help, "--branch")
 	test.equal(succeed({ "help", "add" }), help)
 	test.includes(succeed({ "help", "i" }), "lde install")
+	test.includes(succeed({ "help", "options" }), "-C, --cwd <dir>")
+	test.includes(succeed({ "compile", "--target", "list" }), "windows-x86-64\n")
 end)
 
 test.it("shows the version", function()

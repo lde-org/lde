@@ -26,7 +26,7 @@ end
 local function findOption(available, name)
 	for _, group in ipairs(available) do
 		for _, option in ipairs(group) do
-			if option.name == name then return option end
+			if option.name == name or option.short == name then return option end
 		end
 	end
 	return nil
@@ -65,7 +65,10 @@ local function complete(words)
 	elseif current:sub(1, 1) == "-" then
 		const names = {} ---@type string[]
 		for _, group in ipairs(available) do
-			for _, option in ipairs(group) do names[#names + 1] = option.name end
+			for _, option in ipairs(group) do
+				names[#names + 1] = option.name
+				if option.short then names[#names + 1] = option.short end
+			end
 		end
 		offer(names, current)
 	elseif command then

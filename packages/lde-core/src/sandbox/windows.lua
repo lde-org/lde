@@ -128,7 +128,7 @@ local function makeJob(seconds, flags)
 end
 
 --- For the build script itself. What it starts has limits of its own.
-function windows.limit() ffi.C.lde_sandbox_joinJob(makeJob(3 * 60, LEAVES_CHILDREN_OUT), ffi.C.lde_sandbox_self()) end
+function windows.limit() ffi.C.lde_sandbox_joinJob(makeJob(60, LEAVES_CHILDREN_OUT), ffi.C.lde_sandbox_self()) end
 
 ---@param policy lde.sandbox.Policy
 ---@param program string

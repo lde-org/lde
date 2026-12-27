@@ -78,7 +78,6 @@ end
 return {
 	name = "repl",
 	usage = "lde repl",
-	summary = "Try out Lua interactively",
 	description = "Start an interactive LuaJIT REPL in the project context.",
 	run = run,
 }

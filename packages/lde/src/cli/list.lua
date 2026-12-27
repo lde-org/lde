@@ -4,7 +4,8 @@ const errors = require("lde-core.base.error")
 const suggest = require("lde.util.suggest")
 
 ---@class lde.CommandOption
----@field name string # "--git", or "-C"
+---@field name string # "--git", or "-e"
+---@field short string? # Another name for it: "-C".
 ---@field value string? # What comes after it: "url".
 ---@field text string
 ---@field kind ("directory" | "file")? # What a shell offers as the value.
@@ -15,24 +16,59 @@ const suggest = require("lde.util.suggest")
 ---@field name string
 ---@field aliases string[]? # Also to be listed in ALIASES below.
 ---@field usage string
----@field summary string # For the overview, so a few words.
 ---@field description string
 ---@field arguments string?
 ---@field options lde.CommandOption[]?
 ---@field complete (fun(current: string): string[])? # What the arguments may be. By default a shell offers files.
 ---@field run fun(args: clap.Args)
 
+---@class lde.CommandGroup
+---@field title string
+---@field commands { name: string, summary: string }[]
+
 const list = {}
 
---- In the order of the overview.
+--- In the order of the overview. What it says about each command is here, and not in the file of the command: `lde` alone
+--- would have to load all of them for it.
+---@type lde.CommandGroup[]
 list.groups = {
-	{ title = "Run", commands = { "run", "test", "x", "repl" } },
-	{ title = "Projects", commands = { "new", "init" } },
-	{ title = "Dependencies", commands = { "add", "remove", "sync", "update", "outdated", "tree", "search" } },
-	{ title = "Build", commands = { "compile", "bundle", "bloat" } },
-	{ title = "Publish", commands = { "publish", "login", "logout" } },
-	{ title = "Tools and lde itself", commands = { "install", "uninstall", "upgrade", "completion", "help" } },
-} ---@type { title: string, commands: string[] }[]
+	{ title = "Run", commands = {
+		{ name = "run", summary = "Run the project, a script or a file" },
+		{ name = "test", summary = "Run the tests" },
+		{ name = "x", summary = "Run a package without installing it" },
+		{ name = "repl", summary = "Try out Lua interactively" },
+	} },
+	{ title = "Projects", commands = {
+		{ name = "new", summary = "Create a project" },
+		{ name = "init", summary = "Make this directory a project" },
+	} },
+	{ title = "Dependencies", commands = {
+		{ name = "add", summary = "Add a package: json, rocks:lpeg, gh:owner/repo" },
+		{ name = "remove", summary = "Remove a package" },
+		{ name = "sync", summary = "Install what lde.json asks for" },
+		{ name = "update", summary = "Move to newer versions" },
+		{ name = "outdated", summary = "Show what has a newer version" },
+		{ name = "tree", summary = "Show which package needs which" },
+		{ name = "search", summary = "Find packages" },
+	} },
+	{ title = "Build", commands = {
+		{ name = "compile", summary = "Make an executable, an app or a web page" },
+		{ name = "bundle", summary = "Make one Lua file" },
+		{ name = "bloat", summary = "Show what takes the space" },
+	} },
+	{ title = "Publish", commands = {
+		{ name = "publish", summary = "Publish this package to the registry" },
+		{ name = "login", summary = "Log in to GitHub" },
+		{ name = "logout", summary = "Log out of GitHub" },
+	} },
+	{ title = "Tools and lde itself", commands = {
+		{ name = "install", summary = "Install a program from a package" },
+		{ name = "uninstall", summary = "Remove a program" },
+		{ name = "upgrade", summary = "Upgrade lde" },
+		{ name = "completion", summary = "Print completions for bash, zsh or fish" },
+		{ name = "help", summary = "Show how to use a command" },
+	} },
+}
 
 const ALIASES = { i = "install" } ---@type table<string, string>
 
@@ -41,7 +77,7 @@ const FILES = { init = "initialize" } ---@type table<string, string>
 
 const known = {} ---@type table<string, true>
 for _, group in ipairs(list.groups) do
-	for _, name in ipairs(group.commands) do known[name] = true end
+	for _, command in ipairs(group.commands) do known[command.name] = true end
 end
 
 --- The names of all commands, sorted.

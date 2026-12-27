@@ -34,7 +34,7 @@ local function limit(resource, value, maximum) ffi.C.lde_sandbox_setrlimit(resou
 --- For the build script itself. Its own checks do not see a single slow function, like a search with a bad pattern.
 function posix.limitWorker()
 	ffi.C.lde_sandbox_nice(NICENESS)
-	limit(CPU_TIME, 3 * 60, 60 * 60)
+	limit(CPU_TIME, 60, 60 * 60)
 end
 
 --- For compilers and tools. They need a lot, but not without an end.

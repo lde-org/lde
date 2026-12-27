@@ -38,7 +38,6 @@ end
 return {
 	name = "x",
 	usage = "lde x <name>[@<version>] [--offline] [args...]",
-	summary = "Run a package without installing it",
 	description = "Run a package from the registry, a git repo, or a local path without adding it as a dependency.",
 	arguments = "<name>  Registry name, rocks:<name>, or a git shorthand (gh:owner/repo, gh:<pkg>@owner/repo for a monorepo package, github:owner/repo, codeberg:owner/repo, gitlab:owner/repo)",
 	options = {

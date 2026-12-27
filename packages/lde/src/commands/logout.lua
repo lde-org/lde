@@ -15,7 +15,6 @@ end
 return {
 	name = "logout",
 	usage = "lde logout",
-	summary = "Log out of GitHub",
 	description = "Remove the stored GitHub session.",
 	run = run,
 }

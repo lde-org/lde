@@ -5,6 +5,7 @@ const ansi = require("ansi")
 const fs = require("fs")
 const path = require("path")
 
+const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
 const json = require("lde-core.base.json")
 const tcp = require("lde.web.tcp")
@@ -29,11 +30,43 @@ const PAGE_SCRIPT = [[
 (() => {
   const queue = [];
   let sending = false;
+  // An app which failed shows the bare error. The server knows the source, so it can say more.
+  const showFailure = (failure) => {
+    const box = document.getElementById('error');
+    if (!box || box.textContent !== failure.raw) return;
+    box.textContent = '';
+    box.style.cssText = 'position:fixed;inset:0;margin:0;padding:clamp(16px,5vw,56px);overflow:auto;z-index:9999;' +
+      'font:15px/1.6 ui-monospace,monospace;color:#d6d6e4;background:#0b0b14';
+    const add = (text, style, parent = box, tag = 'div') => {
+      if (!text) return;
+      const element = document.createElement(tag);
+      element.textContent = text;
+      element.style.cssText = 'max-width:860px;white-space:pre-wrap;overflow-wrap:anywhere;' + style;
+      parent.append(element);
+      return element;
+    };
+    add('Error', 'color:#ff8b8b');
+    add(failure.message, 'margin-top:6px;font-size:20px;color:#fff');
+    add(failure.place, 'margin-top:20px;color:#8a8aa3');
+    const code = failure.snippet && add(' ', 'margin-top:8px;padding:12px 0;overflow-x:auto;background:#14141f;border-radius:8px');
+    if (code) {
+      code.textContent = '';
+      for (const line of failure.snippet.trimEnd().split('\n')) {
+        add(line, 'max-width:none;width:max-content;min-width:100%;box-sizing:border-box;padding:0 16px;white-space:pre' +
+          (/^ *│ *\^+$/.test(line) ? ';color:#ff8b8b' : ''), code);
+      }
+    }
+    add(failure.hint && 'hint: ' + failure.hint, 'margin-top:20px;color:#7fd4e8');
+    add(failure.trace, 'margin-top:28px;font-size:13px;color:#8a8aa3');
+  };
   const send = async () => {
     if (sending) return;
     sending = true;
     while (queue.length) {
-      try { await fetch('/.lde/print', { method: 'POST', body: JSON.stringify(queue.splice(0)) }); } catch (_) {}
+      try {
+        const answer = await fetch('/.lde/print', { method: 'POST', body: JSON.stringify(queue.splice(0)) });
+        for (const failure of await answer.json()) showFailure(failure);
+      } catch (_) {}
     }
     sending = false;
   };
@@ -72,12 +105,12 @@ const PAGE_SCRIPT = [[
 ---@field port integer
 ---@field isExact boolean # Whether the user named the port.
 ---@field dir string # With the files of the app.
----@field describe (fun(message: string): string)? # Puts the names of source files in an error message.
+---@field describe fun(message: string): lde.ErrorDescription # Finds the source of an error.
 
 ---@class lde.web.Server
 ---@field port integer
 ---@field private dir string
----@field private describe (fun(message: string): string)?
+---@field private describe fun(message: string): lde.ErrorDescription
 ---@field private failure string? # Why there is no app of the last change.
 ---@field private listener lde.tcp.Handle
 ---@field private connections lde.web.Connection[]
@@ -117,19 +150,38 @@ local function respond(handle, status, contentType, body, isHead)
 	tcp.close(handle)
 end
 
+---@param failure lde.ErrorDescription
+local function printFailure(failure)
+	io.stderr:write(failure.snippet or "")
+	console.error(failure.message)
+	if failure.place then io.stderr:write("  at ", failure.place, "\n") end
+	if failure.hint then console.hint(failure.hint) end
+	if failure.trace then io.stderr:write(ansi.colorize("gray", failure.trace), "\n") end
+end
+
 --- Prints what the app printed, in the colors of the browser's console.
 ---@private
 ---@param body string
+---@return table<string, unknown>[] failures # What the page can show about its errors.
 function Server:printMessages(body)
+	const failures = {} ---@type table<string, unknown>[]
 	for _, message in ipairs(json.decode(body) or {}) do
 		---@cast message { [1]: "log"|"warn"|"error", [2]: string }
-		const kind = message[1]
-		local text = tostring(message[2])
-		if kind == "error" and self.describe then text = self.describe(text) end
+		const kind, text = message[1], tostring(message[2])
+		const failure = kind == "error" and self.describe(text)
 		const out = kind == "log" and io.stdout or io.stderr
-		out:write(kind == "log" and text or ansi.colorize(kind == "error" and "red" or "yellow", text), "\n")
+		if failure and (failure.place or failure.trace or failure.hint) then
+			printFailure(failure)
+			failures[#failures + 1] = {
+				raw = text, message = failure.message, place = failure.place, hint = failure.hint, trace = failure.trace,
+				snippet = failure.snippet and ansi.strip(failure.snippet),
+			}
+		else
+			out:write(kind == "log" and text or ansi.colorize(kind == "error" and "red" or "yellow", text), "\n")
+		end
 		out:flush()
 	end
+	return failures
 end
 
 ---@private
@@ -161,8 +213,7 @@ end
 ---@param body string
 function Server:answer(handle, method, target, body)
 	if target == "/.lde/print" and method == "POST" then
-		self:printMessages(body)
-		respond(handle, "200 OK")
+		respond(handle, "200 OK", "application/json", json.encode(self:printMessages(body)))
 	elseif target == "/.lde/events" then
 		self:addPage(handle)
 	elseif method == "GET" or method == "HEAD" then

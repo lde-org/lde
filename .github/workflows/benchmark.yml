@@ -18,11 +18,9 @@ jobs:
 
       - name: Install benchmark environment
         run: |
+          # Without the development files, Lux compiles Lua each time.
           sudo apt-get update
           sudo apt-get install -y luarocks lua5.1 liblua5.1-0-dev pkg-config
-
-          # Lux needs this apparently
-          sudo ln -sf /usr/bin/lua5.1 /usr/local/bin/lua
 
       - name: Install lux
         run: |

@@ -47,7 +47,7 @@ export default function BenchmarkChart() {
 		<div ref={ref} class="bg-gray-900">
 			{/* Header with tabs */}
 			<div class="flex items-center justify-between px-4 sm:px-6 pt-5 pb-0 border-b border-black/8 dark:border-white/8">
-				<div class="flex gap-0.5 sm:gap-1">
+				<div class="flex gap-0.5 sm:gap-1 overflow-x-auto">
 					{BENCHMARKS.map((b, i) => (
 						<button
 							key={i}
@@ -75,13 +75,13 @@ export default function BenchmarkChart() {
 
 			{/* Chart body */}
 			<div class="p-6 space-y-5 ">
-				{sorted.map((r, rank) => {
+				{sorted.map((r) => {
 					const c = COLORS[r.tool] ?? COLORS.lx;
 					const pct = (r.time / max) * 100;
 					const duration = Math.max(r.time * 1000, 150);
 					const multiplier = r.time / fastest.time;
 					const isLde = r.tool === "lde";
-					const isFastest = rank === 0;
+					const isFastest = r.time === fastest.time;
 					const playing = phase === "playing";
 
 					return (
@@ -138,7 +138,7 @@ export default function BenchmarkChart() {
 			<div class="px-6 py-3 border-t border-black/8 dark:border-white/8 flex items-center justify-between gap-2 text-xs text-black/30 dark:text-white/60">
 				<div class="flex items-center gap-2">
 					<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-					Linux x86-64 · AMD EPYC 7763 · 4 cores · avg of 5 runs · latest versions
+					Ubuntu 22.04 · Intel i7-9700F · 8 cores · median · empty caches the first time
 				</div>
 				<a
 					href="https://github.com/lde-org/lde/tree/master/tools/benchmarks"

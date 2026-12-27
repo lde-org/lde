@@ -6,7 +6,7 @@ const path = require("path")
 const compile = require("lde-core.compile")
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
-const moduleHint = require("lde.util.module-hint")
+const errorsnippet = require("lde.util.errorsnippet")
 const Server = require("lde.web.server")
 
 const DEFAULT_PORT = 8080
@@ -23,16 +23,22 @@ end
 --- The app has its modules as <name>/X.lua. The user has them as src/X.lua.
 ---@param pkg lde.Package
 ---@param message string
----@return string
+---@return lde.ErrorDescription
 local function describeError(pkg, message)
 	const prefix = pkg:getName() .. "/"
-	const hint = moduleHint(message, pkg:getDir())
 	const described = message:gsub("%f[%w_%-./]%.?/?([%w_%-./]+%.lua):", function(file)
 		if file:sub(1, #prefix) ~= prefix then return nil end
 		const relative = file:sub(#prefix + 1)
 		return fs.exists(path.join(pkg:getSrcDir(), relative)) and path.join("src", relative) .. ":" or nil
 	end)
-	return hint and described .. "\nhint: " .. hint or described
+	const failure = errorsnippet.describe(described, { dir = pkg:getDir(), pkg = pkg })
+	-- The page gets the answer, and any script in it can send a message which names another file.
+	const place = failure.place and path.normalize(failure.place) or nil
+	if place and (path.isAbsolute(place) or place:sub(1, 2) == "..") then
+		-- The column says something about the text of the line, too.
+		failure.snippet, failure.place = nil, place:match("^.-:%d+")
+	end
+	return failure
 end
 
 --- Watches the sources of the app and of the packages next to it.
@@ -85,7 +91,7 @@ local function runApp(pkg, options)
 		for _, watcher in ipairs(watchers) do watcher.poll() end
 	end
 
-	console.success("Running at " .. ansi.colorize("cyan", "http://localhost:" .. server.port),
+	console.success("Running at " .. ansi.colorize("brightBlue", "http://localhost:" .. server.port),
 		#watchers > 0 and "watching for changes" or nil)
 	while true do
 		io.stdout:flush()

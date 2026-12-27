@@ -21,7 +21,7 @@ const GLOBALS = {
 
 --- What to use instead of something that is missing.
 const INSTEAD = { ---@type table<string, string>
-	os = "build:env(name), build:sh(command)", io = "build:read(file), build:write(file, text), build:sh(command)",
+	os = "os.getenv(name), build:sh(command)", io = "build:read(file), build:write(file, text), build:sh(command)",
 	package = "require", loadstring = "require", load = "require", dofile = "require", loadfile = "require",
 	debug = "build.packageDir", ffi = "build:lua(file)",
 }
@@ -74,7 +74,7 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 		build[name] = function(_, ...) return method(...) end
 	end
 
-	const made = build --[[@as unknown]] --[[@as { scan: (fun(self: unknown, rel: string, glob: string?): string), cc: (fun(self: unknown, ...: string): string, string) }]]
+	const made = build --[[@as unknown]] --[[@as { scan: (fun(self: unknown, rel: string, glob: string?): string), cc: (fun(self: unknown, ...: string): string, string), env: (fun(self: unknown, name: string): string?) }]]
 	const scan, cc = made.scan, made.cc
 	---@param rel string
 	---@param glob string?
@@ -102,6 +102,14 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 		show(table.concat(parts, "\t"))
 	end
 
+	---@param key unknown
+	local function missingOfOs(_, key) error("a build.lua has no `os." .. tostring(key) .. "`. Use " .. tostring(instead("os")), 2) end
+	env.os = setmetatable({
+		---@param name string
+		---@return string?
+		getenv = name -> made.env(build, name),
+	}, { __index = missingOfOs, __metatable = false })
+
 	---@param code string
 	---@param name string
 	local function compile(code, name)
@@ -109,7 +117,7 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 		if not chunk then error(err, 0) end
 		return chunk
 	end
-	const loaded = { ["lde-build"] = build, ["lpm-build"] = build, bit = bit, jit = env.jit, string = text, table = table, math = math } ---@type table<string, unknown>
+	const loaded = { ["lde-build"] = build, ["lpm-build"] = build, bit = bit, jit = env.jit, string = text, table = table, math = math, os = env.os } ---@type table<string, unknown>
 	---@param name string
 	env.require = function(name)
 		if loaded[name] ~= nil then return loaded[name] end

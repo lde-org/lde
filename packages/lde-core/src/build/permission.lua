@@ -2,6 +2,7 @@
 ---
 --- The answers are in a file which no build can write to, as each of them is locked in. What an answer is for is said
 --- by `origin`, not by the package.
+const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
@@ -95,10 +96,30 @@ end
 ---@return string
 local function clean(text) return (text:gsub("[^\32-\126]", "?"):sub(1, 200)) end
 
+--- GitHub, GitLab and all others set this.
+---@return boolean
+local function isCI()
+	const value = env.var("CI")
+	return value ~= nil and value ~= "" and value ~= "false" and value ~= "0"
+end
+
+--- In CI nobody can answer. What a build starts is locked in there, too, and sees no secrets. A variable may be one, and
+--- the build could send it somewhere.
+---@param actions lde.build.Action[]
+---@param isConfined boolean
+---@return boolean
+local function isHarmlessInCI(actions, isConfined)
+	for _, action in ipairs(actions) do
+		if action ~= "cc" and action ~= "sh" then return false end
+	end
+	return isConfined and isCI() and sandbox.isSupported()
+end
+
 --- Raises an error if one of the actions is not allowed.
 ---@param package lde.Package
 ---@param actions lde.build.Action[]
-function permission.require(package, actions)
+---@param isConfined boolean? # Whether what it starts is locked in, if the system can do that.
+function permission.require(package, actions, isConfined)
 	const from = origin.of(package)
 	-- What the user works on is their own.
 	if not from or #actions == 0 then return end
@@ -115,12 +136,13 @@ function permission.require(package, actions)
 	const wants = shown.name .. " wants to " .. table.concat(descriptions, " and to ")
 	const ask = consent.getAsker()
 	if not ask then
+		if isHarmlessInCI(missing, isConfined == true) then return end
 		const entry = from.id and (from.id:find("^registry:") and shown.name or from.id)
 		const byName = entry and (', or add "trusted": ["%s"] to your lde.json'):format(entry) or ""
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName
 			.. ". LDE_TRUST=1 allows it to every package.")
 	end ---@cast ask -nil
-	const answer = hasDeclined and "decline" or ask({ origin = shown, actions = missing, descriptions = descriptions, isIsolated = sandbox.isSupported(), isOffline = sandbox.isOffline() })
+	const answer = hasDeclined and "decline" or ask({ origin = shown, actions = missing, descriptions = descriptions, isIsolated = isConfined == true and sandbox.isSupported(), isOffline = sandbox.isOffline() })
 	if answer == "always" and from.id then return remember(from.id, missing) end
 	if answer ~= "once" then
 		hasDeclined = true
