@@ -4,7 +4,7 @@ const path = require("path")
 const errors = require("lde-core.base.error")
 const features = require("lde-core.package.features")
 const locate = require("lde-core.install.location")
-const Package = require("lde-core.package")
+const findPackage = require("lde-core.package.find")
 const project = require("lde.util.project")
 
 ---@class lde.tree.Dependency
@@ -38,7 +38,7 @@ end
 local function open(pkg, dependency)
 	const dir, err = locate(pkg, dependency.name, dependency.info)
 	if not dir then return nil, err end
-	return Package.open(dir, dependency.info.rockspec)
+	return findPackage(dir, dependency.info.name or dependency.name, dependency.info.rockspec)
 end
 
 --- Everything on a way from the root to one dependency.
