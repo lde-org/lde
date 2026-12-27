@@ -39,6 +39,17 @@ do
 end
 ]==]
 
+--- Loads a module when it is wanted. `require` gets the module itself and no function which calls it, as some programs look
+--- for one and give it another environment. The program around this one may be a bundle as well.
+const FINDER = [[
+local modules, around = {}, (getmetatable(package.preload) or {}).__index
+setmetatable(package.preload, { __index = function(preload, name)
+	local load = modules[name]
+	if load then return load() end
+	return around and around(preload, name)
+end })
+]]
+
 const ESCAPES = {} ---@type table<string, string>
 for byte = 0, 255 do ESCAPES[string.char(byte)] = ("\\x%02x"):format(byte) end
 ESCAPES["\n"], ESCAPES["\t"], ESCAPES['"'], ESCAPES["\\"] = "\\n", "\\t", '\\"', "\\\\"
@@ -64,17 +75,11 @@ end
 
 ---@param into string.buffer
 ---@param module lde.bundle.Module
----@param isMain boolean
 ---@param isBytecode boolean
-local function addModule(into, module, isMain, isBytecode)
+local function addModule(into, module, isBytecode)
 	const code = quote(isBytecode and modules.compile(module) or module.source)
-	-- The main one gets the arguments of the program, so it is loaded as it is.
-	local loader = "load(" .. code .. ", " .. quote("@" .. module.name) .. ")"
-	if not isMain then loader = "function(...) return " .. loader .. "(...) end" end
-	into:put("package.preload[", quote(module.name), "] = ", loader, "\n")
-	for _, alias in ipairs(module.aliases) do
-		into:put("package.preload[", quote(alias), "] = package.preload[", quote(module.name), "]\n")
-	end
+	into:put("modules[", quote(module.name), "] = function() return assert(load(", code, ", ", quote("@" .. module.name), ")) end\n")
+	for _, alias in ipairs(module.aliases) do into:put("modules[", quote(alias), "] = modules[", quote(module.name), "]\n") end
 end
 
 ---@param main string
@@ -85,7 +90,11 @@ end
 local function write(main, list, native, isBytecode)
 	const text = Buffer.new()
 	addNative(text, native)
-	for _, module in ipairs(list) do addModule(text, module, module.name == main, isBytecode) end
+	text:put(FINDER)
+	for _, module in ipairs(list) do addModule(text, module, isBytecode) end
+	-- A native library which is there already gives way to a module of the same name.
+	text:put("for name in pairs(modules) do package.preload[name] = nil end\n")
+	text:put("package.preload[", quote(main), "] = modules[", quote(main), "]()\n")
 	-- A thread of a program may want only its modules.
 	text:put('if rawget(_G, "LDE_PRELOAD_ONLY") then return end\n', "return package.preload[", quote(main), "](...)\n")
 	const source = text:tostring()

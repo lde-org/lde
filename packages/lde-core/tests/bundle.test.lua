@@ -71,6 +71,15 @@ test.it("what only the tests need is not in it, wherever a rock has put it", fun
 	test.truthy(fs.exists(path.join(package:getModulesDir(), "alone.lua")), "the tests have it")
 end)
 
+test.it("whoever looks for a module in it gets it as it is, and can give it another environment", function()
+	const package, dir = project.create("looking", {}, {
+		["src/init.lua"] = "local part = package.loaders[1]('looking.part') setfenv(part, { word = 'given' }) print(part('part'), pcall(require, 'none') == false)",
+		["src/part.lua"] = "return word .. ' ' .. ...",
+	})
+	build.run(package)
+	for _, isBytecode in ipairs({ false, true }) do test.equal(run(bundle.make(package, isBytecode), dir), "given part\ttrue\n") end
+end)
+
 test.it("runs from any directory, as text and as bytecode, with any text in it", function()
 	const package, dir = project.create("bundled", {}, {
 		["src/init.lua"] = "local text = require('bundled.text') print(#text, text:byte(1, -1)) print(...) return {}",

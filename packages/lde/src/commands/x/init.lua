@@ -24,9 +24,10 @@ local function run(args)
 	if args:peek() == "--" then args:pop() end
 
 	const programArgs, cwd = args:drain(), env.cwd()
-	compiled.run(pkg, programArgs, cwd)
+	const current = Package.open()
+	compiled.run(pkg, programArgs, cwd, current)
 	project.prepare(pkg)
-	const isDone, result = runPackage.file(pkg, nil, { args = programArgs, cwd = cwd, project = Package.open() })
+	const isDone, result = runPackage.file(pkg, nil, { args = programArgs, cwd = cwd, project = current })
 	if not isDone then errorsnippet.raise(result, { dir = pkg:getDir(), pkg = pkg }) end
 	if result ~= nil then
 		const name = pkg:getName()
