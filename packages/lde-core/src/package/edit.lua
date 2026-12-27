@@ -38,6 +38,8 @@ local function rewrite(pkg, name, pin, change)
 
 	if not isValid and not pin then return end
 	const lockfile = isValid and known or Lockfile.new(pkg:getLockfilePath(), {})
+	-- What a directory needed may be gone with it. The next install notes those again which are still there.
+	if not pin and lockfile:getDependency(name)?.path then lockfile.raw.paths = nil end
 	json.setField(lockfile.raw.dependencies, name, pin)
 	lockfile:setManifestHash(Lockfile.manifestHash(pkg:readConfig()))
 	lockfile:save()

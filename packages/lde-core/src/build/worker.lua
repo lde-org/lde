@@ -100,8 +100,7 @@ end
 ---@return lde.build.Deferred
 function worker.start(executable, package, dest, dependencies, modulesDir, current)
 	const child = spawn(executable, package, dest, dependencies, modulesDir)
-	const helper = broker.new(package)
-	local refusal ---@type string? # Why it has to end.
+	const helper = broker.new(package, true)
 	return {
 		poll = function()
 			const code = child:poll()
@@ -113,12 +112,12 @@ function worker.start(executable, package, dest, dependencies, modulesDir, curre
 				channel.reply(child, value --[[@as string?]])
 				return nil
 			end
-			refusal = errors.message(value)
 			child:kill(true)
 			return true
 		end,
 		finalize = function()
 			const code = child:wait()
+			const refusal = helper.getRefusal()
 			if refusal then return nil, refusal end
 			if code ~= 0 then return nil, describeFailure(package, code, dest) end
 			fs.delete(log.pathFor(dest))

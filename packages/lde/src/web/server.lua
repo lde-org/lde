@@ -170,7 +170,7 @@ function Server:printMessages(body)
 		const kind, text = message[1], tostring(message[2])
 		const failure = kind == "error" and self.describe(text)
 		const out = kind == "log" and io.stdout or io.stderr
-		if failure and (failure.place or failure.trace) then
+		if failure and (failure.place or failure.trace or failure.hint) then
 			printFailure(failure)
 			failures[#failures + 1] = {
 				raw = text, message = failure.message, place = failure.place, hint = failure.hint, trace = failure.trace,

@@ -75,7 +75,9 @@ local function measure(tool, dir, case)
 	const times, peaks = {}, {} ---@type number[], number[]
 	-- The first run fills what the others need.
 	for run = case.state == "nothing" and 1 or 0, case.runs do
-		if case.state ~= "installed" then fs.rmdir(tree) end
+		-- lde keeps its caches in there as well.
+		const installed = case.state == "cache" and tool == "lde" and path.join(tree, "tools") or tree
+		if case.state ~= "installed" then fs.rmdir(installed) end
 		if case.state == "nothing" then fs.rmdir(home) end
 		fs.mkdirAll(home)
 		const result = harness.exec(tool, getArguments(tool, tree, case.rock), {

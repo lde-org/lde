@@ -47,7 +47,7 @@ export default function BenchmarkChart() {
 		<div ref={ref} class="bg-gray-900">
 			{/* Header with tabs */}
 			<div class="flex items-center justify-between px-4 sm:px-6 pt-5 pb-0 border-b border-black/8 dark:border-white/8">
-				<div class="flex gap-0.5 sm:gap-1">
+				<div class="flex gap-0.5 sm:gap-1 overflow-x-auto">
 					{BENCHMARKS.map((b, i) => (
 						<button
 							key={i}
@@ -75,13 +75,13 @@ export default function BenchmarkChart() {
 
 			{/* Chart body */}
 			<div class="p-6 space-y-5 ">
-				{sorted.map((r, rank) => {
+				{sorted.map((r) => {
 					const c = COLORS[r.tool] ?? COLORS.lx;
 					const pct = (r.time / max) * 100;
 					const duration = Math.max(r.time * 1000, 150);
 					const multiplier = r.time / fastest.time;
 					const isLde = r.tool === "lde";
-					const isFastest = rank === 0;
+					const isFastest = r.time === fastest.time;
 					const playing = phase === "playing";
 
 					return (

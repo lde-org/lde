@@ -81,7 +81,7 @@ end
 function errorsnippet.describe(err, source)
 	const text, trace = err:match("^(.-)\n(stack traceback:.*)$")
 	const location = locate(text or err, source)
-	if not location then return { message = text or err, trace = trace } end
+	if not location then return { message = text or err, trace = trace, hint = moduleHint(text or err, source.dir) } end
 	const snippet, column = formatSnippet(location, "")
 	const prefix = source.dir .. path.separator
 	const file = location.file:sub(1, #prefix) == prefix and location.file:sub(#prefix + 1) or location.file

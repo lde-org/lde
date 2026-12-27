@@ -31,7 +31,11 @@ local function describeError(pkg, message)
 		const relative = file:sub(#prefix + 1)
 		return fs.exists(path.join(pkg:getSrcDir(), relative)) and path.join("src", relative) .. ":" or nil
 	end)
-	return errorsnippet.describe(described, { dir = pkg:getDir(), pkg = pkg })
+	const failure = errorsnippet.describe(described, { dir = pkg:getDir(), pkg = pkg })
+	-- The page gets the answer, and any script in it can send a message which names another file.
+	const place = failure.place and path.normalize(failure.place)
+	if not place or path.isAbsolute(place) or place:sub(1, 2) == ".." or not place:find("%.%a+:%d+") then failure.snippet = nil end
+	return failure
 end
 
 --- Watches the sources of the app and of the packages next to it.

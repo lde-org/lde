@@ -60,13 +60,16 @@ end)
 test.it("in CI nobody has to answer, if what it runs is locked in", function()
 	answer(nil)
 	env.set("CI", "true")
-	const isDone = isAllowed(download("native", { git = URL, commit = ("a"):rep(40) }), "sh")
-	const isSecretFine = isAllowed(download("native", { git = URL, commit = ("a"):rep(40) }), "env:LDE_TEST_TOKEN")
+	const package = download("native", { git = URL, commit = ("a"):rep(40) })
+	const isDone = pcall(permission.require, package, { "sh" }, true)
+	const isLooseFine = pcall(permission.require, package, { "sh" }, false)
+	const isSecretFine = pcall(permission.require, package, { "env:LDE_TEST_TOKEN" }, true)
 	env.set("CI", "false")
-	const isOff = isAllowed(download("native", { git = URL, commit = ("a"):rep(40) }), "sh")
+	const isOff = pcall(permission.require, package, { "sh" }, true)
 	env.set("CI", nil)
 	test.equal(isDone, require("lde-core.sandbox").isSupported())
 	test.falsy(isOff)
+	test.falsy(isLooseFine, "nothing locks it in")
 	test.falsy(isSecretFine, "a build could send it somewhere")
 end)
 
@@ -84,9 +87,10 @@ local function build(name, code)
 	const realRequire = permission.require
 	---@param from lde.Package
 	---@param actions lde.build.Action[]
-	permission.require = function(from, actions)
+	---@param isConfined boolean?
+	permission.require = function(from, actions, isConfined)
 		needs[#needs + 1] = table.concat(actions, "+")
-		return realRequire(from, actions)
+		return realRequire(from, actions, isConfined)
 	end
 	permission.setTrusted({})
 	const target = path.join(env.tmpdir(), "built-" .. name)
@@ -156,6 +160,30 @@ test.it("each value of a variable has a build of its own", function()
 	env.set("LDE_TEST_BACKEND")
 	test.falsy(run(package, target), "so is the other one")
 	test.equal(fs.realpath(target), first)
+end)
+
+test.it("two builds at the same time for other values do not share a directory", function()
+	answer("once")
+	const package = download("racing", { git = "https://github.com/a/racing", commit = ("1"):rep(40) })
+	fs.write(package:getBuildScriptPath(), "local build = require('lde-build') build:write('init.lua', os.getenv('LDE_TEST_MODE'))")
+	const run = require("lde-core.build").run
+	const jobs, targets = {}, {} ---@type lde.build.Deferred[], string[]
+	---@param mode string
+	local function with(mode)
+		env.set("LDE_TEST_MODE", mode)
+		return mode
+	end
+	for index, mode in ipairs({ "alpha", "beta" }) do
+		targets[index] = path.join(env.tmpdir(), "racing-" .. with(mode))
+		jobs[index] = select(2, run(package, assert(targets[index]), { async = true }))
+	end
+	for index, mode in ipairs({ "alpha", "beta" }) do
+		with(mode)
+		repeat until assert(jobs[index]).poll()
+		test.truthy(assert(jobs[index]).finalize())
+	end
+	env.set("LDE_TEST_MODE")
+	for index, mode in ipairs({ "alpha", "beta" }) do test.equal(fs.read(path.join(assert(targets[index]), "init.lua")), mode) end
 end)
 
 test.it("once is for this run, and declined is asked again", function()

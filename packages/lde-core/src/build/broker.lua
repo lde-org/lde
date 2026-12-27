@@ -3,6 +3,7 @@
 --- going to do.
 const env = require("env")
 
+const errors = require("lde-core.base.error")
 const confinement = require("lde-core.build.confinement")
 const permission = require("lde-core.build.permission")
 const toolchain = require("lde-core.native.toolchain")
@@ -15,12 +16,14 @@ const util = require("util")
 ---@class lde.build.Broker
 ---@field answer fun(need: lde.build.Need): string? # Raises an error if the user does not allow it.
 ---@field variables table<string, string | false> # All it has asked for. false for those which are not set.
+---@field getRefusal fun(): string? # Why it was not allowed to do something. The script may have caught the error.
 
 const broker = {}
 
 ---@param package lde.Package
+---@param isConfined boolean # Whether what the script starts is locked in.
 ---@return lde.build.Broker
-function broker.new(package)
+function broker.new(package, isConfined)
 	const variables = {} ---@type table<string, string | false>
 	const getLuajitDir = util.lazy(|| -> require("lde-core.native.builder").getLuajitDir(toolchain.getTarget(), toolchain.getCCBin()))
 	const getWasm = util.lazy(|| -> require("lde-core.native.wasmcc").ensure())
@@ -28,10 +31,10 @@ function broker.new(package)
 	---@param name string
 	---@return string?
 	local function getVariable(name)
-		if name == "CC" then return toolchain.getCCCommand() end
 		const value = env.var(name)
 		variables[name] = value or false
-		if value and not confinement.isHarmless(name) then permission.require(package, { "env:" .. name }) end
+		if name == "CC" then return toolchain.getCCCommand() end
+		if value and not confinement.isHarmless(name) then permission.require(package, { "env:" .. name }, isConfined) end
 		return value
 	end
 
@@ -44,11 +47,21 @@ function broker.new(package)
 			const repository = require("lde-core.fetch.git-repository").openEnclosingRepo(package:getDir())
 			return repository and repository:revparse("HEAD") or nil
 		end
-		permission.require(package, { need == "sh" and "sh" or "cc" })
+		permission.require(package, { need == "sh" and "sh" or "cc" }, isConfined)
+		if need == "cc" then variables.CC = env.var("CC") or false end
 		if need == "luajit" then return getLuajitDir() end
 		return need == "wasm" and getWasm() or nil
 	end
-	return { answer = answer, variables = variables }
+	local refusal ---@type string?
+	return {
+		variables = variables, getRefusal = || -> refusal,
+		answer = function(need)
+			const isAnswered, value = pcall(answer, need)
+			if isAnswered then return value --[[@as string?]] end
+			refusal = errors.message(value)
+			error(value, 0)
+		end,
+	}
 end
 
 return broker
