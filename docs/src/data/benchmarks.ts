@@ -6,33 +6,33 @@ export const BENCHMARKS = [
 	{
 		name: "Busted, first time",
 		results: [
-			{ tool: "lde", time: 3.470 },
-			{ tool: "luarocks", time: 12.146 },
-			{ tool: "lx", time: 3.841 },
+			{ tool: "lde", time: 2.268 },
+			{ tool: "luarocks", time: 13.159 },
+			{ tool: "lx", time: 3.234 },
 		],
 	},
 	{
 		name: "Another project",
 		results: [
-			{ tool: "lde", time: 0.780 },
-			{ tool: "luarocks", time: 5.205 },
-			{ tool: "lx", time: 4.313 },
+			{ tool: "lde", time: 0.043 },
+			{ tool: "luarocks", time: 5.310 },
+			{ tool: "lx", time: 2.969 },
 		],
 	},
 	{
 		name: "Installed already",
 		results: [
 			{ tool: "lde", time: 0.007 },
-			{ tool: "luarocks", time: 1.402 },
-			{ tool: "lx", time: 0.007 },
+			{ tool: "luarocks", time: 1.042 },
+			{ tool: "lx", time: 0.021 },
 		],
 	},
 	{
 		name: "LuaFileSystem",
 		results: [
-			{ tool: "lde", time: 1.579 },
-			{ tool: "luarocks", time: 2.134 },
-			{ tool: "lx", time: 1.953 },
+			{ tool: "lde", time: 0.997 },
+			{ tool: "luarocks", time: 1.774 },
+			{ tool: "lx", time: 3.455 },
 		],
 	},
 ];

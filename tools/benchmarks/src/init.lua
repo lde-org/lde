@@ -34,8 +34,11 @@ const WIDTH = 22
 ---@param tool string
 ---@param tree string
 ---@param rock string
+---@param state string
 ---@return string[]
-local function getArguments(tool, tree, rock)
+local function getArguments(tool, tree, rock, state)
+	-- With --tree, its caches would be in there as well. In a project they are where all projects have them.
+	if tool == "lde" and state == "cache" then return { "-C", tree, "sync" } end
 	if tool == "lde" then return { "--tree", tree, "install", "rocks:" .. rock } end
 	if tool == "luarocks" then return { "--lua-version", "5.1", "--tree", tree, "install", rock } end
 	-- Otherwise it asks before it installs the same thing again.
@@ -75,16 +78,22 @@ local function measure(tool, dir, case)
 	const times, peaks = {}, {} ---@type number[], number[]
 	-- The first run fills what the others need.
 	for run = case.state == "nothing" and 1 or 0, case.runs do
-		-- lde keeps its caches in there as well.
-		const installed = case.state == "cache" and tool == "lde" and path.join(tree, "tools") or tree
-		if case.state ~= "installed" then fs.rmdir(installed) end
+		if case.state ~= "installed" then fs.rmdir(tree) end
 		if case.state == "nothing" then fs.rmdir(home) end
 		fs.mkdirAll(home)
-		const result = harness.exec(tool, getArguments(tool, tree, case.rock), {
+		if case.state == "cache" and tool == "lde" then
+			fs.mkdirAll(path.join(tree, "src"))
+			fs.write(path.join(tree, "lde.json"), ('{ "name": "another", "version": "0.1.0", "dependencies": { "%s": { "luarocks": "%s" } } }'):format(case.rock, case.rock))
+		end
+		const result = harness.exec(tool, getArguments(tool, tree, case.rock, case.state), {
 			env = getEnvironment(home), seconds = LIMIT_SECONDS,
 		})
 		if result.code ~= 0 then
 			print(ansi.colorize("red", ("%s, %s: %s"):format(tool, case.label, result.isTimeout and "took too long" or result.errors)))
+			return nil
+		end
+		if case.state == "cache" and tool == "lde" and not fs.exists(path.join(tree, "target", case.rock)) then
+			print(ansi.colorize("red", tool .. " installed nothing"))
 			return nil
 		end
 		if hasBuiltLua(tree) then
