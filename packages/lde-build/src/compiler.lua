@@ -28,12 +28,19 @@ end
 ---@return string[]
 local function complete(options, args, isWeb)
 	const all = {} ---@type string[]
-	-- The compiler for the web has the headers already.
-	if not isWeb and arguments.hasCSource(args) then
-		all[1], all[2] = "-idirafter", path.join(options.getLuajitDir(), "include")
+	all[1] = options.targetFlag
+	local needsLuajit = false
+	for _, arg in ipairs(args) do
+		all[#all + 1] = arg
+		needsLuajit = needsLuajit or arg == "-lluajit"
 	end
-	all[#all + 1] = options.targetFlag
-	for _, arg in ipairs(args) do all[#all + 1] = arg end
+	-- The compiler for the web has the headers already. Elsewhere, those of the package count more, and those of the system
+	-- less: they may be of Lua 5.4.
+	if not isWeb and arguments.hasCSource(args) then
+		all[#all + 1] = "-isystem"
+		all[#all + 1] = path.join(options.getLuajitDir(), "include")
+	end
+	if needsLuajit and not isWeb then all[#all + 1] = "-L" .. path.join(options.getLuajitDir(), "lib") end
 	return all
 end
 

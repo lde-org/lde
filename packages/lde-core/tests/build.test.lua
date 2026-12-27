@@ -172,6 +172,34 @@ test.it("whatever a build.lua has used makes it run again, and nothing else does
 	check("its description", manifest({ description = "two" }), true)
 end)
 
+test.it("C code gets the headers of LuaJIT and not those of another Lua, and can have LuaJIT inside", function()
+	const isWindows = jit.os == "Windows"
+	const package, dir = createScripted("embedding-lua", ([[
+		build:cc({ build.packageDir .. "/csrc/main.c", "-lluajit", %s "-o", "main.exe" })
+	]]):format(isWindows and "" or '"-lm", "-ldl",'), {}, {
+		["csrc/main.c"] = [[
+			#include <lua.h>
+			#include <lauxlib.h>
+			#include <lualib.h>
+			int main(void) {
+				lua_State *state = luaL_newstate();
+				luaL_openlibs(state);
+				return LUA_VERSION_NUM == 501 && luaL_dostring(state, "io.write(jit.version)") == 0 ? 0 : 1;
+			}
+		]],
+		-- The compiler looks into it like into the directories of the system.
+		["system/lua.h"] = "#error the wrong Lua",
+	})
+	const before = env.var("C_INCLUDE_PATH")
+	env.set("C_INCLUDE_PATH", path.join(dir, "system"))
+	const isDone, err = pcall(build.run, package)
+	env.set("C_INCLUDE_PATH", before)
+	test.truthy(isDone, tostring(err))
+	const code, output = require("process").exec(path.join(package:getTargetDir(), "main.exe"), {})
+	test.equal(code, 0)
+	test.includes(output or "", "LuaJIT 2.1")
+end)
+
 test.it("a command may read anything, so all of the package counts", function()
 	const package, dir, countRuns = createScripted("commanding", "build:sh('echo')", {}, { ["far/away/file.txt"] = "1" })
 	build.run(package)

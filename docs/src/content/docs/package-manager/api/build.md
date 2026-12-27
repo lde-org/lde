@@ -228,4 +228,10 @@ build:cc({ "-c", out .. "/foo.c", "-o", out .. "/foo.o" })
 local stdout, stderr = build:cc({ out .. "/foo.o", "-o", out .. "/foo.so" })
 ```
 
-The headers of Lua are found without a flag: a C module just includes `lua.h`.
+The headers of LuaJIT are found without a flag: a C module just includes `lua.h`. They count more than those of a Lua which is installed on the system.
+
+A C program can have LuaJIT inside. `-lluajit` links the static library which comes with lde:
+
+```lua
+build:cc({ build.packageDir .. "/csrc/main.c", "-lluajit", "-lm", "-ldl", "-o", "main" })
+```

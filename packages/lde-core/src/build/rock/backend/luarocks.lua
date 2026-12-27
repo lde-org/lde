@@ -21,13 +21,18 @@ const VARIABLES = {
 
 ---@param rockContext lde.build.RockContext
 ---@param tree string
----@return string config
+---@return string? config
+---@return string? err
 local function writeConfig(rockContext, tree)
 	-- One of the hooks puts links to headers into this one, so it cannot be the one of all projects.
 	const headers = path.join(tree, "include")
 	if not fs.exists(headers) then
 		fs.mkdirAll(headers)
-		fs.copy(path.join(rockContext.luajitDir, "include"), headers)
+		const source = path.join(rockContext.luajitDir, "include")
+		if not fs.copy(source, headers) then
+			fs.rmdir(headers)
+			return nil, "Cannot copy the headers of LuaJIT from " .. source
+		end
 	end
 	const lines = { ("\tLUA_INCDIR = %q,\n"):format(headers) } ---@type string[]
 	for _, name in ipairs(VARIABLES) do
@@ -81,7 +86,9 @@ return {
 
 		const tree = path.join(modulesDir, ".luarocks")
 		const variables = context.getEnvironment(rockContext)
-		variables.LUAROCKS_CONFIG = writeConfig(rockContext, tree)
+		const config, configError = writeConfig(rockContext, tree)
+		if not config then return nil, configError end
+		variables.LUAROCKS_CONFIG = config
 		variables.LUA_PATH = path.join(modulesDir, "?.lua") .. ";" .. path.join(modulesDir, "?", "init.lua")
 		variables.LUA_CPATH = path.join(modulesDir, "?.so")
 		const rockspec = name .. "-" .. version .. ".rockspec"

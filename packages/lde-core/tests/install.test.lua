@@ -314,6 +314,54 @@ test.it("a failed build leaves no lock behind, and the lockfile as it was", func
 	test.truthy(hasInstalled(dir, "slow"))
 end)
 
+--- The list of luarocks.org. It is read only once, so it has the rocks of all tests.
+local function writeRocks()
+	const lines = {
+		'inner = { ["2.0-1"] = { { arch = "src" }, { arch = "rockspec" } }, ["3.0-1"] = { { arch = "rockspec" } } }',
+	}
+	for _, name in ipairs({ "outer", "gone", "beside", "forgiven", "newer", "dotted", "inside", "wrong" }) do
+		lines[#lines + 1] = name .. ' = { ["1.0-1"] = { { arch = "rockspec" } } }'
+	end
+	project.write("home", { ["luarocks-manifest.raw"] = "repository = {\n" .. table.concat(lines, ",\n") .. "\n}\n" })
+end
+
+test.it("a rock in a git repository is built where LuaRocks builds it", function()
+	const spec = [[
+		%s package = "%s" version = "1.0-1" source = { url = "git+file://%s"%s }
+		build = { type = "builtin", modules = { ["%s"] = "%s" } }
+	]]
+	const names = {} ---@type table<string, lde.Dependency>
+	writeRocks()
+	---@param name string
+	---@param repositoryName string
+	---@param file string # In the repository.
+	---@param source string # As the rockspec says it.
+	---@param more { format: string?, dir: string? }
+	local function add(name, repositoryName, file, source, more)
+		const dir = project.write(repositoryName .. ".git", { [file] = "return '" .. name .. "'" })
+		repository(dir)
+		const url = (jit.os == "Windows" and "/" or "") .. dir:gsub("\\", "/"):gsub("%.git$", "")
+		server.files["https://luarocks.org/" .. name .. "-1.0-1.rockspec"] = spec:format(more.format or "", name, url,
+			more.dir and ', dir = "' .. more.dir .. '"' or "", name, source)
+		names[name] = { luarocks = name }
+	end
+	server.files = {}
+	add("beside", "beside.lua", "src/a.lua", "beside.lua/src/a.lua", {})
+	add("forgiven", "forgiven.lua", "src/a.lua", "src/a.lua", {})
+	add("newer", "newer.lua", "src/a.lua", "src/a.lua", { format = 'rockspec_format = "3.0"' })
+	add("dotted", "dotted-repo", "src/a.lua", "dotted-repo/src/a.lua", { dir = "." })
+	add("inside", "inside-repo", "deep/down/a.lua", "a.lua", { dir = "inside-repo/deep/down" })
+	add("wrong", "wrong-repo", "a.lua", "a.lua", { dir = "wrong-1.0" })
+	const package, dir = project.create("rocks-of-git", { dependencies = names })
+	install.dependencies(package)
+	for name in pairs(names) do test.equal(fs.read(path.join(dir, "target", name .. ".lua")), "return '" .. name .. "'") end
+
+	-- The same from the lockfile.
+	fs.rmdir(path.join(dir, "target"))
+	install.dependencies(package)
+	for name in pairs(names) do test.truthy(fs.exists(path.join(dir, "target", name .. ".lua")), name) end
+end)
+
 test.it("what a failed install has put into target/ leaves with the next one", function()
 	project.create("leaving", {})
 	project.create("failing", {}, { ["build.lua"] = "error('no')" })
@@ -329,13 +377,8 @@ test.it("what a failed install has put into target/ leaves with the next one", f
 end)
 
 test.it("installs rocks with their dependencies, and reports all which are not there", function()
-	project.write("home", { ["luarocks-manifest.raw"] = [[
-repository = {
-  outer = { ["1.0-1"] = { { arch = "rockspec" } } },
-  inner = { ["2.0-1"] = { { arch = "src" }, { arch = "rockspec" } }, ["3.0-1"] = { { arch = "rockspec" } } },
-  gone = { ["1.0-1"] = { { arch = "rockspec" } } }
-}
-]] })
+	writeRocks()
+
 	const spec = [[
 		package = "%s" version = "%s" source = { url = "%s" }
 		dependencies = { "lua >= 5.1", %s } build = { type = "builtin", modules = { %s = "main.lua" } }

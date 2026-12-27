@@ -99,7 +99,7 @@ function context.new(rock, outputDir)
 	const stageDir = path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir), spec.version or "0")
 	const lde = platform ~= "web" and shims.get(luajitDir) or nil
 	const variables = getVariables(luajitDir, stageDir, platform, lde)
-	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?")
+	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?", rock:needsCompiler())
 	if not found then return nil, err end
 	for name, value in pairs(found) do variables[name] = value end
 

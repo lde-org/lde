@@ -54,7 +54,9 @@ local function describeFailure(package, code, dest)
 	const message = text and log.describe(reason, file, text) or reason
 	-- See `guest`. It ran in lde up to 0.11, which gave it all of Lua.
 	const isOld = text ~= nil and text:find("a build.lua has no `", 1, true) ~= nil and origin.of(package) ~= nil
-	return isOld and message .. "\nThis version was made for an older lde. Try a newer one: lde update " .. package:getName() or message
+	if not isOld then return message end
+	-- Seldom is it the only one in an old lockfile, and the others would only fail after this one.
+	return message .. "\n" .. package:getName() .. " was made for an older lde. Get newer versions: lde update"
 end
 
 --- What a worker has to know that is not in the package. In LDE_BUILD, as JSON.
