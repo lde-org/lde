@@ -12,5 +12,5 @@ if type(value) == "table" then
 	for key, field in next, value do shape[#shape + 1] = tostring(type(key) == "string" and key or type(key)) .. ":" .. type(field) end
 	table.sort(shape, function(one, other) return one < other end)
 end
-io.write("\nCRATER OK ", table.concat(shape, " "), "\n")
+io.write("\nCRATER OK ", (table.concat(shape, " "):gsub("%c", "?")), "\n")
 ]==]

@@ -6,6 +6,7 @@ const util = require("util")
 const errors = require("lde-core.base.error")
 const files = require("lde-core.build.rock.files")
 const patches = require("lde-core.build.rock.patches")
+const programs = require("lde-core.build.rock.programs")
 const newContext = require("lde-core.build.rock.context").new
 const toolchain = require("lde-core.native.toolchain")
 
@@ -18,11 +19,11 @@ const LIST_FILE = ".lde-files"
 
 --- To be increased when rocks are built in another way. The version of lde would not do: several of them share a
 --- rock, and would build it again and again.
-const STAMP_VERSION = "5"
+const STAMP_VERSION = "6"
 
 const BACKENDS = { ---@type table<string, string>
 	builtin = "builtin", module = "builtin", none = "builtin", make = "make", cmake = "cmake", command = "command",
-	hooks = "luarocks",
+	hooks = "luarocks", prebuilt = "builtin",
 }
 
 --- Adds the hash of a file, or of each file in a directory.
@@ -147,6 +148,7 @@ function rocks.build(package, rock, outputDir, stamp)
 	if not context then return nil, contextError end
 	const hasStage = not rock:isBuiltin()
 	if hasStage then files.createStage(context) end
+	if hasStage and context.shims then programs.publish(context.modulesDir, context.shims.interpreter) end
 	const build = context.build
 	const hasCopy = hasStage or build.patches ~= nil or build.extra_files ~= nil
 	if hasCopy then
@@ -170,7 +172,9 @@ function rocks.build(package, rock, outputDir, stamp)
 		return true
 	end
 
-	const backend = require("lde-core.build.rock.backend." .. (BACKENDS[rock.buildType] or "custom")) --[[@as lde.build.RockBackend]]
+	-- An old lockfile may not have LuaRocks.
+	const hasLuarocks = context.shims ~= nil and fs.exists(path.join(context.modulesDir, "luarocks", "luarocks"))
+	const backend = require("lde-core.build.rock.backend." .. (BACKENDS[rock.buildType] or hasLuarocks and "luarocks" or "custom")) --[[@as lde.build.RockBackend]]
 	const hasRun, isDone, err, deferred = pcall(backend.run, context)
 	-- The user may not have allowed it.
 	if not hasRun then return nil, errors.message(isDone) end

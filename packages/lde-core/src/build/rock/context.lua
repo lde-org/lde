@@ -1,11 +1,14 @@
 --- What the backends know about the rock they build.
 const env = require("env")
+const fs = require("fs")
 const path = require("path")
 
 const builder = require("lde-core.native.builder")
 const dirs = require("lde-core.home.dirs")
+const getCompiler = require("lde-core.build.rock.compiler")
 const external = require("lde-core.build.rock.external")
 const Launcher = require("lde-core.build.rock.launcher")
+const programs = require("lde-core.build.rock.programs")
 const shims = require("lde-core.native.shims")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -21,6 +24,7 @@ const context = {}
 ---@field rock lde.Rock
 ---@field build rocked.raw.Build
 ---@field platform string # That it is built for: "linux", "macos", "windows", "web" and so on.
+---@field includeDir string # The headers of LuaJIT, and those which other rocks have put beside them.
 ---@field luajitDir string # Empty for a rock with nothing to compile.
 ---@field variables table<string, string> # What $(NAME) means in the rockspec.
 ---@field externalDirs string[] # Where the user says that libraries are.
@@ -45,13 +49,14 @@ function context.toPosix(file)
 end
 
 ---@param luajitDir string
+---@param includeDir string
 ---@param stageDir string
 ---@param platform string
 ---@param lde lde.Shims?
 ---@return table<string, string>
-local function getVariables(luajitDir, stageDir, platform, lde)
+local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 	const toPosix = context.toPosix
-	const include, libraries = toPosix(path.join(luajitDir, "include")), toPosix(path.join(luajitDir, "lib"))
+	const include, libraries = toPosix(includeDir), toPosix(path.join(luajitDir, "lib"))
 	const stage = toPosix(stageDir)
 	const compiler = lde?.compiler or toolchain.getCCCommand()
 	const isPositionIndependent = platform ~= "windows" and platform ~= "web"
@@ -101,8 +106,10 @@ function context.new(package, rock, outputDir)
 	-- The same place in a tree as with LuaRocks: some makefiles look for the headers of other rocks from there.
 	const spec = rock.spec
 	const stageDir = path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir), spec.version or "0")
-	const lde = platform ~= "web" and shims.get(luajitDir) or nil
-	const variables = getVariables(luajitDir, stageDir, platform, lde)
+	const lde = platform ~= "web" and shims.get(luajitDir, getCompiler()) or nil
+	const shared = path.join(modulesDir, ".luarocks", "include")
+	const includeDir = platform ~= "web" and fs.isdir(shared) and shared or path.join(luajitDir, "include")
+	const variables = getVariables(luajitDir, includeDir, stageDir, platform, lde)
 	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?", rock:needsCompiler())
 	if not found then return nil, err end
 	for name, value in pairs(found) do variables[name] = value end
@@ -118,6 +125,7 @@ function context.new(package, rock, outputDir)
 		build = rock.spec.build,
 		platform = platform,
 		luajitDir = luajitDir,
+		includeDir = includeDir,
 		variables = variables,
 		externalDirs = external.getChosenDirs(rock.spec.external_dependencies or {}),
 	} --[[@as lde.build.RockContext]]
@@ -156,10 +164,10 @@ end
 function context.getEnvironment(rockContext)
 	const searchPath = env.var("PATH") or ""
 	const lde = rockContext?.shims
-	if lde then return { PATH = lde.dir .. ":" .. searchPath } end
-	const programs = path.join(dirs.getMingwDir(), "bin")
-	if jit.os ~= "Windows" or searchPath:find(programs, 1, true) then return {} end
-	return { PATH = programs .. ";" .. searchPath }
+	if lde and rockContext then return { PATH = lde.dir .. ":" .. programs.getDir(rockContext.modulesDir) .. ":" .. searchPath } end
+	const compilers = path.join(dirs.getMingwDir(), "bin")
+	if jit.os ~= "Windows" or searchPath:find(compilers, 1, true) then return {} end
+	return { PATH = compilers .. ";" .. searchPath }
 end
 
 return context

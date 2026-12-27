@@ -31,7 +31,7 @@ end
 ---@param into table<string, string>
 ---@return table<string, string>
 local function withSystemPaths(rockContext, into)
-	into.LUA_INCDIR = path.join(rockContext.luajitDir, "include")
+	into.LUA_INCDIR = rockContext.includeDir
 	into.LUA_LIBDIR = path.join(rockContext.luajitDir, "lib")
 	return into
 end

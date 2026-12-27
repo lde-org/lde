@@ -87,6 +87,8 @@ end
 local function findEntry(package)
 	const config = package:readConfig()
 	const file = path.join(package:getTargetDir(), (config.bin or "init.lua"):gsub("%.tl$", ".lua") .. "")
+	-- A rock may have modules in a directory of the same name.
+	if fs.isdir(file) then return path.join(package:getTargetDir(), ".bin", config.bin or "") end
 	if config.bin or fs.exists(file) then return file end
 	return nil, "Package '" .. config.name .. "' has no runnable entry point (no bin defined — it may be a library)"
 end

@@ -104,7 +104,8 @@ install.luarocks = {
 	---@param module string
 	load = function(place, module)
 		const project, tree = getDirs(place)
-		const code = ("package.path=%q..package.path package.cpath=%q..package.cpath"):format(
+		-- Not what the system has: it is not there with lde either.
+		const code = ("package.path=%q package.cpath=%q"):format(
 			tree .. "/share/lua/5.1/?.lua;" .. tree .. "/share/lua/5.1/?/init.lua;", tree .. "/lib/lua/5.1/?.so;" .. tree .. "/lib64/lua/5.1/?.so;")
 		return run(place, "luajit", { "-e", code, path.join(place.dir, "probe.lua"), module }, project, RUN_SECONDS)
 	end,

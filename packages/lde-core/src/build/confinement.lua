@@ -26,7 +26,7 @@ end
 
 --- Tools which may be installed below the home directory, and need more than the directory they are in.
 const TOOLS = {
-	"cmake", "ninja", "make", "meson", "pkg-config", "perl", "python3", "ar", "ld", "ld.lld", "strip", "glslc",
+	"gcc", "cmake", "ninja", "make", "meson", "pkg-config", "perl", "python3", "ar", "ld", "ld.lld", "strip", "glslc",
 	"glslangValidator", "glslang", "rustc", "cargo", "go", "zig",
 }
 

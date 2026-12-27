@@ -65,7 +65,7 @@ end
 function ArchiveSource:open()
 	provenance.note(self.artifact.dir, self:getProvenance())
 	const rockspec = self.entry.rockspec
-	if not self.artifact.url:match("%.src%.rock$") then return Package.open(self:directory(), rockspec) end
+	if not self.artifact.url:match("%.%a+%.rock$") then return Package.open(self:directory(), rockspec) end
 	if rockspec then return Package.open(self.artifact.dir, rockspec) end
 
 	const dir, spec, err = srcRock.materialize(self.artifact.dir)

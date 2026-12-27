@@ -123,7 +123,13 @@ local function findBest(name, constraint, isNewestNeeded)
 	const manifest, err = client.getManifest(isNewestNeeded)
 	if not manifest then return nil, err end
 	const best = manifests.listBest(manifest, name, constraint)[1]
-	if best then return best end
+	if best then
+		-- LuaRocks takes one which is installed already, if there is one for all systems. The source may be gone.
+		for _, entry in ipairs(not best.srcUrl and best.rockspecUrl and (manifest:package(name) or {})[best.version] or {}) do
+			if entry.arch == "all" then best.srcUrl = (best.rockspecUrl or ""):gsub("%.rockspec$", ".all.rock") end
+		end
+		return best
+	end
 	if not isNewestNeeded then return findBest(name, constraint, true) end
 	return nil, "No version of '" .. name .. "'" .. (constraint and " satisfies: " .. constraint or " found")
 end
@@ -200,7 +206,7 @@ local function versionOf(name, known)
 	const file = path.basename(known.url)
 	name = path.basename(name)
 	if file:sub(1, #name + 1) ~= name .. "-" then return nil end
-	return file:sub(#name + 2):match(known.arch == "src" and "^(.+)%.src%.rock$" or "^(.+)%.rockspec$")
+	return file:sub(#name + 2):match(known.arch == "src" and "^(.+)%.%a+%.rock$" or "^(.+)%.rockspec$")
 end
 
 --- The newest version which a constraint allows.
@@ -215,7 +221,7 @@ function client.resolveBest(name, constraint)
 	if known and isFresh and not constraint then
 		const version = versionOf(name, known)
 		if version and known.arch == "rockspec" then return version, known.url end
-		if version then return version, (known.url:gsub("%.src%.rock$", ".rockspec")), known.url end
+		if version then return version, (known.url:gsub("%.%a+%.rock$", ".rockspec")), known.url end
 	end
 
 	const wanted = constraint ~= "latest" and constraint or nil

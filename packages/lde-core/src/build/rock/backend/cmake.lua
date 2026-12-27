@@ -16,7 +16,7 @@ return {
 		fs.mkdirAll(buildDir)
 		if type(build.cmake) == "string" then fs.write(path.join(rockContext.dir, "CMakeLists.txt"), build.cmake) end
 
-		const include, library = path.join(rockContext.luajitDir, "include"), path.join(rockContext.luajitDir, "lib", "liblde_stub.a")
+		const include, library = rockContext.includeDir, path.join(rockContext.luajitDir, "lib", "liblde_stub.a")
 		const configure = {
 			"-H.", "-B" .. buildDir,
 			"-DLUA_BUILD_TYPE=System",

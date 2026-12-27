@@ -48,13 +48,14 @@ end
 
 --- Not for Windows: there is no such shell, and the rockspecs name the library themselves.
 ---@param luajitDir string
+---@param chosen string # The compiler.
 ---@return lde.Shims?
-function shims.get(luajitDir)
+function shims.get(luajitDir, chosen)
 	if jit.os == "Windows" or luajitDir == "" then return nil end
 	const stub = path.join(luajitDir, "lib", "liblde_stub.a")
 	-- A rock may bring a function of a newer Lua itself. The first one is taken.
 	const flags = jit.os == "OSX" and "" or " -Wl,--allow-multiple-definition"
-	const chosen, sh = toolchain.getCCBin(), shell.getShellPath()
+	const sh = shell.getShellPath()
 	const files = { lua = INTERPRETER:format(sh, env.execPath() or "lde") } ---@type table<string, string>
 	files.luajit = files.lua
 	for _, name in ipairs({ chosen, unpack(NAMES) }) do

@@ -52,7 +52,7 @@ const ROCKS = "https://luarocks.org/"
 ---@return boolean
 local function isRockOf(rock, source)
 	const file = ROCKS .. (rock.spec.package or ""):lower() .. "-" .. (rock.spec.version or "")
-	if source.archive == file .. ".src.rock" then return true end
+	if source.archive == file .. ".src.rock" or source.archive == file .. ".all.rock" then return true end
 	const wanted = rock.spec.source
 	if source.rockspec ~= file .. ".rockspec" or not wanted then return false end
 	if source.archive then return source.archive == wanted.url end

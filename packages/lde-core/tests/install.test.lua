@@ -319,9 +319,13 @@ local function writeRocks()
 	const lines = {
 		'inner = { ["2.0-1"] = { { arch = "src" }, { arch = "rockspec" } }, ["3.0-1"] = { { arch = "rockspec" } } }',
 	}
-	for _, name in ipairs({ "outer", "gone", "beside", "forgiven", "newer", "dotted", "inside", "wrong" }) do
+	for _, name in ipairs({ "outer", "gone", "beside", "forgiven", "newer", "dotted", "inside", "wrong", "renamed" }) do
 		lines[#lines + 1] = name .. ' = { ["1.0-1"] = { { arch = "rockspec" } } }'
 	end
+	lines[#lines + 1] = 'installed = { ["1.0-1"] = { { arch = "rockspec" }, { arch = "all" } } }'
+	lines[#lines + 1] = 'several = { ["1.0-1"] = { { arch = "src" }, { arch = "rockspec" } } }'
+	lines[#lines + 1] = 'shared = { ["1.7-1"] = { { arch = "rockspec" } }, ["1.9-1"] = { { arch = "rockspec" } } }'
+	for _, name in ipairs({ "wants-old", "wants-new" }) do lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "rockspec" } } }' end
 	project.write("home", { ["luarocks-manifest.raw"] = "repository = {\n" .. table.concat(lines, ",\n") .. "\n}\n" })
 end
 
@@ -336,13 +340,13 @@ test.it("a rock in a git repository is built where LuaRocks builds it", function
 	---@param repositoryName string
 	---@param file string # In the repository.
 	---@param source string # As the rockspec says it.
-	---@param more { format: string?, dir: string? }
+	---@param more { format: string?, dir: string?, tag: string? }
 	local function add(name, repositoryName, file, source, more)
 		const dir = project.write(repositoryName .. ".git", { [file] = "return '" .. name .. "'" })
 		repository(dir)
 		const url = (jit.os == "Windows" and "/" or "") .. dir:gsub("\\", "/"):gsub("%.git$", "")
 		server.files["https://luarocks.org/" .. name .. "-1.0-1.rockspec"] = spec:format(more.format or "", name, url,
-			more.dir and ', dir = "' .. more.dir .. '"' or "", name, source)
+			(more.dir and ', dir = "' .. more.dir .. '"' or "") .. (more.tag and ', tag = "' .. more.tag .. '"' or ""), name, source)
 		names[name] = { luarocks = name }
 	end
 	server.files = {}
@@ -352,6 +356,8 @@ test.it("a rock in a git repository is built where LuaRocks builds it", function
 	add("dotted", "dotted-repo", "src/a.lua", "dotted-repo/src/a.lua", { dir = "." })
 	add("inside", "inside-repo", "deep/down/a.lua", "a.lua", { dir = "inside-repo/deep/down" })
 	add("wrong", "wrong-repo", "a.lua", "a.lua", { dir = "wrong-1.0" })
+	add("renamed", "renamed-repo", "a.lua", "a.lua", { tag = "master" })
+	process.exec("git", { "branch", "-m", "main" }, { cwd = path.join(env.tmpdir(), "renamed-repo.git") })
 	const package, dir = project.create("rocks-of-git", { dependencies = names })
 	install.dependencies(package)
 	for name in pairs(names) do test.equal(fs.read(path.join(dir, "target", name .. ".lua")), "return '" .. name .. "'") end
@@ -360,6 +366,46 @@ test.it("a rock in a git repository is built where LuaRocks builds it", function
 	fs.rmdir(path.join(dir, "target"))
 	install.dependencies(package)
 	for name in pairs(names) do test.truthy(fs.exists(path.join(dir, "target", name .. ".lua")), name) end
+end)
+
+test.it("rocks may be installed already, have several directories, and need versions which do not fit", function()
+	const host = "https://luarocks.org/"
+	---@param name string
+	---@param version string
+	---@param build string
+	---@param dependencies string?
+	---@return string
+	local function spec(name, version, build, dependencies)
+		return ('package = "%s" version = "%s" source = { url = "https://gone/%s-%s.tar.gz", dir = "." } dependencies = { %s } build = %s')
+			:format(name, version, name, version, dependencies or "", build)
+	end
+	const installed = spec("installed", "1.0-1", '{ type = "make" }')
+	const several = spec("several", "1.0-1", '{ type = "builtin", modules = { several = "lib/a.lua" } }')
+	server.files = {
+		[host .. "installed-1.0-1.rockspec"] = installed,
+		[host .. "installed-1.0-1.all.rock"] = pack({ ["installed-1.0-1.rockspec"] = installed, ["rock_manifest"] = "rock_manifest = {}",
+			["lua/installed/part.lua"] = "return 'part'", ["bin/program"] = "print(1)" }),
+		[host .. "several-1.0-1.rockspec"] = several,
+		[host .. "several-1.0-1.src.rock"] = pack({ ["several-1.0-1.rockspec"] = several, ["several.tar.gz"] = pack({ ["doc/a.txt"] = "", ["lib/a.lua"] = "return 'several'" }) }),
+	}
+	for name, range in pairs({ ["wants-old"] = "~> 1.7", ["wants-new"] = ">= 1.8" }) do
+		server.files[host .. name .. "-1.0-1.rockspec"] = spec(name, "1.0-1", '{ type = "none" }', '"shared ' .. range .. '"')
+		server.files["https://gone/" .. name .. "-1.0-1.tar.gz"] = pack({ ["a.txt"] = "" })
+	end
+	for _, version in ipairs({ "1.7-1", "1.9-1" }) do
+		server.files[host .. "shared-" .. version .. ".rockspec"] = spec("shared", version, '{ type = "builtin", modules = { shared = "a.lua" } }')
+		server.files["https://gone/shared-" .. version .. ".tar.gz"] = pack({ ["a.lua"] = "return '" .. version .. "'" })
+	end
+	const package, dir = project.create("many-rocks", { dependencies = {
+		installed = { luarocks = "installed" }, several = { luarocks = "several" },
+		["wants-old"] = { luarocks = "wants-old" }, ["wants-new"] = { luarocks = "wants-new" }, shared = { luarocks = "shared", version = "1.7" },
+	} })
+	install.dependencies(package)
+	test.equal(fs.read(path.join(dir, "target", "installed", "part.lua")), "return 'part'")
+	test.equal(fs.read(path.join(dir, "target", "installed", "program")), "print(1)")
+	test.equal(fs.read(path.join(dir, "target", "several.lua")), "return 'several'")
+	test.equal(fs.read(path.join(dir, "target", "shared.lua")), "return '1.7-1'", "the project comes first")
+	test.truthy(install.dependencies(package).isCached)
 end)
 
 test.it("what a failed install has put into target/ leaves with the next one", function()

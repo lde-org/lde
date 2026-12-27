@@ -8,6 +8,7 @@ const addDependencies = require("lde-core.package.rock-dependencies")
 const applyPlatforms = require("lde-core.package.rock.platforms")
 const modules = require("lde-core.package.rock.modules")
 const source = require("lde-core.package.rock.source")
+const srcRock = require("lde-core.fetch.src-rock")
 
 ---@class lde.Rock
 ---@field dir string
@@ -19,6 +20,16 @@ const Rock = {}
 Rock.__index = Rock
 
 Rock.findSpec = source.find
+
+---@param dir string
+---@return string[]
+local function listPrograms(dir)
+	const found = {} ---@type string[]
+	for entry in fs.isdir(path.join(dir, "bin")) and fs.readdir(path.join(dir, "bin")) or || -> nil do
+		if entry.type == "file" then found[#found + 1] = "bin/" .. entry.name end
+	end
+	return found
+end
 
 ---@param dir string
 ---@param rockspec string? # File or URL. By default the one in the directory.
@@ -35,9 +46,11 @@ function Rock.open(dir, rockspec, isSrcRock)
 	-- "name-1.0/part": the first one is the directory in the archive, and that is `dir` already.
 	const part = isSrcRock and (spec.source?.dir or ""):match("^[^/]+/(.+)$")
 	if part and fs.isdir(path.join(dir, part)) then dir = path.join(dir, part) end
+	const isPrebuilt = isSrcRock and fs.exists(path.join(dir, srcRock.LIST))
+	if isPrebuilt then spec.build = { type = "prebuilt", install = { bin = listPrograms(dir) } } --[[@as rocked.raw.Build]] end
 	const files = modules.collect(spec.build --[[@as lde.RockBuild?]])
 	const rock = setmetatable({ dir = dir, text = text, spec = spec, buildType = spec.build?.type ?? "builtin", files = files }, Rock)
-	if rock:isBuiltin() and rock.buildType ~= "none" and next(files.modules) == nil and next(files.nativeModules) == nil then
+	if rock:isBuiltin() and rock.buildType ~= "none" and not isPrebuilt and next(files.modules) == nil and next(files.nativeModules) == nil then
 		modules.detect(files, dir, spec.package or "")
 	end
 	return rock
@@ -46,7 +59,7 @@ end
 --- Whether its modules are listed in the rockspec, so that no other build tool is needed.
 ---@return boolean
 function Rock:isBuiltin()
-	return self.buildType == "builtin" or self.buildType == "module" or self.buildType == "none"
+	return self.buildType == "builtin" or self.buildType == "module" or self.buildType == "none" or self.buildType == "prebuilt"
 end
 
 --- Whether there is something to compile, or another build tool to run.

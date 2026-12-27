@@ -3,6 +3,7 @@ const fs = require("fs")
 const path = require("path")
 
 const context = require("lde-core.build.rock.context")
+const getCompiler = require("lde-core.build.rock.compiler")
 const store = require("lde-core.build.rock.store")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -69,7 +70,7 @@ function native.getOptions(rockContext, module, output)
 	append(compile, flags.compile)
 	append(compile, VERSION_FLAGS)
 	append(compile, toList(module.defines), "-D")
-	append(compile, { path.join(luajitDir, "include") }, "-I")
+	append(compile, { rockContext.includeDir }, "-I")
 	append(compile, getDirs(rockContext, module.incdirs), "-I")
 
 	const libraries = {} ---@type string[]
@@ -81,7 +82,7 @@ function native.getOptions(rockContext, module, output)
 
 	return {
 		output = output,
-		compiler = toolchain.getCCBin(),
+		compiler = getCompiler(),
 		process = { stdout = "pipe", stderr = "pipe" },
 		compile = compile,
 		sources = sources,

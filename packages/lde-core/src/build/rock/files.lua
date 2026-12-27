@@ -30,8 +30,10 @@ const files = {}
 ---@return boolean
 function files.installModule(context, from, place)
 	if not bounds.isBelow(place) then return false end
-	context.installed[#context.installed + 1] = place
-	return copyFile(from, path.join(context.modulesDir, place))
+	const free = bounds.getFree(context.modulesDir, place)
+	if not free then return true end
+	context.installed[#context.installed + 1] = free
+	return copyFile(from, path.join(context.modulesDir, free))
 end
 
 --- Copies every program out of a `bin` directory which a build system has filled.
@@ -85,9 +87,11 @@ end
 ---@param place string # Below the root.
 ---@return string? err
 local function installFile(context, from, root, place)
-	const to = path.join(root, place)
+	const free = bounds.getFree(root, place)
+	if not free then return nil end
+	const to = path.join(root, free)
 	if not bounds.isBelow(place) or not bounds.isInside(context.dir, from) then return "'" .. from .. "' or where it goes to is outside of the rock" end
-	if root == context.modulesDir then context.installed[#context.installed + 1] = place end
+	if root == context.modulesDir then context.installed[#context.installed + 1] = free end
 	if not fs.isfile(from) and fs.isfile(to) or copyFile(from, to) then return nil end
 	return "Failed to install '" .. path.basename(from) .. "' from '" .. from .. "'"
 end
@@ -99,7 +103,9 @@ end
 ---@return string? err
 local function installEntries(context, entries, root, isModule)
 	for key, source in pairs(entries) do
-		const place = getPlace(key, source, isModule)
+		local place = getPlace(key, source, isModule)
+		-- There may be modules in a directory with the name of the program. See `run.package`.
+		if not isModule and fs.isdir(path.join(root, place)) then place = path.join(".bin", place) end
 		const to = path.join(root, place)
 		const err = installFile(context, path.join(context.dir, source), root, place)
 		if err then return err end

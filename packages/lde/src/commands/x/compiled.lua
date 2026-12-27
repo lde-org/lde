@@ -71,6 +71,8 @@ end
 ---@param cwd string
 ---@param project lde.Package? # The one it is used in: it finds its modules, too.
 function compiled.run(pkg, args, cwd, project)
+	-- Many rocks look for files beside their own, which are not in a program.
+	if pkg.rock then return end
 	const owned = path.normalize(dirs.getDir()) .. path.separator
 	if path.normalize(pkg:getDir()):sub(1, #owned) ~= owned then return end
 	const executable = compile(pkg)

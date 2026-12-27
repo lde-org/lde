@@ -137,12 +137,15 @@ function RockSource:createDeclared(source)
 	const locked = self.locked or {}
 	-- LuaRocks takes "git://", "git+https://" and all that ends in ".git" for a repository.
 	if locked.git or not locked.archive and (source.url:match("^git") or source.url:match("%.git$")) then
+		-- For LuaRocks, "master" is the default branch, whatever that is called by now.
+		const named = source.tag or source.branch
+		const reference = named ~= "master" and named or nil
 		return GitSource.create(self.name, {
 			git = locked.git or gitUrl.normalizeGitUrl(source.url),
 			commit = locked.commit,
-			branch = locked.branch or source.branch or source.tag,
+			branch = locked.branch or reference,
 			sha256 = locked.sha256,
-		}, nil, source.tag ~= nil)
+		}, nil, reference ~= nil and source.tag ~= nil)
 	end
 	return ArchiveSource.new({ archive = locked.archive or source.url, sha256 = locked.sha256 }, source)
 end
