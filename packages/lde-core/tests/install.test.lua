@@ -179,6 +179,30 @@ test.it("a package of the registry stays the same one when its repository moves"
 	test.equal(readLock(dir).moved?.git, places[2], "what the project asks for itself counts")
 end)
 
+test.it("a change in a package further down is seen, too", function()
+	const _, bottom = project.create("bottom", {}, { ["build.lua"] = "require('lde-build'):write('made.txt', '')" })
+	project.create("halfway", { dependencies = { bottom = { path = "../bottom" } } })
+	const package, dir = project.create("top", { dependencies = { halfway = { path = "../halfway" } } })
+	install.dependencies(package)
+	test.truthy(install.dependencies(package).isCached)
+	fs.write(path.join(bottom, "src", "init.lua"), "return 'changed'")
+	test.falsy(install.dependencies(package).isCached)
+	test.equal(fs.read(path.join(dir, "target", "bottom", "init.lua")), "return 'changed'")
+	test.truthy(install.dependencies(package).isCached)
+end)
+
+test.it("an install after another has nothing to do, also if commands were run", function()
+	for _, name in ipairs({ "noisy-a", "noisy-b" }) do
+		project.create(name, {}, { ["build.lua"] = "require('lde-build'):sh('echo > made.txt')" })
+	end
+	const package = project.create("quiet", { dependencies = { ["noisy-a"] = { path = "../noisy-a" }, ["noisy-b"] = { path = "../noisy-b" } } })
+	install.dependencies(package)
+	require("lde-core.build").run(package)
+	install.devDependencies(package)
+	require("util.system").sleep(1100)
+	test.truthy(install.dependencies(package).isCached)
+end)
+
 test.it("installs again what was deleted from the cache", function()
 	project.create("deep", { dependencies = { deeper = { path = "../deeper" } } })
 	project.create("deeper")

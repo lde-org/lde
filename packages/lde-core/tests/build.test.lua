@@ -103,6 +103,100 @@ test.it("a build.lua can compile, run commands, handle files, and use its depend
 	test.equal(fs.read(path.join(package:getTargetDir(), "made.txt")), "world")
 end)
 
+--- Waits for the next second, as times are not more exact than that, and a change within one looks like none.
+local function nextSecond()
+	const now = os.time()
+	while os.time() == now do require("util.system").sleep(20) end
+end
+
+test.it("whatever a build.lua has used makes it run again, and nothing else does", function()
+	project.create("user-of", {}, { ["src/init.lua"] = "return 1" })
+	const package, dir, countRuns = createScripted("tracked", [[
+		local own = build.packageDir
+		build:read(own .. "/data/read.txt")
+		build:exists(own .. "/data/missing.txt")
+		build:scan(own .. "/listed")
+		require("user-of")
+		build:cc({ "-c", own .. "/csrc/code.c", "-o", "code.o" })
+		build:write("made.txt", "made")
+	]], { dependencies = { ["user-of"] = { path = "../user-of" } }, description = "one" }, {
+		["data/read.txt"] = "1", ["listed/a.txt"] = "", ["csrc/code.c"] = '#include "own header.h"\nint code(void) { return VALUE; }',
+		["csrc/own header.h"] = "#define VALUE 1", ["unrelated.txt"] = "1",
+	})
+	install.dependencies(package)
+	const target, root = package:getTargetDir(), path.join(dir)
+	local runs = 1
+	build.run(package)
+	test.equal(countRuns(), 1)
+	---@param what string
+	---@param change fun()
+	---@param isNeeded boolean
+	local function check(what, change, isNeeded)
+		nextSecond()
+		change()
+		test.equal(build.isStale(package, target), isNeeded, what)
+		build.run(package)
+		test.falsy(build.isStale(package, target), what .. ", after the build")
+		runs += isNeeded and 1 or 0
+		test.equal(countRuns(), runs, what)
+	end
+	---@param file string
+	---@param content string
+	---@return fun()
+	local function writes(file, content)
+		return function() fs.write(path.join(root, file), content) end
+	end
+	check("a file it read", writes("data/read.txt", "2"), true)
+	check("the same content", writes("data/read.txt", "2"), false)
+	check("a file which was missing", writes("data/missing.txt", ""), true)
+	check("a new file in a list", writes("listed/b.txt", ""), true)
+	check("what is in a listed file", writes("listed/b.txt", "text"), false)
+	check("a header", writes("csrc/own header.h", "#define VALUE 2"), true)
+	check("code of a dependency", writes("../user-of/src/init.lua", "return 2"), true)
+	check("something else", writes("unrelated.txt", "2"), false)
+	check("a deleted result", || -> fs.delete(path.join(target, "made.txt")), true)
+	check("a damaged result", || -> fs.write(path.join(target, "made.txt"), "broken"), true)
+	check("a new file beside the results", || -> fs.write(path.join(target, "log.txt"), ""), false)
+	const config = package:readConfig()
+	---@param changes table<string, unknown>
+	local function manifest(changes)
+		const all = {} ---@type table<string, unknown>
+		for name, value in pairs(config --[[@as unknown]] --[[@as table<string, unknown>]]) do all[name] = value end
+		for name, value in pairs(changes) do all[name] = value end
+		return function()
+			fs.write(path.join(root, "lde.json"), require("lde-core.base.json").encode(all))
+			package:reloadConfig()
+		end
+	end
+	check("a field which no build sees", manifest({ scripts = { say = "echo" } }), false)
+	check("its description", manifest({ description = "two" }), true)
+end)
+
+test.it("a command may read anything, so all of the package counts", function()
+	const package, dir, countRuns = createScripted("commanding", "build:sh('echo')", {}, { ["far/away/file.txt"] = "1" })
+	build.run(package)
+	nextSecond()
+	fs.write(path.join(dir, "far", "away", "file.txt"), "2")
+	build.run(package)
+	build.run(package)
+	test.equal(countRuns(), 2)
+end)
+
+test.it("a build which uses the commit runs again after the next one", function()
+	const package, dir, countRuns = createScripted("committed", "build:write('commit.txt', build:commit() or '')")
+	const repository = require("tests.lib.repository")
+	const first = repository(dir)
+	build.run(package)
+	test.equal(fs.read(path.join(package:getTargetDir(), "commit.txt")), first)
+	nextSecond()
+	fs.write(path.join(dir, "other.txt"), "")
+	const second = repository(dir)
+	build.run(package)
+	test.equal(fs.read(path.join(package:getTargetDir(), "commit.txt")), second)
+	build.run(package)
+	test.equal(countRuns(), 2)
+end)
+
 test.it("a build that fails keeps what it printed, and is tried again", function()
 	const package, _, countRuns = createScripted("failing", "print('a clue') error('no luck')")
 	const message = errorOf(|| -> build.run(package))

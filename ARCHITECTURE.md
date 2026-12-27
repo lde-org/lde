@@ -61,6 +61,16 @@ Code of strangers, so there are three walls, each for what gets through the one 
 2. `build/permission.lua`: the process that installs asks the user before `:cc`, `:sh` and a variable that may be a secret. What an answer is for comes from `build/origin.lua`, never from the package. The script is not read for that: the worker asks through `build/channel.lua` at the moment it needs something, and is halted until `build/broker.lua` has the answer.
 3. `sandbox`: the worker locks itself in, and starts each tool as `lde __sandbox`, which has no network and a clean environment. `build/confinement.lua` says what they may use.
 
+## When something is built again
+
+`build/inputs.lua` compares what a package consists of, and `build/record.lua` what its build used besides that, and what
+it made. The worker notes that in `lde-build/usage.lua`: each function of `build` which gets at something says so there.
+`install/target.lua` asks both at every `lde run`, for all packages with a `path`, so that has to stay fast: sizes and
+times first, and contents only if these are different.
+
+`install/owners.lua` says which package a file in `target/` is of. A bundle has only what the program needs, though
+`lde test` has installed more there.
+
 ## Things with kinds
 
 What exists in several kinds has one interface, and a table with one file for each kind. To add a kind, add a file:

@@ -40,6 +40,37 @@ test.it("has each module under all of its names, and nothing else", function()
 	test.truthy(dir)
 end)
 
+test.it("what only the tests need is not in it, wherever a rock has put it", function()
+	const install = require("lde-core.install")
+	project.create("needed", {}, { ["src/init.lua"] = "return 'needed'" })
+	project.create("for-tests", {}, { ["src/init.lua"] = "return 1" })
+	---@param name string
+	---@param contents table<string, string>
+	local function rock(name, contents)
+		const lines, files = {}, {} ---@type string[], table<string, string>
+		for module, content in pairs(contents) do
+			lines[#lines + 1] = ('["%s"] = "%s.lua"'):format(module, module)
+			files[module .. ".lua"] = content
+		end
+		files[name .. "-1.0-1.rockspec"] = ('package = "%s" version = "1.0-1" source = { url = "x" } build = { type = "builtin", modules = { %s } }')
+			:format(name, table.concat(lines, ", "))
+		return project.write(name, files)
+	end
+	rock("shipped-rock", { ["shipped-rock.main"] = "return 1", ["beside"] = "return 1" })
+	rock("test-rock", { ["test-rock.main"] = "return 1", ["shipped-rock.plugin"] = "return 1", ["alone"] = "return 1" })
+	const package = project.create("shipping", {
+		dependencies = { needed = { path = "../needed" }, ["shipped-rock"] = { path = "../shipped-rock", rockspec = "shipped-rock-1.0-1.rockspec" } },
+		devDependencies = { ["for-tests"] = { path = "../for-tests" }, ["test-rock"] = { path = "../test-rock", rockspec = "test-rock-1.0-1.rockspec" } },
+	})
+	install.dependencies(package)
+	install.devDependencies(package)
+	build.run(package)
+	const names = {} ---@type string[]
+	for index, module in ipairs(modules.collect(package)) do names[index] = module.name end
+	test.deepEqual(names, { "beside", "needed", "shipped-rock.main", "shipping" })
+	test.truthy(fs.exists(path.join(package:getModulesDir(), "alone.lua")), "the tests have it")
+end)
+
 test.it("runs from any directory, as text and as bytecode, with any text in it", function()
 	const package, dir = project.create("bundled", {}, {
 		["src/init.lua"] = "local text = require('bundled.text') print(#text, text:byte(1, -1)) print(...) return {}",

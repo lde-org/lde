@@ -16,6 +16,9 @@ const script = {}
 --- With which a worker ends whose script took too long.
 script.TIMEOUT_CODE = 90
 
+--- What it used, in the output directory. See `lde-build.usage`.
+script.USAGE_FILE = ".lde-build-used"
+
 ---@param modulesDir string
 ---@param alias string
 ---@return string
@@ -83,8 +86,11 @@ end
 ---@field capture lde.buildLog.Capture? # Gets what the script prints, instead of the terminal.
 ---@field executable string? # An lde to lock things in with.
 
+---@class lde.build.TrackedJob: lde.build.ScriptJob
+---@field usage lde.build.Usage
+
 --- A module of the package or of one of its dependencies, as text.
----@param job lde.build.ScriptJob
+---@param job lde.build.TrackedJob
 ---@param ownName string
 ---@param name string
 ---@return string? source
@@ -98,13 +104,15 @@ local function findModule(job, ownName, name)
 	for _, file in ipairs({ base .. ".lua", path.join(base, "init.lua") }) do
 		const real = fs.isfile(file) and fs.realpath(file)
 		const root = (fs.realpath(dir) or dir) .. path.separator
+		-- Also if it is missing: it would be found before the other one.
+		job.usage:file(file)
 		if real and real:sub(1, #root) == root then return fs.read(file), file end
 	end
 	return nil
 end
 
 ---@param package lde.Package
----@param job lde.build.ScriptJob
+---@param job lde.build.TrackedJob
 ---@param compiler string
 ---@return lde.build.Options
 local function getBuildOptions(package, job, compiler)
@@ -118,6 +126,7 @@ local function getBuildOptions(package, job, compiler)
 			name = config.name, version = config.version or "0.0.0",
 			description = config.description, license = config.license, authors = config.authors or {},
 		},
+		usage = job.usage,
 		outDir = job.outDir,
 		packageDir = package:getDir(),
 		compiler = compiler,
@@ -167,12 +176,50 @@ local function confine(options, job, temporaryDir)
 	return tools
 end
 
---- Runs the build script of a package.
+--- What a command of a build could read that may change: the package, and what it needs of others with a `path`. What was
+--- downloaded stays as it is.
+---@param package lde.Package
+---@param modulesDir string
+---@return string[]
+local function getChanging(package, modulesDir)
+	const found, isKnown = { fs.realpath(package:getDir()) or package:getDir() }, {} ---@type string[], table<string, true>
+	---@param from lde.Package
+	---@param dependencies table<string, lde.Dependency>
+	local function add(from, dependencies)
+		for alias, info in pairs(dependencies) do
+			const dir = info.path and fs.realpath(path.join(modulesDir, alias))
+			if not info.path or not dir or isKnown[alias] then continue end
+			isKnown[alias] = true
+			found[#found + 1] = dir
+			const child = packages.open(path.resolve(from:getDir(), path.normalize(info.path)), info.rockspec)
+			if child then add(child, child:getDependencies()) end
+		end
+	end
+	add(package, package:getDependencies())
+	add(package, package:getDevDependencies())
+	return found
+end
+
 ---@param package lde.Package
 ---@param job lde.build.ScriptJob
+---@return lde.build.TrackedJob
+local function track(package, job)
+	const cacheDir = path.normalize(path.join(job.outDir, "..", ".lde-cache", path.basename(job.outDir)))
+	const own = { path.normalize(job.outDir), cacheDir } ---@type string[]
+	own[#own + 1] = fs.realpath(job.outDir)
+	const tracked = {} ---@type table<string, unknown>
+	for name, value in pairs(job) do tracked[name] = value end
+	tracked.usage = require("lde-build.usage").new(getChanging(package, job.modulesDir), own)
+	return tracked --[[@as lde.build.TrackedJob]]
+end
+
+--- Runs the build script of a package.
+---@param package lde.Package
+---@param given lde.build.ScriptJob
 ---@return boolean isDone
 ---@return string? err
-function script.run(package, job)
+function script.run(package, given)
+	const job = track(package, given)
 	const source = fs.read(package:getBuildScriptPath())
 	if not source then return false, "Could not read build script: " .. package:getBuildScriptPath() end
 	fs.mkdirAll(job.outDir)
@@ -206,6 +253,7 @@ function script.run(package, job)
 	if not isDone then return false, errors.message(err) end
 	const escape = policy and confinement.findEscape(job.outDir, policy)
 	if escape then return false, "it left a link which leads out of its directory: " .. escape end
+	job.usage:write(path.join(job.outDir, script.USAGE_FILE))
 	return true
 end
 

@@ -4,6 +4,7 @@ const path = require("path")
 
 const errors = require("lde-core.base.error")
 const features = require("lde-core.package.features")
+const owners = require("lde-core.install.owners")
 
 ---@class lde.bundle.Module
 ---@field name string # As it is required.
@@ -46,9 +47,10 @@ end
 ---@param dir string
 ---@param excludes string[]?
 ---@param isOwn boolean
-local function addPackage(into, alias, dir, excludes, isOwn)
+---@param isShipped fun(file: string): boolean
+local function addPackage(into, alias, dir, excludes, isOwn, isShipped)
 	for file in fs.scan(dir, "**/*.lua") do
-		if isTest(file) or features.isExcluded(file, excludes) then continue end
+		if isTest(file) or features.isExcluded(file, excludes) or not isShipped(path.join(alias, file)) then continue end
 		const names = getNames(alias, file)
 		const list = #names > 1 and into.entries or into.files
 		list[#list + 1] = {
@@ -64,6 +66,7 @@ end
 local function findCandidates(package, requested)
 	const dir, ownName = package:getModulesDir(), package:getName()
 	const excludesFor = features.resolverFor(package, requested)
+	const isShipped = owners.shippedOf(package)
 	const found = {} ---@type lde.bundle.Candidate[]
 	const packages = { files = {}, entries = {} } ---@type { files: lde.bundle.Candidate[], entries: lde.bundle.Candidate[] }
 	for entry in fs.readdir(dir) or || -> nil do
@@ -71,8 +74,8 @@ local function findCandidates(package, requested)
 		-- target/tests is only there for `lde test`. What starts with a dot is lde's own.
 		if name:sub(1, 1) == "." or name == "tests" and ownName ~= "tests" then continue end
 		if fs.isdir(place) then
-			addPackage(packages, name, place, excludesFor(name), name == ownName)
-		elseif name:find("%.lua$") and not isTest(name) then
+			addPackage(packages, name, place, excludesFor(name), name == ownName, isShipped)
+		elseif name:find("%.lua$") and not isTest(name) and isShipped(name) then
 			const module = name:gsub("%.lua$", "")
 			if not features.isExcluded(name, excludesFor(module)) then
 				found[#found + 1] = { names = { module }, place = place, file = name, isOwn = false }

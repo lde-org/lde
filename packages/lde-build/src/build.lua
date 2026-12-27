@@ -39,6 +39,7 @@ const Places = require("lde-build.places")
 ---@field getCommit fun(): string? # The commit the source is at.
 ---@field luaProgram string? # Runs a file with `--lua`.
 ---@field modulesDir string # Has the dependencies, by alias.
+---@field usage lde.build.Usage # Gets what the script uses.
 ---@field wrap lde.build.wrap? # Locks in the programs which are started.
 ---@field variables table<string, string>? # For these programs, if they are not locked in.
 
@@ -67,6 +68,7 @@ function Instance.new(options)
 	return setmetatable({
 		outDir = options.outDir,
 		places = Places.new({ options.outDir, cache }, readable),
+		usage = options.usage,
 		cacheDir = cacheDir,
 		packageDir = options.packageDir,
 		gccBin = options.compiler,
@@ -110,6 +112,7 @@ function Instance:commit() return self.options.getCommit() end
 function Instance:sh(command)
 	const options = self.options
 	options.request("sh")
+	options.usage:everything()
 	const isWindows = jit.os == "Windows"
 	-- It would wait for its own pipe without an end. See `lde-core.sandbox.windows`.
 	if isWindows and options.wrap and command:lower():find("ninja", 1, true) then
@@ -126,6 +129,7 @@ end
 function Instance:lua(file, ...)
 	const options = self.options
 	options.request("sh")
+	options.usage:everything()
 	const program = options.luaProgram or error("build:lua is not possible here", 0) ---@cast program -nil
 	const modules = path.join(options.modulesDir, "?.lua") .. ";" .. path.join(options.modulesDir, "?", "init.lua")
 	return self:start("lua " .. file, program, { "--lua", "-e", ("package.path = %q"):format(modules), self.places:toRead(file), ... })

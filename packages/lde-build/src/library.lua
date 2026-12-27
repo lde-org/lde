@@ -19,6 +19,7 @@ const library = {}
 ---@field process process.Options
 ---@field wrap lde.build.wrap? # Locks in the compiler.
 ---@field compile string[] # Flags to compile a source with.
+---@field getExtraFlags (fun(source: string, object: string): string[])? # And for one of them.
 ---@field sources string[]
 ---@field getLinkArguments fun(objects: string[], output: string): string[]
 ---@field objects string[]? # Made by somebody else, absolute.
@@ -103,9 +104,9 @@ function Job:startNext()
 	while not self.hasFailed and self.next <= #options.sources and #self.running < MAX_RUNNING do
 		const args = {} ---@type string[]
 		for index, flag in ipairs(options.compile) do args[index] = flag end
-		for _, arg in ipairs({ "-c", options.sources[self.next], "-o", self.compiled[self.next] }) do
-			args[#args + 1] = arg
-		end
+		const source, object = assert(options.sources[self.next]), assert(self.compiled[self.next])
+		for _, flag in ipairs(options.getExtraFlags and options.getExtraFlags(source, object) or {}) do args[#args + 1] = flag end
+		for _, arg in ipairs({ "-c", source, "-o", object }) do args[#args + 1] = arg end
 		self:run(options.compiler, args, self.next)
 		self.next += 1
 	end

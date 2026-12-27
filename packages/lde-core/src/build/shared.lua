@@ -8,8 +8,8 @@ const util = require("util")
 const compiler = require("lde-core.native.compiler")
 const dirs = require("lde-core.home.dirs")
 const features = require("lde-core.package.features")
-const inputs = require("lde-core.build.inputs")
 const link = require("lde-core.build.link")
+const record = require("lde-core.build.record")
 const toolchain = require("lde-core.native.toolchain")
 
 const shared = {}
@@ -65,7 +65,7 @@ function shared.find(package, dest)
 		while true do
 			const dir = path.join(dirs.getBuildsDir(), name .. "-" .. util.hash(key))
 			-- One for other values is still used by other projects, so this one goes next to it.
-			const changed = inputs.findChangedVariables(dir)
+			const changed = record.findChangedVariables(dir)
 			if not changed then return dir end
 			key ..= "\n\n" .. changed
 		end

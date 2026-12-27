@@ -11,14 +11,12 @@ const channel = require("lde-core.build.channel")
 const console = require("lde-core.base.console")
 const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
-const inputs = require("lde-core.build.inputs")
 const json = require("lde-core.base.json")
 const link = require("lde-core.build.link")
 const log = require("lde-core.build.log")
 const origin = require("lde-core.build.origin")
 const packages = require("lde-core.package")
 const script = require("lde-core.build.script")
-const stamp = require("lde-core.build.stamp")
 const toolchain = require("lde-core.native.toolchain")
 const verbosity = require("lde-core.base.verbosity")
 
@@ -96,9 +94,9 @@ end
 ---@param dest string
 ---@param dependencies table<string, string>
 ---@param modulesDir string
----@param current lde.Stamp # Written when it is done.
+---@param finish fun(helper: lde.build.Broker) # Called when it is done.
 ---@return lde.build.Deferred
-function worker.start(executable, package, dest, dependencies, modulesDir, current)
+function worker.start(executable, package, dest, dependencies, modulesDir, finish)
 	const child = spawn(executable, package, dest, dependencies, modulesDir)
 	const helper = broker.new(package, true)
 	return {
@@ -121,8 +119,7 @@ function worker.start(executable, package, dest, dependencies, modulesDir, curre
 			if refusal then return nil, refusal end
 			if code ~= 0 then return nil, describeFailure(package, code, dest) end
 			fs.delete(log.pathFor(dest))
-			inputs.writeVariables(dest, helper.variables)
-			stamp.write(current)
+			finish(helper)
 			return true
 		end,
 	}

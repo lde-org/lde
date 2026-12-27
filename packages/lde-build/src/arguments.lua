@@ -131,6 +131,16 @@ function arguments.sort(args)
 	return sorted
 end
 
+--- Whether an argument may be a file which is read, and not a value or the output.
+---@param args string[]
+---@param index integer
+---@return boolean
+function arguments.isInput(args, index)
+	const before = args[index - 1] or ""
+	if before == "-o" or before == "-D" or before == "-U" or before == "-I" then return false end
+	return true
+end
+
 ---@param args string[]
 ---@return boolean
 function arguments.hasCSource(args)

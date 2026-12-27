@@ -10,7 +10,7 @@ const util = require("util")
 
 const stamp = {}
 
-const VERSION = "3"
+const VERSION = "4"
 
 ---@class lde.Stamp
 ---@field file string
@@ -44,6 +44,34 @@ function stamp.listFiles(root, folder)
 	return names
 end
 
+--- The same for a directory with more than sources: without what is hidden, and what lde and others install there. Links
+--- count as files, as they may lead in a circle.
+---@param root string
+---@return string[]
+function stamp.listTree(root)
+	const names = {} ---@type string[]
+	---@param folder string
+	local function add(folder)
+		for entry in fs.readdir(folder == "" and root or path.join(root, folder)) or || -> nil do
+			const name = folder == "" and entry.name or folder .. "/" .. entry.name
+			const isForeign = entry.name:sub(1, 1) == "." or folder == "" and (entry.name == "target" or entry.name == "node_modules")
+			if not isForeign and not entry.name:find("%.lde%-old$") then
+				if entry.type == "dir" then add(name) else names[#names + 1] = name end
+			end
+		end
+	end
+	if fs.isdir(root) then add("") end
+	return names
+end
+
+--- What does not exist is something else than an empty file.
+---@param file string
+---@return string
+local function hashOf(file)
+	const content = fs.read(file)
+	return content and util.hash(content) or fs.isdir(file) and "directory" or "-"
+end
+
 ---@param text string
 ---@return table<string, { state: string, hash: string }> files
 ---@return integer count
@@ -63,7 +91,7 @@ end
 --- Compares files with those of the stamp.
 ---@param file string # Of the stamp.
 ---@param key string # Whatever else matters. One line.
----@param root string
+---@param root string? # nil if the names are absolute.
 ---@param names string[] # Below the root. One that does not exist counts as well.
 ---@return lde.Stamp
 function stamp.check(file, key, root, names)
@@ -72,7 +100,7 @@ function stamp.check(file, key, root, names)
 	const listing = buffer.new():put(VERSION, " ", key, "\n")
 	local hasRecent = false
 	for index, name in ipairs(names) do
-		const stat = fs.stat(path.join(root, name))
+		const stat = fs.stat(root and path.join(root, name) or name)
 		local size, time = -1, 0
 		if stat then
 			size, time = tonumber(stat.size) or 0, tonumber(stat.modifyTime) or 0
@@ -98,7 +126,7 @@ function stamp.check(file, key, root, names)
 		const state = states[index] or ""
 		local hash = old and old.state == state and state:sub(-3) ~= " -1" and old.hash or nil
 		if not hash then
-			hash = util.hash(fs.read(path.join(root, name)) or "")
+			hash = hashOf(root and path.join(root, name) or name)
 			hasChanged = hasChanged or not old or old.hash ~= hash
 		end
 		text:put(hash, "\n")

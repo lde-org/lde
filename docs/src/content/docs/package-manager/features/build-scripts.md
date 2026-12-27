@@ -63,7 +63,18 @@ The `trusted` of a dependency means nothing. To allow everything, use `lde --tru
 
 ## Caching
 
-A build script runs only when its inputs change. lde records the size, mtime, and hash of every file under `src/`, plus `lde.json` and `build.lua`. An unchanged package skips the build script and keeps the previous output.
+A build script runs again when something changes that it depends on. You do not have to say what that is, as lde notes it while the script runs:
+
+- `src/`, `build.lua`, and the fields of `lde.json` which a build can see
+- files it reads, copies or looks for, also in other places than `src/`, and which files are in a directory it scans
+- modules it requires from its dependencies
+- the headers of C code it compiles with `build:cc`, and the compiler
+- variables it reads, and the commit if it asks for that
+- its results: if one is deleted or changed, it is made again
+
+Nobody knows what a command of `build:sh` or a program of `build:lua` reads. So with one of these, every file of the package counts, and of its dependencies with a `path`, but for `target/`, `node_modules/` and what starts with a dot.
+
+lde does not see a new version of a tool like CMake, nor another answer of a server to `build:fetch`. Delete `target/` after such a change.
 
 ## Examples
 

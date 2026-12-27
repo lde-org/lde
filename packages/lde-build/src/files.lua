@@ -13,6 +13,7 @@ const FETCH_ATTEMPTS = 3
 ---@class lde.build.Files
 ---@field outDir string
 ---@field places lde.build.Places
+---@field usage lde.build.Usage
 const Files = {}
 Files.__index = Files
 
@@ -53,6 +54,7 @@ end
 ---@return string
 function Files:read(rel)
 	const file = self.places:toRead(rel)
+	self.usage:file(file)
 	return (assert(fs.read(file), "failed to read " .. file))
 end
 
@@ -61,6 +63,7 @@ end
 function Files:extract(rel, dest)
 	const file, dir = self.places:toRead(rel), self.places:toWrite(dest)
 	fs.mkdirAll(dir)
+	self.usage:file(file)
 	const entries, err = archive.new(assert(fs.read(file), "failed to read " .. file)):_decode()
 	if not entries then error("failed to extract " .. file .. ": " .. (err or "unknown error")) end
 	-- Each on its own, as an archive may name any place.
@@ -79,6 +82,7 @@ end
 function Files:copy(rel, dest)
 	const from, to = self.places:toRead(rel), self.places:toWrite(dest)
 	fs.mkdirAll(path.dirname(to))
+	if fs.isdir(from) then self.usage:tree(from) else self.usage:file(from) end
 	const isDone = fs.isfile(from) ? fs.copyAtomic(from, to) : fs.copy(from, to)
 	if not isDone then error("failed to copy " .. from .. ": copy failed") end
 end
@@ -102,7 +106,9 @@ end
 ---@param rel string
 ---@return boolean
 function Files:exists(rel)
-	return fs.exists(self.places:toRead(rel))
+	const file = self.places:toRead(rel)
+	self.usage:file(file)
+	return fs.exists(file)
 end
 
 --- All files below a directory. `*` and `?` stop at a separator, `**` does not.
@@ -112,6 +118,7 @@ end
 function Files:scan(rel, glob)
 	const root = path.normalize(rel)
 	const dir = self.places:toRead(root)
+	self.usage:list(dir)
 	if not fs.isdir(dir) then return {} end
 
 	const pattern = fs.globToPattern(glob or "**")

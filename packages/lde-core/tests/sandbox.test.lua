@@ -260,7 +260,7 @@ test.it("a script that takes too much memory or time is stopped", function()
 		const instance = require("lde-build.build").new({
 			manifest = { name = "slow", version = "1", authors = {} }, outDir = outDir, packageDir = outDir, compiler = "cc", target = "",
 			isWindows = false, features = {}, dependencies = {}, modulesDir = "", getLuajitDir = || -> "", request = || -> nil,
-			getVariable = || -> nil, getCommit = || -> nil,
+			getVariable = || -> nil, getCommit = || -> nil, usage = require("lde-build.usage").new({}, {}),
 		})
 		const isDone, err = pcall(guest.run, state --[[@as unknown]] --[[@as lde.build.GuestState]], instance, code, {
 			findModule = || -> nil, show = || -> nil, seconds = 0.2, onTimeout = || -> error("too slow", 0),

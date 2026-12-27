@@ -3,6 +3,7 @@ const console = require("lde-core.base.console")
 const features = require("lde-core.package.features")
 const fs = require("fs")
 const nativeext = require("lde-core.native.extensions")
+const owners = require("lde-core.install.owners")
 const sea = require("sea")
 const staticlib = require("lde-core.native.static-library")
 
@@ -18,7 +19,7 @@ const native = {}
 local function find(package, target)
 	const files = nativeext.scan(package:getModulesDir(), {
 		exts = nativeext.extsFor(target and target.platform or nativeext.hostPlatform()),
-		rootName = package:getName(),
+		rootName = package:getName(), isShipped = owners.shippedOf(package),
 		excludesFor = features.resolverFor(package),
 	})
 	if target?.kind ~= "web" then return files end

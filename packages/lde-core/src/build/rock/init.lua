@@ -60,8 +60,8 @@ function rocks.getStamp(rock)
 end
 
 ---@param outputDir string
----@return string[] # Relative to the modules.
-local function readList(outputDir)
+---@return string[] # Relative to the modules. Some are directories.
+function rocks.getFiles(outputDir)
 	const list = {} ---@type string[]
 	for file in (fs.read(path.join(outputDir, LIST_FILE)) or ""):gmatch("[^\n]+") do list[#list + 1] = file end
 	return list
@@ -72,7 +72,7 @@ end
 ---@return boolean
 function rocks.isBuilt(outputDir, stamp)
 	if fs.read(path.join(outputDir, STAMP_FILE)) ~= stamp then return false end
-	for _, file in ipairs(readList(outputDir)) do
+	for _, file in ipairs(rocks.getFiles(outputDir)) do
 		if not fs.exists(path.join(path.dirname(outputDir), file)) then return false end
 	end
 	return true
@@ -89,7 +89,7 @@ function rocks.remove(outputDir)
 	const modulesDir = path.dirname(outputDir)
 	fs.rmdir(path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir)))
 	const directories = { outputDir } ---@type string[]
-	for _, file in ipairs(readList(outputDir)) do
+	for _, file in ipairs(rocks.getFiles(outputDir)) do
 		const place = path.normalize(path.join(modulesDir, file))
 		if place:sub(1, #modulesDir) == modulesDir then
 			if fs.isdir(place) and not fs.islink(place) then fs.rmdir(place) else fs.delete(place) end

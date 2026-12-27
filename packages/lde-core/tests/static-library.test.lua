@@ -42,7 +42,7 @@ end
 ---@return lde.staticlib.Collected
 local function collect(package, extension)
 	return staticLibrary.collect(package, extensions.scan(package:getModulesDir(), {
-		exts = { extension or EXTENSION }, rootName = package:getName(), excludesFor = || -> nil,
+		exts = { extension or EXTENSION }, rootName = package:getName(), isShipped = || -> true, excludesFor = || -> nil,
 	}))
 end
 
