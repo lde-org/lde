@@ -26,7 +26,7 @@ Launcher.__index = Launcher
 ---@param isOwn boolean
 ---@return string[]
 local function getReadableModules(modulesDir, isOwn)
-	const found = { path.join(modulesDir, ".tree"), path.join(modulesDir, ".luarocks") } ---@type string[]
+	const found = { path.join(modulesDir, ".tree") } ---@type string[]
 	for entry in fs.readdir(modulesDir) or || -> nil do
 		const place = path.join(modulesDir, entry.name)
 		const source = link.getSource(place) or fs.realpath(place) or place

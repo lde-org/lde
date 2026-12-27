@@ -29,7 +29,8 @@
 			"path": "../lde-build"
 		},
 		"git2-sys": { "version": "^0.2.4" },
-		"rocked": { "version": "^0.1.0" },
+		"deflate-sys": { "version": "^0.1.2" },
+		"rocked": { "version": "^0.1.1" },
 		"prof": { "version": "^0.1.0" },
 		"lde-registry": {
 			"path": "../lde-registry"

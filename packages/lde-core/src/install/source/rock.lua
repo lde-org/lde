@@ -11,7 +11,7 @@ const rockDirectory = require("lde-core.fetch.rock-directory")
 const rocks = require("lde-core.fetch.rocks")
 const Package = require("lde-core.package")
 const applyPlatforms = require("lde-core.package.rock.platforms")
-const addBackend = require("lde-core.package.rock.backend")
+const backend = require("lde-core.package.rock.backend")
 const addRockspecDependencies = require("lde-core.package.rock-dependencies")
 const ArchiveSource = require("lde-core.install.source.archive")
 const GitSource = require("lde-core.install.source.git")
@@ -115,7 +115,7 @@ function RockSource:dependencies()
 	const dependencies = {} ---@type table<string, lde.Dependency>
 	addRockspecDependencies(dependencies, spec.dependencies or {})
 	addRockspecDependencies(dependencies, spec.build_dependencies or {})
-	addBackend(dependencies, spec)
+	backend.addTo(dependencies, spec)
 	return dependencies
 end
 

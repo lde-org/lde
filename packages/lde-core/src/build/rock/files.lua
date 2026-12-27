@@ -275,19 +275,18 @@ function files.installStage(context)
 	files.copyPrograms(path.join(stage, "bin"), context.outputDir)
 	setTreeLinks(context, false)
 	-- The headers are for the rocks which need this one.
-	const headers = path.join(stage, "include")
-	if not fs.isdir(headers) then
-		fs.rmdir(path.dirname(stage))
-		return
-	end
-	for entry in fs.readdir(stage) or function() end do
+	local isNeeded = false
+	for entry in fs.readdir(stage) or || -> nil do
 		const place = path.join(stage, entry.name)
-		if entry.type == "dir" then
-			if entry.name ~= "include" then fs.rmdir(place) end
-		else
+		if entry.type ~= "dir" then
 			fs.delete(place)
+		elseif (entry.name == "include" or entry.name == "conf") and (fs.readdir(place) or || -> nil)() then
+			isNeeded = true
+		else
+			fs.rmdir(place)
 		end
 	end
+	if not isNeeded then fs.rmdir(path.dirname(stage)) end
 end
 
 return files

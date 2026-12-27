@@ -325,6 +325,9 @@ local function writeRocks()
 	lines[#lines + 1] = 'installed = { ["1.0-1"] = { { arch = "rockspec" }, { arch = "all" } } }'
 	lines[#lines + 1] = 'several = { ["1.0-1"] = { { arch = "src" }, { arch = "rockspec" } } }'
 	lines[#lines + 1] = 'shared = { ["1.7-1"] = { { arch = "rockspec" } }, ["1.9-1"] = { { arch = "rockspec" } } }'
+	for _, name in ipairs({ "with-header", "slow", "luarocks-build-own", "user" }) do
+		lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "src" }, { arch = "rockspec" } } }'
+	end
 	for _, name in ipairs({ "wants-old", "wants-new" }) do lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "rockspec" } } }' end
 	project.write("home", { ["luarocks-manifest.raw"] = "repository = {\n" .. table.concat(lines, ",\n") .. "\n}\n" })
 end
@@ -538,4 +541,39 @@ test.it("a C module of a rock is compiled once for all projects", function()
 	const list = assert(fs.read(path.join(store, assert(stored), ".lde-static", "compiled" .. (jit.os == "Windows" and ".dll" or ".so") .. ".meta")))
 	const object = assert(list:match("object ([^\n]+)"))
 	test.truthy(fs.exists(object), "`lde compile` links it")
+end)
+
+test.it("a build backend finds what its rock needs, and may add files to install", function()
+	const spec = 'package = "%s" version = "1.0-1" source = { url = "https://x/%s.tar.gz" } dependencies = { %s } build = %s'
+	---@param name string
+	---@param dependencies string
+	---@param build string
+	---@param files table<string, string>
+	local function add(name, dependencies, build, files)
+		const all = { [name .. "-1.0-1.rockspec"] = spec:format(name, name, dependencies, build) } ---@type table<string, string>
+		for file, content in pairs(files) do all[name .. "/" .. file] = content end
+		server.files["https://luarocks.org/" .. name .. "-1.0-1.rockspec"] = all[name .. "-1.0-1.rockspec"]
+		server.files["https://luarocks.org/" .. name .. "-1.0-1.src.rock"] = pack(all)
+	end
+	add("with-header", "", '{ type = "none", install = { conf = { ["part/it.h"] = "it.h" } } }', { ["it.h"] = "#define IT 7" })
+	add("slow", "", '{ type = "builtin", modules = { slow = "slow.c" } }',
+		{ ["slow.c"] = "#include <lua.h>\nint luaopen_slow(lua_State *L) { lua_pushinteger(L, 7); return 1; }" })
+	add("luarocks-build-own", '"slow"', '{ type = "builtin", modules = { ["luarocks.build.own"] = "own.lua" } }', { ["own.lua"] = [[
+		local cfg, fs, dir, path = require("luarocks.core.cfg"), require("luarocks.fs"), require("luarocks.dir"), require("luarocks.path")
+		local search, queries, manif = require("luarocks.search"), require("luarocks.queries"), require("luarocks.manif")
+		return { run = function(rockspec)
+			assert(fs.exists(dir.path(path.deploy_lib_dir(), "slow." .. cfg.lib_extension)), "slow is not built")
+			assert(fs.exists(dir.path(rockspec.variables.LUA_INCDIR, "lua.h")), "no headers")
+			local name, version, tree = search.pick_installed_rock(assert(queries.from_dep_string("with-header >= 1")))
+			assert(manif.load_rock_manifest(name, version, tree).conf.part["it.h"], "not in the manifest")
+			assert(fs.copy(dir.path(path.conf_dir(name, version, tree), "part/it.h"), dir.path(path.lua_dir(rockspec.name, rockspec.version), "found.lua")))
+			rockspec.build.install = { bin = { tool = "tool.lua" } }
+			return true
+		end }
+	]] })
+	add("user", '"with-header", "luarocks-build-own"', '{ type = "own" }', { ["tool.lua"] = "print(1)" })
+	const package, dir = project.create("own-backend", { dependencies = { user = { luarocks = "user" } } })
+	install.dependencies(package)
+	test.equal(fs.read(path.join(dir, "target", "found.lua")), "#define IT 7")
+	test.equal(fs.read(path.join(dir, "target", "user", "tool")), "print(1)")
 end)

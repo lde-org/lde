@@ -8,6 +8,7 @@ const dirs = require("lde-core.home.dirs")
 const getCompiler = require("lde-core.build.rock.compiler")
 const external = require("lde-core.build.rock.external")
 const Launcher = require("lde-core.build.rock.launcher")
+const backend = require("lde-core.package.rock.backend")
 const programs = require("lde-core.build.rock.programs")
 const shims = require("lde-core.native.shims")
 const toolchain = require("lde-core.native.toolchain")
@@ -92,6 +93,20 @@ local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 	}
 end
 
+--- A backend may put headers of its rock there, for those which are built later. So a project has a copy of its own then.
+---@param modulesDir string
+---@param luajitDir string
+---@param mayShare boolean
+---@param isWritten boolean
+---@return string?
+local function getIncludeDir(modulesDir, luajitDir, mayShare, isWritten)
+	const own, shared = path.join(luajitDir, "include"), path.join(modulesDir, ".tree", "include")
+	if not mayShare then return own end
+	if not isWritten then return fs.isdir(shared) and shared or own end
+	fs.mkdirAll(shared)
+	return fs.copy(own, shared) and shared or nil
+end
+
 ---@param package lde.Package
 ---@param rock lde.Rock
 ---@param outputDir string
@@ -107,8 +122,8 @@ function context.new(package, rock, outputDir)
 	const spec = rock.spec
 	const stageDir = path.join(modulesDir, ".tree", "lib", "luarocks", "rocks-5.1", path.basename(outputDir), spec.version or "0")
 	const lde = platform ~= "web" and shims.get(luajitDir, getCompiler()) or nil
-	const shared = path.join(modulesDir, ".luarocks", "include")
-	const includeDir = platform ~= "web" and fs.isdir(shared) and shared or path.join(luajitDir, "include")
+	const includeDir = getIncludeDir(modulesDir, luajitDir, platform ~= "web", not backend.isOwn(rock.buildType))
+	if not includeDir then return nil, "Cannot copy the headers of LuaJIT from " .. luajitDir end
 	const variables = getVariables(luajitDir, includeDir, stageDir, platform, lde)
 	const found, err = external.find(rock.spec.external_dependencies or {}, rock.spec.package or "?", rock:needsCompiler())
 	if not found then return nil, err end
@@ -163,11 +178,14 @@ end
 ---@return table<string, string>
 function context.getEnvironment(rockContext)
 	const searchPath = env.var("PATH") or ""
-	const lde = rockContext?.shims
-	if lde and rockContext then return { PATH = lde.dir .. ":" .. programs.getDir(rockContext.modulesDir) .. ":" .. searchPath } end
-	const compilers = path.join(dirs.getMingwDir(), "bin")
-	if jit.os ~= "Windows" or searchPath:find(compilers, 1, true) then return {} end
-	return { PATH = compilers .. ";" .. searchPath }
+	const isWindows = jit.os == "Windows"
+	const compilers = isWindows and path.join(dirs.getMingwDir(), "bin") or rockContext?.shims?.dir
+	const places = {} ---@type string[]
+	if compilers and not (isWindows and searchPath:find(compilers, 1, true)) then places[1] = compilers end
+	if rockContext then places[#places + 1] = programs.getDir(rockContext.modulesDir) end
+	if #places == 0 then return {} end
+	places[#places + 1] = searchPath
+	return { PATH = table.concat(places, isWindows and ";" or ":") }
 end
 
 return context

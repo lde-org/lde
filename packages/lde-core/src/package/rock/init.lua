@@ -3,7 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const rocked = require("rocked")
 
-const addBackend = require("lde-core.package.rock.backend")
+const backend = require("lde-core.package.rock.backend")
 const addDependencies = require("lde-core.package.rock-dependencies")
 const applyPlatforms = require("lde-core.package.rock.platforms")
 const modules = require("lde-core.package.rock.modules")
@@ -104,7 +104,7 @@ function Rock:readConfig()
 	addDependencies(dependencies, self.spec.dependencies or {})
 	-- Build backends are rocks as well.
 	addDependencies(dependencies, self.spec.build_dependencies or {})
-	addBackend(dependencies, self.spec)
+	backend.addTo(dependencies, self.spec)
 	return {
 		name = self.spec.package or "?",
 		version = self.spec.version or "",
