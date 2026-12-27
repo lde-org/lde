@@ -12,8 +12,11 @@ const INSTALL_SECONDS, RUN_SECONDS = 900, 20
 const LUAROCKS_CONFIG = [[
 lua_version = "5.1"
 lua_interpreter = "luajit"
-variables = { LUA = "/usr/bin/luajit", LUA_DIR = "/usr", LUA_BINDIR = "/usr/bin", LUA_INCDIR = "/usr/include/luajit-2.1", LUA_LIBDIR = "/usr/lib64" }
+variables = { LUA = "/usr/bin/luajit", LUA_DIR = "/usr", LUA_BINDIR = "/usr/bin", LUA_LIBDIR = "/usr/lib64" }
 ]]
+
+--- One with C code, which works everywhere.
+const CONTROL = "lpeg"
 
 ---@class crater.Place
 ---@field root string # All that can be written to.
@@ -49,13 +52,6 @@ end
 local function getDirs(place) return path.join(place.dir, "project"), path.join(place.dir, "rocks") end
 
 const install = {}
-
---- What all rocks share.
----@param root string
-function install.prepare(root)
-	fs.mkdirAll(path.join(root, "home"))
-	assert(fs.write(path.join(root, "luarocks.lua"), LUAROCKS_CONFIG))
-end
 
 ---@param place crater.Place
 function install.create(place)
@@ -96,8 +92,11 @@ install.luarocks = {
 	---@param name string
 	install = function(place, name)
 		const project, tree = getDirs(place)
+		-- Some rocks put links into it.
+		const headers = path.join(place.dir, "headers")
+		assert(fs.copy(path.join(place.root, "headers"), headers))
 		-- A build backend is a rock, too. LuaRocks only finds it if it looks into the tree.
-		return run(place, "luarocks", { "--lua-version=5.1", "--tree", tree, "install", name }, project, INSTALL_SECONDS,
+		return run(place, "luarocks", { "--lua-version=5.1", "--tree", tree, "install", name, "LUA_INCDIR=" .. headers }, project, INSTALL_SECONDS,
 			{ LUA_PATH = tree .. "/share/lua/5.1/?.lua;" .. tree .. "/share/lua/5.1/?/init.lua;;",
 				LUA_CPATH = tree .. "/lib/lua/5.1/?.so;" .. tree .. "/lib64/lua/5.1/?.so;;" })
 	end,
@@ -117,6 +116,28 @@ install.luarocks = {
 		return run(place, path.join(tree, "bin", program), { "--help" }, project, RUN_SECONDS)
 	end,
 }
+
+--- Gets what all rocks share: the headers of LuaJIT, which lde downloads, and the list of LuaRocks. All would write that
+--- to the same file at the same time, and read half of it. If one of the two cannot install a simple rock here, then it
+--- says nothing that it fails with others.
+---@param place crater.Place
+function install.prepare(place)
+	const home = path.join(place.root, "home")
+	fs.mkdirAll(home)
+	install.create(place)
+	const own = install.lde.install(place, CONTROL)
+	if own.code ~= 0 then error("lde cannot install " .. CONTROL .. ":\n" .. own.errors, 0) end
+
+	local headers ---@type string?
+	const luajit = path.join(home, ".lde", "luajit")
+	for file in fs.scan(luajit, "**/lua.h") do headers = path.dirname(path.join(luajit, file)) end
+	assert(fs.copy(assert(headers, "lde has no headers of LuaJIT"), path.join(place.root, "headers")))
+	assert(fs.write(path.join(place.root, "luarocks.lua"), LUAROCKS_CONFIG))
+	const other = install.luarocks.install(place, CONTROL)
+	const isLoaded = other.code == 0 and install.luarocks.load(place, CONTROL).code == 0
+	if not isLoaded then error("LuaRocks cannot install " .. CONTROL .. ", so there is nothing to compare with:\n" .. other.errors, 0) end
+	fs.rmdir(place.dir)
+end
 
 ---@alias crater.FileTree table<string, string | crater.FileTree>
 

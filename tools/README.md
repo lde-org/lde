@@ -20,16 +20,23 @@ is empty in there.
 
 ```sh
 cd tools/crater
-lde run -- --count 500 --lde ../../packages/lde/lde   # the most popular ones
+lde run                                               # the 500 most popular ones, with the lde that you have
+lde run -- --count 50 --lde ../../packages/lde/lde    # fewer, with another lde
 lde run -- luaposix lgi                               # only these
 ```
+
+Several are tried out at the same time, in a directory below `/tmp`. Each one is shown as soon as it is done, and at the
+bottom you see how far it is.
 
 For each rock, every module is loaded in both installations, and its fields are compared:
 
 - `same`, `better`: it works with lde.
 - `broken`: it works in neither way. Most of these need OpenResty, Neovim or a C library which is not installed.
-- `worse`: a mistake of lde. What was installed stays in `.crater/rocks/<name>`, and all details are in
-  `.crater/reports.json`.
+- `worse`: a mistake of lde. What was installed stays in `/tmp/lde-crater/rocks/<name>`, and all details are
+  in `/tmp/lde-crater/reports.json`.
+
+It needs `luarocks` and `luajit` in `/usr/bin`. Rocks which use a C library need its headers. If you do not want to install
+those, `--sysroot <dir>` names a directory with a `usr/include`.
 
 `rocks.txt` has the names in the order of their downloads. `--update 1000` reads them from luarocks.org again.
 
