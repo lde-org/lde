@@ -200,6 +200,18 @@ test.it("C code gets the headers of LuaJIT and not those of another Lua, and can
 	test.includes(output or "", "LuaJIT 2.1")
 end)
 
+test.skipUnless(jit.os == "Windows")("builds do not see the tools of Git, which crash in the sandbox", function()
+	const root = project.write("git-tools", {
+		["Git/usr/bin/msys-2.0.dll"] = "", ["Git/usr/bin/echo.exe"] = "", ["Git/bin/sh.exe"] = "", ["Git/cmd/git.exe"] = "", ["other/sh.exe"] = "",
+	})
+	const before, places = env.var("PATH"), {} ---@type string?, string[]
+	for index, name in ipairs({ "Git/usr/bin", "Git/bin", "Git/cmd", "other" }) do places[index] = path.normalize(path.join(root, name)) end
+	env.set("PATH", table.concat(places, ";"))
+	const found = require("lde-core.native.search-path")()
+	env.set("PATH", before)
+	test.equal(found, table.concat(places, ";", 3))
+end)
+
 test.it("build:make runs the make of this system", function()
 	const isThere = jit.os == "Windows" or require("process").exec("make", { "--version" }) == 0
 	const package = createScripted("making", "build:make({ '-f', build.packageDir .. '/rules.mk', 'all', 'TEXT=given' })", {}, {

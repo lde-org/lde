@@ -5,6 +5,7 @@ const path = require("path")
 
 const cache = require("lde-core.fetch.cache")
 const dirs = require("lde-core.home.dirs")
+const ownCompiler = require("lde-core.native.own-compiler")
 const uniqueSuffix = require("util.system").uniqueSuffix
 
 const NAMES = { "libc++.a", "libunwind.a", "libpthread.a", "libwinpthread.a" }
@@ -12,7 +13,7 @@ const NAMES = { "libc++.a", "libunwind.a", "libpthread.a", "libwinpthread.a" }
 ---@return string? dir # nil if the compiler is not the one of lde.
 return function()
 	const libraries = path.join(dirs.getMingwDir(), jit.arch == "arm64" and "aarch64-w64-mingw32" or "x86_64-w64-mingw32", "lib")
-	if jit.os ~= "Windows" or not fs.isdir(libraries) then return nil end
+	if jit.os ~= "Windows" or ownCompiler.find() or not fs.isdir(libraries) then return nil end
 	const dir = path.join(dirs.getMingwDir(), "static")
 	if cache.isComplete(dir) then return dir end
 	const staged = dir .. ".tmp" .. uniqueSuffix()

@@ -49,6 +49,9 @@ local function rewrite(dir, config)
 	return assert(packages.open(dir))
 end
 
+-- The server of these tests has no compiler for Windows, and nothing here needs its other tools.
+require("lde-core.native.mingw").ensureTools = || -> nil
+
 local packed = 0
 
 ---@param files table<string, string>

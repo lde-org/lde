@@ -4,6 +4,7 @@ const fs = require("fs")
 const path = require("path")
 
 const apple = require("lde-core.native.apple")
+const getToolSearchPath = require("lde-core.native.search-path")
 const dirs = require("lde-core.home.dirs")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -138,7 +139,7 @@ end
 --- With the tools of lde on Windows: CMake looks for some of them by their name, like dlltool.
 ---@return string
 local function getSearchPath()
-	const searchPath = apple.getSearchPath()
+	const searchPath = getToolSearchPath()
 	return jit.os == "Windows" and searchPath .. ";" .. path.join(dirs.getMingwDir(), "bin") or searchPath
 end
 

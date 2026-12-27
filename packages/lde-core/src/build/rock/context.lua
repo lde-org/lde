@@ -4,7 +4,6 @@ const fs = require("fs")
 const path = require("path")
 const rocked = require("rocked")
 
-const apple = require("lde-core.native.apple")
 const builder = require("lde-core.native.builder")
 const dirs = require("lde-core.home.dirs")
 const getCompiler = require("lde-core.build.rock.compiler")
@@ -14,7 +13,9 @@ const backend = require("lde-core.package.rock.backend")
 const links = require("lde-core.build.rock.links")
 const lua = require("lde-core.run.lua-program")
 const programs = require("lde-core.build.rock.programs")
+const getSearchPath = require("lde-core.native.search-path")
 const getStaticLibraries = require("lde-core.native.static-libraries")
+const ownCompiler = require("lde-core.native.own-compiler")
 const shims = require("lde-core.native.shims")
 const tolerant = require("lde-core.native.tolerant")
 const toolchain = require("lde-core.native.toolchain")
@@ -200,16 +201,30 @@ function context.getBuildEnvironment(rockContext)
 	return variables
 end
 
+---@param searchPath string
+---@return string? dir
+local function findOwnCompiler(searchPath)
+	const own = ownCompiler.find()
+	if not own then return nil end
+	if path.isAbsolute(own) then return path.dirname(own) end
+	for dir in searchPath:gmatch("[^;]+") do
+		if fs.exists(path.join(dir, own)) or fs.exists(path.join(dir, own .. ".exe")) then return dir end
+	end
+	return nil
+end
+
 --- What the compiler and its helpers need to find each other: on Windows, lde brings them. Elsewhere its wrappers come
 --- first, as many a makefile just says `gcc`.
 ---@param rockContext lde.build.RockContext?
 ---@return table<string, string>
 function context.getEnvironment(rockContext)
-	const searchPath = apple.getSearchPath()
+	const searchPath = getSearchPath()
 	const isWindows = jit.os == "Windows"
 	const compilers = isWindows and path.join(dirs.getMingwDir(), "bin") or rockContext?.shims?.dir
 	const places = {} ---@type string[]
-	if compilers and not (isWindows and searchPath:find(compilers, 1, true)) then places[1] = compilers end
+	-- The tools of lde have a compiler, too. One that the user has chosen comes before it.
+	places[1] = isWindows and findOwnCompiler(searchPath) or nil
+	if compilers and not (isWindows and searchPath:find(compilers, 1, true)) then places[#places + 1] = compilers end
 	if isWindows and rockContext then places[#places + 1] = path.dirname(lua.getExecutable()) end
 	if rockContext then places[#places + 1] = programs.getDir(rockContext.modulesDir) end
 	if #places == 0 then return {} end

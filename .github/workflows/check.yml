@@ -35,6 +35,6 @@ jobs:
         run: lde -C tools/layers run
       # lye reads the types of dependencies from target/.
       - name: Install dependencies
-        run: for package in packages/*/ tools/{benchmarks,crater,fuzz,harness,layers}/; do lde -C "$package" sync; done
+        run: for package in packages/*/ tools/{benchmarks,crater,fuzz,harness,layers,luarocks-suite}/; do lde -C "$package" sync; done
       - name: Types
         run: lye check packages tools

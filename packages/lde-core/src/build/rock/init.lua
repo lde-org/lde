@@ -10,6 +10,7 @@ const links = require("lde-core.build.rock.links")
 const patches = require("lde-core.build.rock.patches")
 const programs = require("lde-core.build.rock.programs")
 const newContext = require("lde-core.build.rock.context").new
+const mingw = require("lde-core.native.mingw")
 const toolchain = require("lde-core.native.toolchain")
 
 const rocks = {}
@@ -145,9 +146,10 @@ function rocks.build(package, rock, outputDir, stamp)
 	fs.mkdirAll(outputDir)
 	const compilerError = prepareCompiler(rock)
 	if compilerError then return nil, compilerError end
+	const hasStage = not rock:isBuiltin()
+	if hasStage then mingw.ensureTools() end
 	const context, contextError = newContext(package, rock, outputDir)
 	if not context then return nil, contextError end
-	const hasStage = not rock:isBuiltin()
 	if hasStage then files.createStage(context) end
 	if hasStage and context.platform ~= "web" then programs.publish(context.modulesDir, context.shims?.interpreter) end
 	const build = context.build
