@@ -16,6 +16,11 @@ const SYSTEM = {
 	"/run/current-system", "/home/linuxbrew/.linuxbrew", "/dev/urandom", "/dev/random", "/sys/devices/system/cpu",
 	"/proc/cpuinfo", "/proc/meminfo", "/proc/version", "/proc/filesystems",
 }
+if env.var("ANDROID_ROOT") then
+	for _, dir in ipairs({ "/system", "/apex", "/vendor", "/linkerconfig", "/dev/__properties__", env.var("PREFIX") }) do
+		SYSTEM[#SYSTEM + 1] = dir
+	end
+end
 const DEVICES = { "/dev/null", "/dev/zero", "/dev/full" }
 
 --- To look up a name in the network. Not all of /run, where programs keep passwords and sockets.
@@ -42,6 +47,11 @@ const VARIABLES = {
 	"ProgramFiles", "ProgramFiles(x86)", "ProgramData", "CommonProgramFiles", "INCLUDE", "LIB", "LIBPATH",
 	"VCINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir", "WindowsSDKVersion", "UniversalCRTSdkDir", "UCRTVersion",
 }
+
+-- Termux has no /usr. It changes the paths in scripts with a library that is loaded into every program.
+if env.var("ANDROID_ROOT") then
+	for _, name in ipairs({ "PREFIX", "LD_PRELOAD", "ANDROID_ROOT", "ANDROID_DATA" }) do VARIABLES[#VARIABLES + 1] = name end
+end
 
 --- Variables which name a directory that is needed as well.
 const DIRECTORIES = {

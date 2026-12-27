@@ -145,7 +145,7 @@ jobs:
           docker run --rm -w /workspace \
             -v "${{ github.workspace }}":/workspace \
             -v "$HOME/.lde/lde":/usr/local/bin/lde:ro \
-            -e OUTFILE -e RUN_TESTS -e LDE_RELEASE \
+            -e CI -e OUTFILE -e RUN_TESTS -e LDE_RELEASE \
             alpine:3.20 \
             sh -c '
               apk add --no-cache gcc clang musl-dev make cmake ninja curl tar git openssl-dev linux-headers libgcc &&
@@ -173,6 +173,7 @@ jobs:
           release: "14.5"
           arch: ${{ matrix.vm_arch }}
           sync: rsync
+          envs: "CI"
           prepare: pkg install -y curl cmake ninja gcc git
           run: |
             set -e

@@ -39,7 +39,7 @@ A rock is treated in the same way. lde asks before it compiles C code of a rock,
 
 ### Without anybody to ask
 
-In CI nobody can answer. If the variable `CI` is set, as it is on GitHub and GitLab, compilers and commands are allowed without a question, as long as the system can lock them in. Downloads never need permission. Reading a variable that is set does, as it could be a secret.
+In CI nobody can answer. If the variable `CI` is set, as it is on GitHub and GitLab, compilers and commands are allowed without a question, as long as the system can lock them in. FreeBSD cannot, so lde warns there and goes on. In a container, pass the variable on: `docker run -e CI`. Downloads never need permission. Reading a variable that is set does, as it could be a secret.
 
 Where nobody can answer and this does not apply, the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
 

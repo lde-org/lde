@@ -33,9 +33,13 @@ local function getBackend()
 	return backend and backend.isSupported() and backend or nil
 end
 
---- Whether this system can do it. An old kernel, Android and FreeBSD cannot.
+--- Whether this system can do it. An old kernel, an app of Android and FreeBSD cannot.
 ---@return boolean
 function sandbox.isSupported() return getBackend() ~= nil end
+
+--- Whether there is one for this kind of system at all. FreeBSD has none that needs no privileges and lets a compiler work.
+---@return boolean
+function sandbox.exists() return BACKENDS[jit.os] ~= nil end
 
 --- Limits the processor time of this process, and its priority. The system enforces it, so it also ends a single call
 --- which never returns, like a search with a bad pattern.

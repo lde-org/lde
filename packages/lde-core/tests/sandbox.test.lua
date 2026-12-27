@@ -13,6 +13,10 @@ const itIsolated = isIsolated and test.it or test.skip
 const itOnUnix = isIsolated and jit.os ~= "Windows" and test.it or test.skip
 const itOnWindows = jit.os == "Windows" and test.it or test.skip
 
+test.skipUnless(env.var("ANDROID_ROOT") ~= nil and env.var("CI") == "true")("a container of Android has a sandbox like any other Linux", function()
+	test.truthy(isIsolated)
+end)
+
 const secret = path.join(project.write("private", { ["secret.txt"] = "the secret" }), "secret.txt")
 
 ---@param code string

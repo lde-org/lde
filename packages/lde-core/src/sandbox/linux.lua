@@ -10,6 +10,9 @@ ffi.cdef([[
 	struct __attribute__((packed)) lde_landlock_path { uint64_t allowed; int32_t directory; };
 	long lde_landlock_call(long number, ...) __asm__("syscall");
 	int lde_landlock_prctl(int option, unsigned long value, unsigned long a, unsigned long b, unsigned long c) __asm__("prctl");
+	int lde_landlock_fork(void) __asm__("fork");
+	int lde_landlock_wait(int process, int *status, int options) __asm__("waitpid");
+	void lde_landlock_exit(int code) __asm__("_exit");
 ]])
 
 --- The same on all architectures.
@@ -37,10 +40,29 @@ local function call(number, ...)
 	return tonumber(ffi.C.lde_landlock_call(number, unpack(args))) or -1
 end
 
+local canAsk = nil ---@type boolean?
+
+--- Whether the system lets this process ask for Landlock. Android ends an app at once which does, but not what runs in a
+--- container or for root. So a process of its own tries it there.
+---@return boolean
+local function mayAsk()
+	if canAsk ~= nil then return canAsk end
+	canAsk = true
+	if os.getenv("ANDROID_ROOT") then
+		const child = ffi.C.lde_landlock_fork()
+		if child == 0 then
+			call(CREATE_RULESET, 0, 0, GET_VERSION)
+			ffi.C.lde_landlock_exit(0)
+		end
+		const status = ffi.new("int[1]") --[[@as ffi.ptr<ffi.int>]]
+		canAsk = child > 0 and ffi.C.lde_landlock_wait(child, status, 0) == child and status[0] == 0
+	end
+	return canAsk
+end
+
 ---@return integer # 0 without Landlock.
 local function getVersion()
-	-- For an app of Android, a system call which it does not know is the end of the process.
-	if os.getenv("ANDROID_ROOT") then return 0 end
+	if not mayAsk() then return 0 end
 	return math.max(call(CREATE_RULESET, 0, 0, GET_VERSION), 0)
 end
 

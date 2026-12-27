@@ -8,6 +8,7 @@ const path = require("path")
 
 const dirs = require("lde-core.home.dirs")
 const consent = require("lde-core.base.consent")
+const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
 const json = require("lde-core.base.json")
 const lock = require("lde-core.base.lock")
@@ -31,6 +32,7 @@ const sandbox = require("lde-core.sandbox")
 const permission = {}
 
 local trusted = {} ---@type table<string, true>
+local hasWarned = false
 local hasDeclined = false -- Then this install fails, and there is no need to ask for the rest.
 const granted = {} ---@type table<string, true> # Until lde ends.
 
@@ -97,11 +99,20 @@ end
 
 --- In CI nobody can answer. What a build starts is locked in there, too, and sees no secrets. A variable may be one, and
 --- the build could send it somewhere.
+---
+--- Where no system of its kind has a sandbox, CI would never work without a list of names. It says so instead.
 ---@param action lde.build.Action
 ---@param isConfined boolean
 ---@return boolean
-local function isHarmlessInCI(action, isConfined)
-	return action == "run" and isConfined and isCI() and sandbox.isSupported()
+local function isAllowedInCI(action, isConfined)
+	if action ~= "run" or not isConfined or not isCI() then return false end
+	if sandbox.isSupported() then return true end
+	if sandbox.exists() then return false end
+	if not hasWarned then
+		hasWarned = true
+		console.warning("This system has no sandbox, so what packages run while they are built can read all files and variables of this job")
+	end
+	return true
 end
 
 --- Raises an error if it is not allowed.
@@ -119,7 +130,7 @@ function permission.require(package, action, isConfined, what)
 	const wants = shown.name .. " wants to " .. description
 	const ask = consent.getAsker()
 	if not ask then
-		if isHarmlessInCI(action, isConfined) then return end
+		if isAllowedInCI(action, isConfined) then return end
 		const entry = from.id and (from.id:find("^registry:") and shown.name or from.id)
 		const byName = entry and (', or add "trusted": ["%s"] to your lde.json'):format(entry) or ""
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName
