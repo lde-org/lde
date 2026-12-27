@@ -1,10 +1,9 @@
---- What `lde run --hot` and `--watch` do inside of the Lua state of the program: follow which file a module is from
+--- What `lde run --hot` does inside of the Lua state of the program: follow which file a module is from
 --- and which modules need it, so that a change can drop exactly those.
 ---
 --- It is handed to that state as bytecode: it may only use globals and what is inside the function.
 
 ---@class lde.watch.Host # What it gets from the outside.
----@field isHot boolean
 ---@field entryKey string
 ---@field exitMarker string
 ---@field toKey fun(file: string): string # The same for the file of a package and its built copy.
@@ -84,7 +83,7 @@ return function(host)
 		list[#list + 1] = callback
 		callbacks[owner] = list
 	end
-	if host.isHot then package.hot = { accept = accept, poll = host.poll } end
+	package.hot = { accept = accept, poll = host.poll }
 
 	---@param name string
 	---@param into string[]

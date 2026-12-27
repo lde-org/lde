@@ -5,11 +5,10 @@ const runtime = require("lde-core.run.runtime")
 const project = require("tests.lib.project")
 
 --- A state with modules: main needs b and c, and b needs a.
----@param isHot boolean
 ---@return lua.State
 ---@return lde.watch.Guest guest
 ---@return string dir
-local function open(isHot)
+local function open()
 	const dir = project.write("modules", {
 		["a.lua"] = "return 'a'", ["b.lua"] = "return 'b' .. require('a')", ["c.lua"] = "return 'c'",
 		["main.lua"] = "return require('b') .. require('c')",
@@ -18,7 +17,7 @@ local function open(isHot)
 	const state = runtime.createState({ packagePath = path.join(dir, "?.lua") })
 	state:eval("seen = {}")
 	const functions = state:load(string.dump(guest), "@guest"):eval({
-		isHot = isHot, entryKey = "entry", exitMarker = "EXIT", toKey = path.basename, poll = || -> false,
+		entryKey = "entry", exitMarker = "EXIT", toKey = path.basename, poll = || -> false,
 	}) --[[@as lua.Table]]
 	const names = { "knows", "reload", "notify", "beginEntry" }
 	const found = {} ---@type table<string, unknown>
@@ -27,7 +26,7 @@ local function open(isHot)
 end
 
 test.it("a change drops the module and everything that needs it", function()
-	const state, program = open(true)
+	const state, program = open()
 	test.equal(state:eval("require('main')"), "bac")
 	const knows, reload = program.knows, program.reload
 	test.truthy(knows("a.lua"))
@@ -40,7 +39,7 @@ test.it("a change drops the module and everything that needs it", function()
 end)
 
 test.it("callbacks hear of each reload once, a module also of its own", function()
-	const state, program = open(true)
+	const state, program = open()
 	state:eval("require('listening') require('main')")
 	const reload, notify = program.reload, program.notify
 	reload("listening.lua")
@@ -52,7 +51,7 @@ test.it("callbacks hear of each reload once, a module also of its own", function
 end)
 
 test.it("a callback of the program itself is only there until it runs again", function()
-	const state, program = open(true)
+	const state, program = open()
 	state:load("require('c') package.hot.accept(function() table.insert(seen, 'called') end)", "@entry"):eval()
 	program.beginEntry()
 	program.reload("c.lua")
@@ -62,10 +61,9 @@ test.it("a callback of the program itself is only there until it runs again", fu
 	state:close()
 end)
 
-test.it("os.exit ends the program and not lde, and --watch has no package.hot", function()
-	const state = open(false)
+test.it("os.exit ends the program and not lde", function()
+	const state = open()
 	const _, err = state:load("os.exit(3)"):pcall()
 	test.includes(tostring(err), "EXIT3")
-	test.equal(state:eval("package.hot"), nil)
 	state:close()
 end)
