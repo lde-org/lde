@@ -1,5 +1,5 @@
 --- Locks a process in, with what the operating system has for that: it can only write to a few directories, only read
---- what a build needs, and what it starts is locked in with it. There is no way out again.
+--- what a build needs, and what it starts is locked in with it. It has the internet, but no services of this machine. There is no way out again.
 ---
 --- A process that is started for somebody else is wrapped: `lde __sandbox` locks itself in, and becomes that program.
 const json = require("lde-core.base.json")
@@ -9,11 +9,9 @@ const json = require("lde-core.base.json")
 ---@field write string[] # Also to read, and to run.
 ---@field read string[] # Also to run.
 ---@field shared string[]? # Of those to read, what is the same for each build.
----@field hasNetwork boolean
 ---@field variables table<string, string>? # The whole environment of a program that is started.
 
 ---@interface lde.sandbox.Backend
----@field isOffline boolean # Whether it can block the network.
 ---@field isSupported fun(): boolean
 ---@field limit fun()? # Limits the processor time of this process.
 ---@field restrict (fun(policy: lde.sandbox.Policy))? # Locks this process in. nil if that only works for a new one.
@@ -38,10 +36,6 @@ end
 --- Whether this system can do it. An old kernel, Android and FreeBSD cannot.
 ---@return boolean
 function sandbox.isSupported() return getBackend() ~= nil end
-
---- Whether it can also block the network.
----@return boolean
-function sandbox.isOffline() return getBackend()?.isOffline == true end
 
 --- Limits the processor time of this process, and its priority. The system enforces it, so it also ends a single call
 --- which never returns, like a search with a bad pattern.

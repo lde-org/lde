@@ -10,7 +10,7 @@ ffi.cdef([[
 const SET_SECCOMP, MODE_FILTER = 22, 2
 const LOAD, IS_EQUAL, IS_AT_LEAST, RETURN = 0x20, 0x15, 0x35, 0x06
 const ALLOW, REFUSE = 0x7fff0000, 0x00050001 -- EPERM
-const NUMBER, ARCHITECTURE, SECOND_ARGUMENT = 0, 4, 24 -- Where they are in the data of a call.
+const NUMBER, ARCHITECTURE, FIRST_ARGUMENT, SECOND_ARGUMENT = 0, 4, 16, 24 -- Where they are in the data of a call.
 
 --- System calls of x86-64 with this bit are those of another, older kind.
 const OTHER_KIND = 0x40000000
@@ -18,18 +18,18 @@ const OTHER_KIND = 0x40000000
 ---@class lde.sandbox.Calls
 ---@field architecture number
 ---@field control integer # ioctl
----@field network integer[]
+---@field socket integer
 ---@field others integer[]
 
 const CALLS = { ---@type table<string, lde.sandbox.Calls>
 	x64 = {
-		architecture = 0xc000003e, control = 16, network = { 41 },
+		architecture = 0xc000003e, control = 16, socket = 41,
 		-- ptrace, process_vm_readv, process_vm_writev, kcmp, add_key, request_key, keyctl, bpf, perf_event_open,
 		-- userfaultfd, mount, umount2, pivot_root, unshare, setns, open_by_handle_at
 		others = { 101, 310, 311, 312, 248, 249, 250, 321, 298, 323, 165, 166, 155, 272, 308, 304 },
 	},
 	arm64 = {
-		architecture = 0xc00000b7, control = 29, network = { 198 },
+		architecture = 0xc00000b7, control = 29, socket = 198,
 		others = { 117, 270, 271, 272, 217, 218, 219, 280, 241, 282, 40, 39, 41, 97, 268, 265 },
 	},
 }
@@ -40,10 +40,13 @@ const RINGS = { 425, 426, 427 }
 --- To type into the terminal lde runs in: TIOCSTI, TIOCLINUX.
 const TYPING = { 0x5412, 0x541C }
 
+--- The internet, in both versions, and what tells programs about the network. The others are local, and lead to services
+--- like D-Bus, which start programs outside of the sandbox if they are asked to.
+const FAMILIES = { 2, 10, 16 }
+
 const seccomp = {}
 
----@param hasNetwork boolean
-function seccomp.install(hasNetwork)
+function seccomp.install()
 	const calls = CALLS[jit.arch]
 	if not calls then return end
 	const program = {} ---@type { [1]: integer, [2]: integer, [3]: integer, [4]: number }[]
@@ -69,9 +72,11 @@ function seccomp.install(hasNetwork)
 	end
 	for _, number in ipairs(calls.others) do refuse(number) end
 	for _, number in ipairs(RINGS) do refuse(number) end
-	if not hasNetwork then
-		for _, number in ipairs(calls.network) do refuse(number) end
-	end
+	add(IS_EQUAL, calls.socket, 0, #FAMILIES + 3)
+	add(LOAD, FIRST_ARGUMENT)
+	for index, family in ipairs(FAMILIES) do add(IS_EQUAL, family, #FAMILIES - index + 1, 0) end
+	add(RETURN, REFUSE)
+	add(RETURN, ALLOW)
 	-- For everything but ioctl it is over here.
 	add(IS_EQUAL, calls.control, 1, 0)
 	add(RETURN, ALLOW)

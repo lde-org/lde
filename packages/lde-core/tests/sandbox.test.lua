@@ -127,7 +127,7 @@ itOnUnix("a build.lua cannot get out through a link", function()
 	test.falsy(fs.exists(path.join(target, "changed")))
 end)
 
-itOnUnix("commands can neither read, write nor delete outside, nor use the network", function()
+itOnUnix("commands can neither read, write nor delete outside", function()
 	const err, target = run([[
 		local function try(name, command)
 			local isDone = pcall(build.sh, build, command)
@@ -140,7 +140,6 @@ itOnUnix("commands can neither read, write nor delete outside, nor use the netwo
 		try("source", "echo changed > '" .. build.packageDir .. "/build.lua'")
 		try("list", "ls '" .. secret .. "/..'")
 		try("variables", "test -n \"$LDE_TEST_TOKEN\"")
-		try("network", "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'")
 		build:sh("echo fine > fine.txt")
 		build:sh("echo temporary > \"$TMPDIR/file\" && cat \"$TMPDIR/file\"")
 	]])
@@ -226,12 +225,11 @@ end
 
 itOnUnix("the commands of a rock are locked in", function()
 	const err, read = buildRock([[{ type = "command", build_command = "cat '$SECRET' > $(LUADIR)/read.txt; echo changed > '$SECRET'; "
-		.. "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' && touch $(LUADIR)/network.txt; echo $LDE_TEST_TOKEN > $(LUADIR)/token.txt; "
+		.. "echo $LDE_TEST_TOKEN > $(LUADIR)/token.txt; "
 		.. "echo fine > $(LUADIR)/fine.txt" }]])
 	test.falsy(err)
 	test.equal(read("fine.txt"), "fine\n")
 	test.equal(read("read.txt"), "")
-	test.equal(read("network.txt"), nil)
 	test.equal(fs.read(secret), "the secret")
 	test.includes(buildRock([[{ type = "command", build_command = "ln -s '$SECRET' $(LUADIR)/stolen.lua" }]]) or "", "leads out")
 end)
@@ -261,6 +259,30 @@ test.it("a rockspec cannot name files outside of the rock", function()
 		test.falsy(read("stolen.lua") or read("attacking/secret.txt"), section)
 	end
 	test.falsy(fs.exists(path.join(env.tmpdir(), "escaped.txt")) or fs.exists(path.join(env.tmpdir(), "attacking-rock", "escaped.txt")))
+end)
+
+const itOnLinux = jit.os == "Linux" and itIsolated or test.skip
+itOnLinux("tools have the internet, but no services of this machine", function()
+	const err, target = run("build:lua('sockets.lua')", { ["src/sockets.lua"] = [[
+		local ffi = require("ffi")
+		ffi.cdef("int socket(int family, int kind, int protocol);")
+		local file = assert(io.open("sockets.txt", "w"))
+		for _, family in ipairs({ 1, 2, 10, 16, 40 }) do file:write(family, ffi.C.socket(family, family == 16 and 3 or 1, 0) >= 0 and "+ " or "- ") end
+		file:close()
+	]] })
+	test.falsy(err)
+	test.equal(fs.read(path.join(target, "sockets.txt")), "1- 2+ 10+ 16+ 40- ")
+end)
+
+test.it("says through which modules a build.lua gets to something that it cannot have", function()
+	project.create("deep-user", {}, { ["src/init.lua"] = "return require('deep-user.store')", ["src/store.lua"] = "\nlocal ffi = require('ffi')" })
+	const package = project.create("indirect", { dependencies = { ["deep-user"] = { path = "../deep-user" } } }, { ["build.lua"] = "require('deep-user')" })
+	const isDone, err = pcall(require("lde-core.install").dependencies, package)
+	test.truthy(isDone, tostring(err))
+	const isBuilt, reason = pcall(build.run, package)
+	test.falsy(isBuilt)
+	test.includes(errors.message(reason), "deep-user/store.lua:2: a build.lua cannot require 'ffi'")
+	test.includes(errors.message(reason), "build.lua requires deep-user requires deep-user.store requires ffi")
 end)
 
 test.it("what the user works on may read all variables", function()

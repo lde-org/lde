@@ -16,8 +16,13 @@ const SYSTEM = {
 }
 const DEVICES = { "/dev/null", "/dev/zero", "/dev/full" }
 
---- To look up a name in the network.
-confinement.NETWORK = { "/run", "/var/run", "/var/lib/sss" }
+--- To look up a name in the network. Not all of /run, where programs keep passwords and sockets.
+---@return string[]
+local function getNetworkFiles()
+	const files = { "/run/systemd/resolve", "/var/lib/sss/pubconf" } ---@type string[]
+	files[#files + 1] = fs.realpath("/etc/resolv.conf")
+	return files
+end
 
 --- Tools which may be installed below the home directory, and need more than the directory they are in.
 const TOOLS = {
@@ -147,7 +152,7 @@ function confinement.forTools(confined, variables)
 	const userDir = dirs.getUserDir()
 	const shared = getToolPaths()
 	for _, dir in ipairs({ path.join(userDir, "luajit"), dirs.getMingwDir(), dirs.getWasmDir() }) do shared[#shared + 1] = dir end
-	for _, list in ipairs({ { confined.packageDir, confined.executable }, confined.readable, SYSTEM, shared }) do
+	for _, list in ipairs({ { confined.packageDir, confined.executable }, confined.readable, SYSTEM, getNetworkFiles(), shared }) do
 		for _, file in ipairs(list) do read[#read + 1] = file end
 	end
 
@@ -165,7 +170,7 @@ function confinement.forTools(confined, variables)
 	for _, name in ipairs({ "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP" }) do
 		visible[name] = confined.temporaryDir
 	end
-	return { write = write, read = read, shared = shared, hasNetwork = false, variables = visible }
+	return { write = write, read = read, shared = shared, variables = visible }
 end
 
 ---@param link string
@@ -210,9 +215,8 @@ end
 function confinement.forWorker(tools, executable, logFile)
 	const read, write = { executable }, { logFile } ---@type string[], string[]
 	for _, file in ipairs(tools.read) do read[#read + 1] = file end
-	for _, file in ipairs(confinement.NETWORK) do read[#read + 1] = file end
 	for _, file in ipairs(tools.write) do write[#write + 1] = file end
-	return { write = write, read = read, hasNetwork = true }
+	return { write = write, read = read }
 end
 
 return confinement

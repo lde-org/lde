@@ -97,7 +97,7 @@ return {
 		const rockspec = name .. "-" .. version .. ".rockspec"
 		fs.write(path.join(rockContext.dir, rockspec), rockContext.rock.text)
 		const err = execute(rockContext, lde.interpreter,
-			{ program, "--lua-version=5.1", "--tree=" .. tree, "make", "--deps-mode=none", "--no-doc", rockspec }, variables, { writable = { tree } })
+			{ program, "--lua-version=5.1", "--tree=" .. tree, "make", "--deps-mode=none", "--no-doc", rockspec }, variables, { what = "run LuaRocks", writable = { tree } })
 		if err then return nil, "LuaRocks failed: " .. err end
 
 		const manifest = readManifest(path.join(tree, "lib", "luarocks", "rocks-5.1", name:lower(), version))

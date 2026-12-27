@@ -51,17 +51,16 @@ const custom = {
 		const request = {
 			type = context.rock.buildType, text = context.rock.text, variables = context.variables, dir = context.dir, modulesDir = context.modulesDir,
 		} ---@type lde.build.BackendRequest
-		const launcher = context.launcher
+		const launcher, what = context.launcher, "run the build backend '" .. context.rock.buildType .. "'"
 		const executable = launcher.executable
 		if executable then
 			const file = path.join(launcher:getTemporaryDir(), "request.json")
 			assert(fs.write(file, json.encode(request)))
-			-- Those for Rust and Go get what they need themselves.
-			const err = execute(context, executable, { "__rock-backend", file }, getEnvironment(context), { usesNetwork = true })
+			const err = execute(context, executable, { "__rock-backend", file }, getEnvironment(context), { what = what })
 			return err == nil, err and "Build error: " .. err
 		end
 
-		launcher:prepare({ actions = { "sh", "net" }, variables = {} })
+		launcher:prepare({ what = what, variables = {} })
 		local reason ---@type string?
 		const isDone, result = environment.run(getEnvironment(context), context.dir, function()
 			const isBuilt, err = run(request)

@@ -15,7 +15,8 @@ const cache = require("lde-core.fetch.cache")
 const origin = require("lde-core.build.origin")
 const sandbox = require("lde-core.sandbox")
 
---- "cc", "sh", "net", or "env:" and the name of a variable.
+--- "run" for programs of any kind: a compiler can start others as well, so there is no point in telling them apart. Or
+--- "env:" and the name of a variable.
 ---@alias lde.build.Action string
 
 ---@alias lde.build.Answer "once" | "always" | "decline"
@@ -23,10 +24,9 @@ const sandbox = require("lde-core.sandbox")
 --- What there is to decide.
 ---@class lde.build.Question
 ---@field origin lde.build.Origin
----@field actions lde.build.Action[]
----@field descriptions string[] # Of the actions.
+---@field action lde.build.Action
+---@field description string # Of the action: "run make".
 ---@field isIsolated boolean # Whether the system locks in what it runs.
----@field isOffline boolean # And blocks the network.
 
 const permission = {}
 
@@ -58,13 +58,13 @@ local function read()
 end
 
 ---@param id string
----@param actions lde.build.Action[]
-local function remember(id, actions)
+---@param action lde.build.Action
+local function remember(id, action)
 	-- Two terminals may do this at the same time.
 	const held = lock(getFile())
 	const approvals = read()
 	const known = approvals[id] or {}
-	for _, action in ipairs(actions) do known[action] = true end
+	known[action] = true
 	approvals[id] = known
 	cache.write(getFile(), json.encode({ packages = approvals }))
 	if jit.os ~= "Windows" then fs.chmod(getFile(), tonumber("600", 8) or 0) end
@@ -83,15 +83,6 @@ local function isAllowed(from, action, approvals)
 		or (approvals[id] or {})[action] or false
 end
 
----@param action lde.build.Action
----@return string
-local function describe(action)
-	if action == "cc" then return "run the C compiler" end
-	if action == "sh" then return "run shell commands" end
-	if action == "net" then return "use the network" end
-	return "read the variable " .. action:sub(5)
-end
-
 --- Only what a terminal shows as it is: a name could hide the rest of the question otherwise.
 ---@param text string
 ---@return string
@@ -106,55 +97,43 @@ end
 
 --- In CI nobody can answer. What a build starts is locked in there, too, and sees no secrets. A variable may be one, and
 --- the build could send it somewhere.
----@param actions lde.build.Action[]
+---@param action lde.build.Action
 ---@param isConfined boolean
 ---@return boolean
-local function isHarmlessInCI(actions, isConfined)
-	for _, action in ipairs(actions) do
-		if action ~= "cc" and action ~= "sh" and action ~= "net" then return false end
-	end
-	return isConfined and isCI() and sandbox.isSupported()
+local function isHarmlessInCI(action, isConfined)
+	return action == "run" and isConfined and isCI() and sandbox.isSupported()
 end
 
---- Raises an error if one of the actions is not allowed.
+--- Raises an error if it is not allowed.
 ---@param package lde.Package
----@param actions lde.build.Action[]
----@param isConfined boolean? # Whether what it starts is locked in, if the system can do that.
-function permission.require(package, actions, isConfined)
+---@param action lde.build.Action
+---@param isConfined boolean # Whether what it starts is locked in, if the system can do that.
+---@param what string? # What it is about to run: "run make".
+function permission.require(package, action, isConfined, what)
 	const from = origin.of(package)
 	-- What the user works on is their own.
-	if not from or #actions == 0 then return end
-	const approvals = read()
-	const missing, descriptions = {}, {} ---@type lde.build.Action[], string[]
-	for _, action in ipairs(actions) do
-		if not isAllowed(from, action, approvals) then
-			missing[#missing + 1], descriptions[#descriptions + 1] = action, describe(action)
-		end
-	end
-	if #missing == 0 then return end
+	if not from or isAllowed(from, action, read()) then return end
 
 	const shown = { id = from.id, name = clean(from.name), place = clean(from.place) }
-	const wants = shown.name .. " wants to " .. table.concat(descriptions, " and to ")
+	const description = clean(what or action == "run" and "run programs" or "read the variable " .. action:sub(5))
+	const wants = shown.name .. " wants to " .. description
 	const ask = consent.getAsker()
 	if not ask then
-		if isHarmlessInCI(missing, isConfined == true) then return end
+		if isHarmlessInCI(action, isConfined) then return end
 		const entry = from.id and (from.id:find("^registry:") and shown.name or from.id)
 		const byName = entry and (', or add "trusted": ["%s"] to your lde.json'):format(entry) or ""
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName
 			.. ". LDE_TRUST=1 allows it to every package.")
 	end ---@cast ask -nil
-	local usesNetwork = false
-	for _, action in ipairs(actions) do usesNetwork = usesNetwork or action == "net" end
 	const answer = hasDeclined and "decline" or ask({
-		origin = shown, actions = missing, descriptions = descriptions,
-		isIsolated = isConfined == true and sandbox.isSupported(), isOffline = sandbox.isOffline() and not usesNetwork,
+		origin = shown, action = action, description = description, isIsolated = isConfined and sandbox.isSupported(),
 	})
-	if answer == "always" and from.id then return remember(from.id, missing) end
+	if answer == "always" and from.id then return remember(from.id, action) end
 	if answer ~= "once" then
 		hasDeclined = true
 		errors.raise(wants .. ", and you declined")
 	end
-	for _, action in ipairs(missing) do granted[(from.id or from.place) .. "\n" .. action] = true end
+	granted[(from.id or from.place) .. "\n" .. action] = true
 end
 
 return permission

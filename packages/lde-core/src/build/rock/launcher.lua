@@ -65,7 +65,7 @@ function Launcher:getTemporaryDir()
 end
 
 ---@class lde.build.RockProgram
----@field actions lde.build.Action[] # What the user has to allow. With "net", it gets the network.
+---@field what string # To tell the user: "run make".
 ---@field variables table<string, string>
 ---@field writable string[]? # Besides the directories of the rock.
 
@@ -75,22 +75,17 @@ end
 ---@return lde.sandbox.Policy?
 function Launcher:prepare(wanted)
 	const executable = self.executable
-	permission.require(self.package, wanted.actions, executable ~= nil)
+	permission.require(self.package, "run", executable ~= nil, wanted.what)
 	if not executable or not sandbox.isSupported() then return { variables = wanted.variables } end
 
 	const base = self.getPolicy()
-	const visible, write, read = {}, {}, {} ---@type table<string, string>, string[], string[]
+	const visible, write = {}, {} ---@type table<string, string>, string[]
 	for name, value in pairs(base.variables or {}) do visible[name] = value end
 	for name, value in pairs(wanted.variables) do visible[name] = value end
 	for _, list in ipairs({ base.write, wanted.writable or {} }) do
 		for _, place in ipairs(list) do write[#write + 1] = place end
 	end
-	local hasNetwork = false
-	for _, action in ipairs(wanted.actions) do hasNetwork = hasNetwork or action == "net" end
-	for _, list in ipairs({ base.read, hasNetwork and confinement.NETWORK or {} }) do
-		for _, place in ipairs(list) do read[#read + 1] = place end
-	end
-	const policy = { write = write, read = read, shared = base.shared, hasNetwork = hasNetwork, variables = visible } ---@type lde.sandbox.Policy
+	const policy = { write = write, read = base.read, shared = base.shared, variables = visible } ---@type lde.sandbox.Policy
 	const how = {} ---@type lde.build.Launch
 	function how.wrap(program, args) return sandbox.wrap(executable, policy, program, args) end
 	return how, policy

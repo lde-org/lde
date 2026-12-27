@@ -10,7 +10,7 @@ const permission = require("lde-core.build.permission")
 const toolchain = require("lde-core.native.toolchain")
 const util = require("util")
 
---- "cc" and "sh" to be allowed to do that, "make" for the program, "env:" with the name of a variable, "commit", and
+--- "cc", "sh" and "lua" to be allowed to do that, "make" for the program, "env:" with the name of a variable, "commit", and
 --- "luajit" and "wasm" for what the compiler needs of them.
 ---@alias lde.build.Need string
 
@@ -20,6 +20,9 @@ const util = require("util")
 ---@field usesCompiler fun(): boolean
 ---@field files string[] # Which it depends on without having read them.
 ---@field getRefusal fun(): string? # Why it was not allowed to do something. The script may have caught the error.
+
+--- What to tell the user.
+const WHAT = { sh = "run shell commands", make = "run make", lua = "run a Lua program of its own" } ---@type table<string, string>
 
 const broker = {}
 
@@ -40,7 +43,7 @@ function broker.new(package, isConfined)
 		const value = env.var(name)
 		variables[name] = value or false
 		if name == "CC" then return toolchain.getCCCommand() end
-		if value and not confinement.isHarmless(name) then permission.require(package, { "env:" .. name }, isConfined) end
+		if value and not confinement.isHarmless(name) then permission.require(package, "env:" .. name, isConfined) end
 		return value
 	end
 
@@ -54,11 +57,8 @@ function broker.new(package, isConfined)
 			const repository = require("lde-core.fetch.git-repository").openEnclosingRepo(package:getDir())
 			return repository and repository:revparse("HEAD") or nil
 		end
-		if need == "make" then
-			permission.require(package, { "sh" }, isConfined)
-			return getMake()
-		end
-		permission.require(package, { need == "sh" and "sh" or "cc" }, isConfined)
+		permission.require(package, "run", isConfined, WHAT[need] or "run the C compiler")
+		if need == "make" then return getMake() end
 		hasCompiled = true
 		if need == "cc" then variables.CC = env.var("CC") or false end
 		if need == "luajit" then return getLuajitDir() end

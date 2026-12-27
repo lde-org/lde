@@ -23,7 +23,7 @@ const verbosity = require("lde-core.base.verbosity")
 const worker = {}
 
 --- What `lde __build-protocol` prints. To be increased whenever a build.lua has to run in another way.
-worker.PROTOCOL = "6"
+worker.PROTOCOL = "7"
 
 const isUsable = {} ---@type table<string, boolean>
 
@@ -47,16 +47,20 @@ end
 local function describeFailure(package, code, dest)
 	-- The first is of the script itself, the others of the system, which ends a process by a signal.
 	const isStopped = code == nil or code == script.TIMEOUT_CODE or code > 128 and code < 160 or code == 1816
-	const reason = isStopped and "it was stopped, as it took too much time or memory" or "build worker exited with code " .. tostring(code)
+	const reason = isStopped and "it was stopped, as it took too much time or memory" or code == 1 and "its build.lua failed" or "its build.lua ended with code " .. tostring(code)
 	const file = log.pathFor(dest)
 	-- With --verbose the worker has already shown everything. A log would be of an older build.
 	const text = not verbosity.isVerbose and fs.read(file) or nil
-	const message = text and log.describe(reason, file, text) or reason
 	-- See `guest`. It ran in lde up to 0.11, which gave it all of Lua.
-	const isOld = text ~= nil and text:find("a build.lua has no `", 1, true) ~= nil and origin.of(package) ~= nil
-	if not isOld then return message end
-	-- Seldom is it the only one in an old lockfile, and the others would only fail after this one.
-	return message .. "\n" .. package:getName() .. " was made for an older lde. Get newer versions: lde update"
+	const missing = text and origin.of(package) and text:match("error: ([^\n]-a build%.lua has no `.*)") or nil
+	const forbidden = text and origin.of(package) and text:match("error: ([^\n]-a build%.lua cannot require '.*)") or nil
+	const old = missing or forbidden
+	if old then
+		-- Seldom is it the only one in an old lockfile, and the others would only fail after this one.
+		return "it was made for an older lde. If there are newer versions, `lde update` gets them\n  "
+			.. old:gsub("%s+$", "") .. "\n  Full build output at " .. file
+	end
+	return text and log.describe(reason, file, text) or reason
 end
 
 --- What a worker has to know that is not in the package. In LDE_BUILD, as JSON.
@@ -86,7 +90,7 @@ local function spawn(executable, package, dest, dependencies, modulesDir)
 		env = { LDE_BUILD = json.encode(request), LDE_VERBOSE = verbosity.isVerbose and "1" or "" },
 	})
 	if not child then
-		errors.raise("Failed to spawn build worker for '" .. package:getName() .. "': " .. (err or "spawn failed"))
+		errors.raise("Failed to start the build of '" .. package:getName() .. "': " .. (err or "spawn failed"))
 	end ---@cast child -nil
 	return child
 end
@@ -168,9 +172,9 @@ function worker.main(packageDir, outputDir, targetName)
 	const capture = not verbosity.isVerbose and log.newCapture() or nil
 	const isDone, err = pcall(build, packageDir, outputDir, targetName, capture)
 	if isDone then return end
-	const message = "__build-pkg: " .. errors.message(err)
+	const message = errors.message(err)
 	if capture and outputDir then
-		capture:append(message .. "\n")
+		capture:append("error: " .. message .. "\n")
 		capture:write(outputDir)
 	else
 		console.error(message)

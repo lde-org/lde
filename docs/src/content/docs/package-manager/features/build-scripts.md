@@ -17,19 +17,19 @@ A build script is code of somebody else that runs on your machine, so lde locks 
 - It downloads with `build:fetch`, over HTTPS.
 - It has 60 seconds of processor time and 512 MB of memory. The system enforces that, so it also ends a search with a bad pattern.
 
-`build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
+`build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. One permission is for all programs, as a compiler can start others as well. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
 
 ```
 native wants to run the C compiler
   from the registry, https://github.com/someone/native
-  It can only write to its own build directory, has no network, and cannot read your files.
+  It can use the internet, but only write to its own build directory, and not read your files.
 ? Allow it?
   once     ask again the next time
   always   for this package, also when it is updated
   decline  do not build it
 ```
 
-What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token, which does not block the network. They see a small set of environment variables, and a home directory of their own. If your system cannot do this, the question says so.
+What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. They see a small set of environment variables, and a home directory of their own. If your system cannot do this, the question says so.
 
 "Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
 
@@ -37,7 +37,7 @@ Your own package and dependencies with a `path` are never asked for, but locked 
 
 ### Packages of LuaRocks
 
-A rock is treated in the same way. lde asks before it compiles C code of a rock, and before it runs `make`, `cmake`, a command of the rockspec or a build backend, and locks them in. Build backends like the one for Rust download what they need, so these ask for the network as well. A rock with nothing but Lua is only copied.
+A rock is treated in the same way. lde asks before it compiles C code of a rock, and before it runs `make`, `cmake`, a command of the rockspec or a build backend, and locks them in. A rock with nothing but Lua is only copied.
 
 "Always" holds for a rock of luarocks.org by its name, and only for the source which its rockspec there names. In `trusted`, it is `rocks:` and the name: `"trusted": ["rocks:lpeg"]`.
 

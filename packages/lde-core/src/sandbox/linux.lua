@@ -1,5 +1,5 @@
 --- Landlock says which files a process may use, and is kept by everything it starts. A filter for system calls takes
---- away what Landlock does not cover: the network, other processes, and keys. Neither needs any privilege.
+--- away what Landlock does not cover: services of this machine, other processes, and keys. Neither needs any privilege.
 const ffi = require("ffi")
 
 const posix = require("lde-core.sandbox.posix")
@@ -49,7 +49,7 @@ end
 ---@return boolean
 local function has(value, bit) return math.floor(value / bit) % 2 == 1 end
 
-const linux = { isOffline = true }
+const linux = {}
 
 function linux.isSupported() return getVersion() > 0 end
 
@@ -74,13 +74,10 @@ function linux.limit() posix.limitWorker() end
 ---@param policy lde.sandbox.Policy
 function linux.restrict(policy)
 	const version = getVersion()
-	local rights = 2 ^ (FILE_RIGHTS[version] or FILE_RIGHTS[#FILE_RIGHTS] or 13) - 1
-	-- To look up a name in the network may take a socket which is a file.
-	if policy.hasNetwork and has(rights, CONNECT_SOCKET) then rights -= CONNECT_SOCKET end
+	const rights = 2 ^ (FILE_RIGHTS[version] or FILE_RIGHTS[#FILE_RIGHTS] or 13) - 1
 	const hasScopes = version >= 6
-	-- TCP can neither be offered nor used, sockets without a file neither, and processes outside get no signals.
-	const rules = Ruleset(rights, not policy.hasNetwork and version >= 4 and 3 or 0,
-		hasScopes and (policy.hasNetwork and 2 or 3) or 0)
+	-- Sockets without a file cannot be used, and processes outside get no signals.
+	const rules = Ruleset(rights, 0, hasScopes and 3 or 0)
 	const size = hasScopes and 24 or version >= 4 and 16 or 8
 	const ruleset = call(CREATE_RULESET, rules, size, 0)
 	if ruleset < 0 then error("cannot make a sandbox", 0) end
@@ -96,7 +93,7 @@ function linux.restrict(policy)
 		error("cannot enter the sandbox", 0)
 	end
 	ffi.C.lde_sandbox_close(ruleset)
-	seccomp.install(policy.hasNetwork)
+	seccomp.install()
 end
 
 ---@param policy lde.sandbox.Policy

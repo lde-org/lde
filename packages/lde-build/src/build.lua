@@ -35,7 +35,7 @@ const Places = require("lde-build.places")
 ---@field getMake fun(): string # Raises an error if there is none.
 ---@field ensureWasm (fun(): string)? # For WebAssembly: installs its compiler and returns the linker.
 ---@field packageDir string # The source of the package.
----@field request fun(action: "cc" | "sh") # Ends the build if the user did not allow it.
+---@field request fun(action: "cc" | "sh" | "lua") # Ends the build if the user did not allow it.
 ---@field getVariable fun(name: string): string? # Of the environment, as far as the package may see it.
 ---@field getCommit fun(): string? # The commit the source is at.
 ---@field luaProgram string? # Runs a file with `--lua`.
@@ -128,9 +128,9 @@ end
 ---@return string stdout
 function Instance:make(args)
 	const options = self.options
-	options.request("sh")
+	const make = options.getMake()
 	options.usage:everything()
-	return self:start("make " .. table.concat(args or {}, " "), options.getMake(), args or {})
+	return self:start("make " .. table.concat(args or {}, " "), make, args or {})
 end
 
 --- Runs a Lua program of the package in the output directory, with all of Lua. It can require the dependencies. That is
@@ -140,7 +140,7 @@ end
 ---@return string stdout
 function Instance:lua(file, ...)
 	const options = self.options
-	options.request("sh")
+	options.request("lua")
 	options.usage:everything()
 	const program = options.luaProgram or error("build:lua is not possible here", 0) ---@cast program -nil
 	const modules = path.join(options.modulesDir, "?.lua") .. ";" .. path.join(options.modulesDir, "?", "init.lua")

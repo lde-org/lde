@@ -196,7 +196,7 @@ The full hash of the commit your package is at, or `nil` if it is not in a git r
 
 ### `Build:sh(cmd: string) -> stdout: string`
 
-Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise, in the output directory. Errors if it fails. [Needs permission](/docs/package-manager/features/build-scripts#what-a-build-script-can-do), and has no network.
+Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise, in the output directory. Errors if it fails. [Needs permission](/docs/package-manager/features/build-scripts#what-a-build-script-can-do).
 
 > [!NOTE]
 > On Windows, `ninja` does not work in the sandbox. With CMake, use `-G "MinGW Makefiles"` there.

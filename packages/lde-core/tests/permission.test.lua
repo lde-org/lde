@@ -47,13 +47,13 @@ end
 ---@param package lde.Package
 ---@param action lde.build.Action?
 ---@return boolean
-local function isAllowed(package, action) return (pcall(permission.require, package, { action or "cc" })) end
+local function isAllowed(package, action) return (pcall(permission.require, package, action or "run", true)) end
 
 test.it("nothing is allowed without an answer, and the message says what to do", function()
 	answer(nil)
-	const isDone, err = pcall(permission.require, download("native", { git = URL, commit = ("a"):rep(40) }), { "cc", "sh" })
+	const isDone, err = pcall(permission.require, download("native", { git = URL, commit = ("a"):rep(40) }), "run", true)
 	test.falsy(isDone)
-	test.includes(errors.message(err), "native wants to run the C compiler and to run shell commands")
+	test.includes(errors.message(err), "native wants to run programs")
 	test.includes(errors.message(err), '"trusted": ["native"]')
 end)
 
@@ -61,11 +61,11 @@ test.it("in CI nobody has to answer, if what it runs is locked in", function()
 	answer(nil)
 	env.set("CI", "true")
 	const package = download("native", { git = URL, commit = ("a"):rep(40) })
-	const isDone = pcall(permission.require, package, { "sh" }, true)
-	const isLooseFine = pcall(permission.require, package, { "sh" }, false)
-	const isSecretFine = pcall(permission.require, package, { "env:LDE_TEST_TOKEN" }, true)
+	const isDone = pcall(permission.require, package, "run", true)
+	const isLooseFine = pcall(permission.require, package, "run", false)
+	const isSecretFine = pcall(permission.require, package, "env:LDE_TEST_TOKEN", true)
 	env.set("CI", "false")
-	const isOff = pcall(permission.require, package, { "sh" }, true)
+	const isOff = pcall(permission.require, package, "run", true)
 	env.set("CI", nil)
 	test.equal(isDone, require("lde-core.sandbox").isSupported())
 	test.falsy(isOff)
@@ -86,11 +86,12 @@ local function build(name, code)
 	const needs = {} ---@type string[]
 	const realRequire = permission.require
 	---@param from lde.Package
-	---@param actions lde.build.Action[]
-	---@param isConfined boolean?
-	permission.require = function(from, actions, isConfined)
-		needs[#needs + 1] = table.concat(actions, "+")
-		return realRequire(from, actions, isConfined)
+	---@param action lde.build.Action
+	---@param isConfined boolean
+	---@param what string?
+	permission.require = function(from, action, isConfined, what)
+		needs[#needs + 1] = action
+		return realRequire(from, action, isConfined, what)
 	end
 	permission.setTrusted({})
 	const target = path.join(env.tmpdir(), "built-" .. name)
@@ -112,7 +113,7 @@ test.it("a build is halted when it does something, and goes on from there", func
 		build:write("runs.txt", build:read(counter))
 	]])
 	test.truthy(isDone, err)
-	test.equal(table.concat(needs, " "), "sh", "neither what it only mentions, nor twice")
+	test.equal(table.concat(needs, " "), "run", "neither what it only mentions, nor twice")
 	test.equal(fs.read(path.join(target, "runs.txt")), "x", "it did not start again")
 	test.includes(fs.read(path.join(target, "said.txt")) or "", "hello")
 end)
@@ -264,7 +265,7 @@ test.it("once is for this run, and declined is asked again", function()
 	test.truthy(isAllowed(package))
 	answer(nil)
 	test.truthy(isAllowed(package))
-	test.falsy(isAllowed(package, "sh"), "that is something else")
+	test.falsy(isAllowed(package, "env:LDE_TEST_TOKEN"), "that is something else")
 	test.falsy((fs.read(path.join(dirs.getUserDir(), "approvals.json")) or ""):find("once", 1, true))
 end)
 
@@ -298,14 +299,14 @@ end)
 test.it("the project says whom it trusts, by the name in the registry or by the exact source", function()
 	answer(nil)
 	permission.setTrusted({ "native", "exact", "git:github.com/a/unknown" })
-	test.truthy(isAllowed(download("native", { git = URL, commit = ("b"):rep(40) }), "sh"))
-	test.falsy(isAllowed(download("native", { git = URL, commit = ("c"):rep(40) }), "sh"))
-	test.falsy(isAllowed(download("exact", { git = "https://github.com/a/exact", commit = ("3"):rep(40) }), "sh"))
+	test.truthy(isAllowed(download("native", { git = URL, commit = ("b"):rep(40) }), "run"))
+	test.falsy(isAllowed(download("native", { git = URL, commit = ("c"):rep(40) }), "run"))
+	test.falsy(isAllowed(download("exact", { git = "https://github.com/a/exact", commit = ("3"):rep(40) }), "run"))
 	const package = download("exact", { git = "https://github.com/a/exact", commit = ("4"):rep(40) })
 	permission.setTrusted({ assert(origin.of(package)?.id) })
-	test.truthy(isAllowed(package, "sh"))
+	test.truthy(isAllowed(package, "run"))
 	permission.setTrusted({})
-	test.falsy(isAllowed(package, "sh"))
+	test.falsy(isAllowed(package, "run"))
 end)
 
 test.it("only the user can read or change the answers", function()

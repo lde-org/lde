@@ -44,7 +44,7 @@ local function run(rockContext, command)
 	if not command or command == "" then return nil end
 	const variables = withSystemPaths(rockContext, context.getBuildEnvironment(rockContext))
 	const expanded = context.expand(command, setmetatable(withSystemPaths(rockContext, {}), { __index = rockContext.variables }))
-	if jit.os ~= "Windows" then return execute(rockContext, "sh", { "-c", expanded }, variables) end
+	if jit.os ~= "Windows" then return execute(rockContext, "sh", { "-c", expanded }, variables, { what = "run shell commands" }) end
 	const args = split(expanded)
 	const program = table.remove(args, 1)
 	if not program then return "empty command" end

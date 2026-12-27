@@ -94,7 +94,7 @@ end
 ---@param ownName string
 ---@param name string
 ---@return string? source
----@return string? file
+---@return string? place # Short, for errors.
 local function findModule(job, ownName, name)
 	if type(name) ~= "string" or name:find("[/\\%z]") then return nil end
 	const alias, rest = name:match("^([^.]+)%.?(.*)$")
@@ -106,7 +106,7 @@ local function findModule(job, ownName, name)
 		const root = (fs.realpath(dir) or dir) .. path.separator
 		-- Also if it is missing: it would be found before the other one.
 		job.usage:file(file)
-		if real and real:sub(1, #root) == root then return fs.read(file), file end
+		if real and real:sub(1, #root) == root then return fs.read(file), alias .. file:sub(#dir + 1) end
 	end
 	return nil
 end

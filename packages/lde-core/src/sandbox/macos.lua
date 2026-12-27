@@ -12,6 +12,7 @@ const SERVICES = {
 	"com.apple.system.opendirectoryd.libinfo", "com.apple.system.notification_center", "com.apple.system.logger",
 	"com.apple.logd", "com.apple.trustd.agent", "com.apple.SecurityServer", "com.apple.cfprefsd.daemon", "com.apple.cfprefsd.agent",
 	"com.apple.xcrun.cache", "com.apple.system.DirectoryService.libinfo_v1",
+	"com.apple.SystemConfiguration.configd", "com.apple.SystemConfiguration.DNSConfiguration",
 }
 
 --- Where secrets are, and what programs keep for a while. Everything else belongs to the system.
@@ -57,18 +58,21 @@ local function getProfile(policy)
 		"(allow file-read-metadata)",
 		"(allow file-read* " .. write .. " " .. toFilters(policy.read) .. ")",
 		"(deny mach-lookup)", "(allow mach-lookup " .. each(SERVICES, '(global-name "%s")') .. ")",
-		"(deny appleevent-send)", "(deny signal)", "(allow signal (target same-sandbox))",
+		"(deny appleevent-send)",
+		-- Local services could start programs outside of the sandbox. This one only looks up names.
+		"(deny network-outbound (remote unix-socket))",
+		'(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))',
+		 "(deny signal)", "(allow signal (target same-sandbox))",
 	}
-	if not policy.hasNetwork then rules[#rules + 1] = "(deny network*)" end
 	return table.concat(rules, "\n")
 end
 
-const macos = { isOffline = true }
+const macos = {}
 
 function macos.isSupported() return pcall(|| -> ffi.C.lde_sandbox_init) end
 
--- A process can only enter one, and what it starts gets the same. The worker needs the network, and its compilers must
--- not have it, so it stays outside, and `run` locks each of those in.
+-- A process can only enter one, and could not start its compilers in a stricter one then. So the worker stays outside, and
+-- `run` locks each of those in.
 
 ---@param policy lde.sandbox.Policy
 ---@param program string

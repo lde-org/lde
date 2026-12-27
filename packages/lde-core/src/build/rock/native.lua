@@ -113,7 +113,7 @@ function native.start(rockContext)
 		rockContext.installed[#rockContext.installed + 1] = place
 		fs.mkdirAll(path.dirname(output))
 		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name, dir -> rockContext.launcher:prepare({
-			actions = { "cc" }, variables = context.getEnvironment(), writable = { dir },
+			what = "run the C compiler", variables = context.getEnvironment(), writable = { dir },
 		}))
 	end
 	return jobs

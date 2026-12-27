@@ -120,16 +120,20 @@ local function setup(source, globals, instead, findModule, show, outDir, cacheDi
 		return chunk
 	end
 	const loaded = { ["lde-build"] = build, ["lpm-build"] = build, bit = bit, jit = env.jit, string = text, table = table, math = math, os = env.os } ---@type table<string, unknown>
+	const loading = { "build.lua" } ---@type string[] # Who requires whom at the moment.
 	---@param name string
 	env.require = function(name)
 		if loaded[name] ~= nil then return loaded[name] end
 		const code, place = findModule(name)
 		if not code then
 			const other = instead(name)
-			error("a build.lua cannot require '" .. tostring(name) .. "'" .. (other and ". Use " .. other or ""), 2)
+			error("a build.lua cannot require '" .. tostring(name) .. "'" .. (other and ". Use " .. other or "")
+				.. (#loading > 1 and "\n  " .. table.concat(loading, " requires ") .. " requires " .. tostring(name) or ""), 2)
 		end
 		loaded[name] = true
+		loading[#loading + 1] = name
 		const result = compile(code, "@" .. (place or name))(name)
+		loading[#loading] = nil
 		if result ~= nil then loaded[name] = result end
 		return loaded[name]
 	end
