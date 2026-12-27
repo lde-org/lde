@@ -2,6 +2,7 @@
 const path = require("path")
 
 const context = require("lde-core.build.rock.context")
+const dirs = require("lde-core.home.dirs")
 const execute = require("lde-core.build.rock.execute")
 
 --- Splits at spaces which are not in double quotes.
@@ -53,7 +54,7 @@ local function run(rockContext, command)
 	if jit.os ~= "Windows" then return execute(rockContext, "sh", { "-c", expanded }, variables, { what = "run shell commands" }) end
 	const portable = context.expand(command, rockContext.variables)
 	if needsShell(portable) then
-		return execute(rockContext, "sh", { "-c", portable }, context.getBuildEnvironment(rockContext), { what = "run shell commands" })
+		return execute(rockContext, path.join(dirs.getMingwDir(), "bin", "sh.exe"), { "-c", portable }, context.getBuildEnvironment(rockContext), { what = "run shell commands" })
 	end
 	const args = split(expanded)
 	const program = table.remove(args, 1)

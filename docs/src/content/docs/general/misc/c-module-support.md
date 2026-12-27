@@ -34,7 +34,9 @@ print("Here's the output: ", socket)
 
 This also works for packages compiled with `lde compile`.
 
-When compiled, lde scans the `target` directory for any shared libraries and saves them into the binary. They are then extracted into a temporary directory at runtime.
+The object files of your native modules are linked into the executable, so nothing has to be extracted when it starts. This works for what `build:cc` and CMake make, and for rocks.
+
+A library without object files, like one written in Rust or one you downloaded, is saved into the binary as it is, and extracted into a temporary directory at runtime. lde tells you which ones those are.
 
 They do not require lua on the user's system on Windows, macOS, or Linux, as the binary created exports the LuaJIT symbols from lde.
 
