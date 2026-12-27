@@ -33,8 +33,11 @@ local function describeError(pkg, message)
 	end)
 	const failure = errorsnippet.describe(described, { dir = pkg:getDir(), pkg = pkg })
 	-- The page gets the answer, and any script in it can send a message which names another file.
-	const place = failure.place and path.normalize(failure.place)
-	if not place or path.isAbsolute(place) or place:sub(1, 2) == ".." or not place:find("%.%a+:%d+") then failure.snippet = nil end
+	const place = failure.place and path.normalize(failure.place) or nil
+	if place and (path.isAbsolute(place) or place:sub(1, 2) == "..") then
+		-- The column says something about the text of the line, too.
+		failure.snippet, failure.place = nil, place:match("^.-:%d+")
+	end
 	return failure
 end
 
