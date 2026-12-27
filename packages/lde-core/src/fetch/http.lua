@@ -1,5 +1,7 @@
 --- All requests of lde. They share their connections: to open one takes three round trips to the server, and most of
 --- what lde downloads is from two or three of them.
+const retry = require("util.retry")
+const system = require("util.system")
 const util = require("util")
 
 const fetch = util.lazy(|| -> require("fetch"))
@@ -33,16 +35,22 @@ function http.request(url, options)
 	return request.response, request.error
 end
 
---- Only takes a success for an answer.
+--- Only takes a success for an answer, and asks again if the server has a bad moment.
 ---@param url string
 ---@param options fetch.Options?
 ---@return fetch.Response? response
 ---@return string? err
 function http.get(url, options)
-	const response, err = http.request(url, options)
-	if not response then return nil, err end
-	if not response.ok then return nil, "HTTP " .. response.status end
-	return response
+	local failures = 0
+	while true do
+		const response, err = http.request(url, options)
+		const status = response?.status
+		if response and response.ok then return response end
+		failures += 1
+		const wait = retry.getWait(failures, status)
+		if not wait then return nil, status and "HTTP " .. status or err end
+		system.sleep(wait)
+	end
 end
 
 return http

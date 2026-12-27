@@ -487,7 +487,11 @@ end)
 test.it("build:fetch asks again when a server has a bad moment, and never takes an error for the file", function()
 	const loaded = package.loaded --[[@as table<string, unknown>]]
 	const realFetch, realFiles = loaded.fetch, loaded["lde-build.files"]
-	local statuses, count = {}, 0 ---@type integer[], integer
+	const system = require("util.system")
+	const realSleep = system.sleep
+	local statuses, count, waited = {}, 0, 0 ---@type integer[], integer, number
+	---@param milliseconds number
+	system.sleep = function(milliseconds) waited += milliseconds end
 	---@param url string
 	loaded.fetch = function(url)
 		count += 1
@@ -508,12 +512,14 @@ test.it("build:fetch asks again when a server has a bad moment, and never takes 
 		return isDone, tostring(result), count
 	end
 	test.deepEqual({ fetch({ 503, 429 }) }, { true, "the file", 3 })
-	const isDone, err, requests = fetch({ 503, 503, 503 })
+	test.equal(waited, 4000, "each wait is longer than the one before")
+	const isDone, err, requests = fetch({ 503, 503, 503, 503, 503 })
 	test.falsy(isDone)
 	test.includes(err, "HTTP 503")
-	test.equal(requests, 3)
+	test.equal(requests, 4)
 	const isFound, missing, asked = fetch({ 404 })
 	test.falsy(isFound)
 	test.includes(missing, "HTTP 404")
 	test.equal(asked, 1)
+	system.sleep = realSleep
 end)

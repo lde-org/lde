@@ -3,6 +3,7 @@
 const fs = require("fs")
 const path = require("path")
 
+const retry = require("util.retry")
 const system = require("util.system")
 
 const cache = require("lde-core.fetch.cache")
@@ -10,8 +11,6 @@ const http = require("lde-core.fetch.http")
 
 --- Without a limit a server which stops to answer would block lde forever.
 const TIMEOUT_SECONDS = 120
---- Links to files of a release lead to servers which now and then refuse the first request.
-const ATTEMPTS = 2
 const WAIT_MILLISECONDS = 10
 
 const download = {}
@@ -31,6 +30,16 @@ end
 ---@param attempt integer
 ---@return string
 local function getUrl(url, attempt) return attempt == 1 and skipRedirect(url) or url end
+
+--- Links to files of a release lead to servers which now and then refuse the first request, so the second one follows
+--- at once, whatever the answer was.
+---@param attempt integer # The one that failed.
+---@param response fetch.Response?
+---@return integer? milliseconds # nil if it is of no use to try again.
+local function getWait(attempt, response)
+	if attempt == 1 then return 0 end
+	return retry.getWait(attempt - 1, response?.status)
+end
 
 ---@param response fetch.Response?
 ---@param err string?
@@ -65,16 +74,20 @@ end
 ---@return string? err
 function download.file(url, file, onProgress, timeout)
 	const part = partOf(file)
-	local err
-	for attempt = 1, ATTEMPTS do
-		err = findError(http.request(getUrl(url, attempt),
-			{ path = part, timeout = timeout or TIMEOUT_SECONDS, onProgress = onProgress }))
+	local attempt = 1
+	while true do
+		const response, requestError = http.request(getUrl(url, attempt),
+			{ path = part, timeout = timeout or TIMEOUT_SECONDS, onProgress = onProgress })
+		const err = findError(response, requestError)
 		if not err then
-			err = moveIntoPlace(part, file)
-			return err == nil, err
+			const moveError = moveIntoPlace(part, file)
+			return moveError == nil, moveError
 		end
+		const wait = getWait(attempt, response)
+		if not wait then return nil, err end
+		system.sleep(wait)
+		attempt += 1
 	end
-	return nil, err
 end
 
 ---@class lde.fetch.Transfer
@@ -83,6 +96,7 @@ end
 ---@field part string
 ---@field request fetch.Request
 ---@field attempt integer
+---@field startsAt integer? # When it is tried again, if it waits for that.
 ---@field listeners (fun(err: string?))[]
 
 --- Downloads which run at the same time.
@@ -125,9 +139,15 @@ end
 function Batch:settle(transfer)
 	const request = transfer.request
 	local err = findError(request.response, request.error)
-	if err and transfer.attempt < ATTEMPTS then
+	const wait = err and getWait(transfer.attempt, request.response)
+	if wait then
 		transfer.attempt += 1
-		transfer.request = start(transfer.url, transfer.part, transfer.attempt)
+		-- The others go on meanwhile. The clock only knows whole seconds, and the current one may be nearly over.
+		if wait > 0 then
+			transfer.startsAt = os.time() + math.ceil(wait / 1000) + 1
+		else
+			transfer.request = start(transfer.url, transfer.part, transfer.attempt)
+		end
 		return
 	end
 	if not err then err = moveIntoPlace(transfer.part, transfer.file) end
@@ -140,7 +160,14 @@ end
 function Batch:settleFinished()
 	const finished = {} ---@type lde.fetch.Transfer[]
 	for _, transfer in pairs(self.transfers) do
-		if transfer.request.isDone then finished[#finished + 1] = transfer end
+		if transfer.startsAt then
+			if os.time() >= transfer.startsAt then
+				transfer.startsAt = nil
+				transfer.request = start(transfer.url, transfer.part, transfer.attempt)
+			end
+		elseif transfer.request.isDone then
+			finished[#finished + 1] = transfer
+		end
 	end
 	for _, transfer in ipairs(finished) do
 		self:settle(transfer)

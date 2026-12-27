@@ -5,10 +5,11 @@ const fetch = require("fetch")
 const fs = require("fs")
 const path = require("path")
 
+const retry = require("util.retry")
+const system = require("util.system")
+
 --- A server which never ends its answer shall not stop the build forever.
 const FETCH_SECONDS = 120
---- Servers have a bad moment now and then, and a build in CI would fail for that.
-const FETCH_ATTEMPTS = 3
 
 ---@class lde.build.Files
 ---@field outDir string
@@ -22,12 +23,15 @@ Files.__index = Files
 ---@return fetch.Response? response
 ---@return string? err
 local function request(url)
-	local response, err ---@type fetch.Response?, string?
-	for _ = 1, FETCH_ATTEMPTS do
-		response, err = fetch(url, { timeout = FETCH_SECONDS })
-		if response and response.status < 500 and response.status ~= 429 then break end
+	local failures = 0
+	while true do
+		const response, err = fetch(url, { timeout = FETCH_SECONDS })
+		if response?.ok then return response end
+		failures += 1
+		const wait = retry.getWait(failures, response?.status)
+		if not wait then return response, err end
+		system.sleep(wait)
 	end
-	return response, err
 end
 
 ---@param url string

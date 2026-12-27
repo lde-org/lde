@@ -24,8 +24,8 @@ end
 ---@return string?
 function freshness.getFingerprint(url)
 	-- The first byte is enough, as the answer says the rest.
-	const response = http.get(url, { headers = { Range = "bytes=0-0" }, timeout = TIMEOUT_SECONDS })
-	return response and freshness.fingerprintOf(response)
+	const response = http.request(url, { headers = { Range = "bytes=0-0" }, timeout = TIMEOUT_SECONDS })
+	return response?.ok and freshness.fingerprintOf(response) or nil
 end
 
 --- Notes which release was downloaded, and that it is the newest one now.
