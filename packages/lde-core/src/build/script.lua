@@ -48,12 +48,12 @@ end
 ---@param dependencies table<string, string> # Of the package.
 ---@param modulesDir string
 ---@param isOwn boolean
----@return string[]
+---@return table<string, string> # By alias. Their code may require each other.
 function script.getReadable(dependencies, modulesDir, isOwn)
-	const found, isKnown = {}, {} ---@type string[], table<string, true>
+	const found = {} ---@type table<string, string>
 	if isOwn then
 		for entry in fs.readdir(modulesDir) or || -> nil do
-			if entry.name:sub(1, 1) ~= "." then found[#found + 1] = locate(modulesDir, entry.name) end
+			if entry.name:sub(1, 1) ~= "." then found[entry.name] = locate(modulesDir, entry.name) end
 		end
 		return found
 	end
@@ -61,9 +61,8 @@ function script.getReadable(dependencies, modulesDir, isOwn)
 	---@param alias string
 	---@param dir string
 	local function add(alias, dir)
-		if isKnown[alias] then return end
-		isKnown[alias] = true
-		found[#found + 1] = dir
+		if found[alias] then return end
+		found[alias] = dir
 		-- What has a build of its own is somewhere else, and does not say what it needs.
 		const package = path.basename(dir) == "src" and packages.open(path.dirname(dir))
 		if not package then return end
@@ -79,7 +78,7 @@ end
 ---@field outDir string
 ---@field modulesDir string
 ---@field dependencies table<string, string> # See `getDependencyDirs`.
----@field readable string[] # See `getReadable`.
+---@field readable table<string, string> # See `getReadable`.
 ---@field ask fun(need: lde.build.Need): string? # Halts the script until there is an answer. Does not return if it is no.
 ---@field capture lde.buildLog.Capture? # Gets what the script prints, instead of the terminal.
 ---@field executable string? # An lde to lock things in with.
@@ -93,7 +92,7 @@ end
 local function findModule(job, ownName, name)
 	if type(name) ~= "string" or name:find("[/\\%z]") then return nil end
 	const alias, rest = name:match("^([^.]+)%.?(.*)$")
-	const dir = alias == ownName and job.outDir or alias and job.dependencies[alias]
+	const dir = alias == ownName and job.outDir or alias and (job.dependencies[alias] or job.readable[alias])
 	if not dir then return nil end
 	const base = rest == "" and dir or path.join(dir, ((rest or ""):gsub("%.", path.separator)))
 	for _, file in ipairs({ base .. ".lua", path.join(base, "init.lua") }) do
@@ -157,8 +156,10 @@ local function confine(options, job, temporaryDir)
 	if not executable then return nil end
 	sandbox.limit()
 	if not sandbox.isSupported() then return nil end
+	const readable = {} ---@type string[]
+	for _, dir in pairs(job.readable) do readable[#readable + 1] = dir end
 	const tools = confinement.forTools({
-		packageDir = options.packageDir, outDir = job.outDir, temporaryDir = temporaryDir, executable = executable, readable = job.readable,
+		packageDir = options.packageDir, outDir = job.outDir, temporaryDir = temporaryDir, executable = executable, readable = readable,
 		cacheDir = path.normalize(path.join(job.outDir, "..", ".lde-cache", path.basename(job.outDir))),
 	}, options.variables)
 	options.wrap = function(program, args) return sandbox.wrap(executable, tools, program, args) end

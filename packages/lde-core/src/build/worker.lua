@@ -157,7 +157,7 @@ local function build(packageDir, outputDir, targetName, capture)
 	fs.write(log.pathFor(outputDir), "")
 	const isDone, err = script.run(package, {
 		outDir = outputDir, dependencies = request.dependencies, modulesDir = request.modulesDir,
-		readable = toList(request.readable), capture = capture, executable = env.execPath(), ask = channel.ask,
+		readable = request.readable, capture = capture, executable = env.execPath(), ask = channel.ask,
 	})
 	if not isDone then error(err or "build failed", 0) end
 end

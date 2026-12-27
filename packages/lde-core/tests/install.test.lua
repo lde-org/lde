@@ -179,6 +179,28 @@ test.it("a package of the registry stays the same one when its repository moves"
 	test.equal(readLock(dir).moved?.git, places[2], "what the project asks for itself counts")
 end)
 
+test.it("installs again what was deleted from the cache", function()
+	project.create("deep", { dependencies = { deeper = { path = "../deeper" } } })
+	project.create("deeper")
+	const package, dir = project.create("cleared", { dependencies = { deep = { path = "../deep" } } })
+	install.dependencies(package)
+	test.truthy(install.dependencies(package).isCached)
+	fs.delete(path.join(dir, "target", "deeper"))
+	install.dependencies(package)
+	test.truthy(hasInstalled(dir, "deeper"))
+end)
+
+test.it("what a build.lua requires can require its own dependencies", function()
+	project.create("deepest", {}, { ["src/init.lua"] = "return 'deepest'" })
+	project.create("between", { dependencies = { deepest = { path = "../deepest" } } }, { ["src/init.lua"] = "return require('deepest') .. ' and between'" })
+	project.create("generated", { dependencies = { between = { path = "../between" } } }, {
+		["build.lua"] = "require('lde-build'):write('init.lua', 'return ' .. string.format('%q', require('between')))",
+	})
+	const package, dir = project.create("generating", { dependencies = { generated = { path = "../generated" } } })
+	install.dependencies(package)
+	test.equal(fs.read(path.join(dir, "target", "generated", "init.lua")), 'return "deepest and between"')
+end)
+
 test.it("optional dependencies are only there if a feature needs them", function()
 	for _, name in ipairs({ "linux-only", "android-only", "extra" }) do project.create(name) end
 	project.create("choosing", {

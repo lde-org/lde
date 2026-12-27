@@ -62,9 +62,12 @@ end
 function target.isCurrent(package, dependencies, enabled)
 	const hash, manifests = read(package)
 	if not hash or not fs.exists(package:getLockfilePath()) or hash ~= getHash(package, manifests) then return false end
+	-- Indirect ones are links into the cache as well, which the user may have deleted.
+	for alias in (fs.read(path.join(package:getModulesDir(), RUNTIME_FILE)) or ""):gmatch("[^\n]+") do
+		if not fs.exists(path.join(package:getModulesDir(), alias)) then return false end
+	end
 	for alias, entry in pairs(dependencies) do
 		const place = path.join(package:getModulesDir(), alias)
-		-- A link into a cache which was deleted does not exist either.
 		if (not entry.optional or enabled[alias]) and (not fs.exists(place) or isStale(package, entry, place)) then
 			return false
 		end
