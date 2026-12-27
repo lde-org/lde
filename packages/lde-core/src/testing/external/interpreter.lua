@@ -47,8 +47,8 @@ end
 function Interpreter:run(run, arguments)
 	const variables = { LDE_LUA = self.program } ---@type table<string, string>
 	for name, value in pairs(run.modules) do variables[name] = value end
-	-- Some build C modules in their tests.
-	if self.compilers then variables.PATH = self.compilers .. ":" .. (env.var("PATH") or "") end
+	-- Some build C modules in their tests. The directory with `lua` comes first, as it has the headers beside it.
+	if self.compilers then variables.PATH = self.directory .. ":" .. self.compilers .. ":" .. (env.var("PATH") or "") end
 	return process.exec(self.executable, { "--lua", unpack(arguments) }, {
 		cwd = run.package:getDir(), env = variables, stdout = "inherit", stderr = "inherit",
 	}) or 1
