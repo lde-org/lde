@@ -3,13 +3,13 @@ title: Using Docker
 order: 3
 ---
 
-Every release of lde has Docker images. They come with lde, a C compiler, CMake and git, so packages with C code work as well.
+Every release of lde has Docker images. They come with lde, a C compiler, CMake and git, so packages with C code should work out of the box.
 
-| Image | Based on |
-| --- | --- |
-| `ghcr.io/lde-org/lde:slim` | Debian, without what most do not need |
-| `ghcr.io/lde-org/lde:debian` | Debian |
-| `ghcr.io/lde-org/lde:alpine` | Alpine, with musl |
+| Image                        | Based on                              |
+| ---------------------------- | ------------------------------------- |
+| `ghcr.io/lde-org/lde:slim`   | Debian, without what most do not need |
+| `ghcr.io/lde-org/lde:debian` | Debian                                |
+| `ghcr.io/lde-org/lde:alpine` | Alpine, with musl                     |
 
 These are always the newest release. To stay on one, put its version in front, like `v0.11.2-slim`. For the newest build of `master`, use `nightly-slim`.
 
@@ -23,15 +23,9 @@ docker run --rm -v .:/app -w /app ghcr.io/lde-org/lde:slim test
 
 This is a small web server which counts its visitors in Redis. Compose starts both.
 
-```json lde.json
-{
-	"name": "visits",
-	"version": "0.1.0",
-	"dependencies": {
-		"luasocket": { "luarocks": "luasocket" },
-		"redis": { "luarocks": "redis-lua" }
-	}
-}
+```sh
+lde new ./visits --language lua --type blank && cd visits
+lde add rocks:luasocket rocks:redis
 ```
 
 ```lua src/init.lua
@@ -86,7 +80,7 @@ docker compose up
 
 - `redis` is the name of the service, and other services reach it by that.
 - `target` is a volume, as what lde builds in the container may not work on your machine.
-- `lde` is a volume with everything lde has downloaded. Without it, each new container downloads all packages again.
+- `lde` is a volume with everything lde has downloaded. Keep it to cache lde's downloads.
 - `init: true` lets the server stop at once, and not after ten seconds.
 
 > [!NOTE]
@@ -111,7 +105,7 @@ docker compose run --rm app add json
 
 ## For production
 
-A compiled program needs neither lde nor a compiler. So build it in one image, and only copy the result into another:
+To make a production image that doesn't have a compiler or anything the standard lde images bring, just copy the result of a `lde compile` into a new image.
 
 ```dockerfile Dockerfile
 FROM ghcr.io/lde-org/lde:slim AS build
@@ -128,7 +122,7 @@ CMD ["server"]
 target
 ```
 
-The image of the server above has 79 MB, of which Debian is 78 MB. The one of lde has about 600 MB.
+This results in a tiny 79MB image (78 MB being debian), versus the lde image above being 600MB!
 
 In `compose.yml`, build it instead of mounting your code:
 
