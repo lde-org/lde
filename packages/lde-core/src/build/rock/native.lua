@@ -11,7 +11,8 @@ const toolchain = require("lde-core.native.toolchain")
 const native = {}
 
 --- What LuaJIT would say about itself, for modules that ask before they include its header.
-const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501" }
+--- Lua 5.1 has `luaL_reg` as well, which old modules use.
+const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501", "-DluaL_reg=luaL_Reg" }
 
 --- A rock may bring a function of a newer Lua itself, which LuaJIT has as well. Its own comes first, and is taken.
 const OWN_FIRST = "-Wl,--allow-multiple-definition"

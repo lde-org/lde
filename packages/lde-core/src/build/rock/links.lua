@@ -3,6 +3,7 @@
 const fs = require("fs")
 const path = require("path")
 
+const bounds = require("lde-core.build.rock.bounds")
 const execute = require("lde-core.build.rock.execute")
 const library = require("lde-build.library")
 const metadata = require("lde-core.native.static-library.metadata")
@@ -12,7 +13,7 @@ const links = {}
 const LIBRARY_EXTENSIONS = { so = true, dylib = true } ---@type table<string, true>
 const SOURCES = { "%.c$", "%.cc$", "%.cpp$", "%.cxx$" }
 --- They are about the shared library, and not about what is in it.
-const OF_THE_LINK = { "^%-shared", "^%-bundle$", "^%-dynamiclib$", "^%-l", "^%-L", "^%-Wl,", "^%-static", "^%-u$" }
+const OF_THE_LINK = { "^%-shared", "^%-bundle$", "^%-dynamiclib$", "^%-l", "^%-L", "^%-Wl,", "^%-static" }
 
 ---@class lde.build.Link
 ---@field compiler string
@@ -141,6 +142,17 @@ local function compile(context, link)
 	return true
 end
 
+--- The build wrote the list itself, and could name any file of the user in it. lde copies only what is of this build.
+---@param context lde.build.RockContext
+---@param files string[]
+---@return boolean
+local function areOwn(context, files)
+	for _, file in ipairs(files) do
+		if not fs.isfile(file) or not bounds.isInside(context.outputDir, file) then return false end
+	end
+	return #files > 0
+end
+
 --- Archives of the rock itself, which are gone after the build. Those of the system stay where they are.
 ---@param context lde.build.RockContext
 ---@param link lde.build.Link
@@ -151,7 +163,7 @@ local function keepLibraries(context, link, output)
 	for index, word in ipairs(link.libraries) do
 		const isOwn = word:sub(1, #own) == own
 		-- To find it there again, it would have to be searched like the linker does.
-		if word:sub(1, #own + 2) == "-L" .. own or isOwn and not word:find("%.a$") then return nil end
+		if word:sub(1, #own + 2) == "-L" .. own or isOwn and not (word:find("%.a$") and areOwn(context, { word })) then return nil end
 		kept[index] = isOwn and library.keep({ word }, output, "lib")[1] or word
 	end
 	return kept
@@ -167,9 +179,7 @@ function links.keep(context)
 		const link = LIBRARY_EXTENSIONS[path.extension(place) or ""] and find(all, file)
 		-- Without, the library is taken along as a file, which works as well.
 		if not link or not link.isComplete or not compile(context, link) then continue end
-		local isThere = #link.objects > 0
-		for _, object in ipairs(link.objects) do isThere = isThere and fs.isfile(object) end
-		const libraries = isThere and keepLibraries(context, link, file)
+		const libraries = areOwn(context, link.objects) and keepLibraries(context, link, file)
 		if libraries then
 			metadata.write(path.dirname(file), path.basename(file), { objects = library.keep(link.objects, file, "obj"), libs = libraries })
 		end

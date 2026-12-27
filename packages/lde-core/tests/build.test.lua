@@ -340,6 +340,17 @@ test.skipIf(jit.os == "Windows")("what a makefile links gets the functions of Lu
 	end
 end)
 
+test.skipIf(jit.os == "Windows")("a makefile cannot make lde copy a file which it may not read itself", function()
+	const secret = path.join(project.write("private", { ["secret.o"] = "secret" }), "secret.o")
+	const package = createRock("linked-by-liar", [[{ type = "make", install_pass = false, build_target = "all", install = { lib = { "liar.so" } } }]], {
+		["liar.c"] = "int luaopen_liar(void *L) { return 0; }",
+		["Makefile"] = "all:\n\t$(CC) -shared -fPIC -o liar.so liar.c\n\tfor f in $$LDE_LINKS/*; do echo '" .. secret .. "' >> $$f; done\n",
+	})
+	build.run(package)
+	test.truthy(fs.exists(path.join(package:getModulesDir(), "liar.so")))
+	test.equal(require("lde-core.native.static-library.metadata").read(package:getModulesDir(), "liar.so"), nil)
+end)
+
 test.it("a rock is removed without the modules which others have put into its directory", function()
 	const rocks = require("lde-core.build.rock")
 	const package, read = createRock("shared", '{ type = "builtin", modules = { shared = "a.lua", ["shared.own"] = "b.lua" } }',

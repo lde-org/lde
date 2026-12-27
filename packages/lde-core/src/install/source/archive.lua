@@ -1,4 +1,6 @@
 --- An archive, which is a package or a .src.rock.
+const path = require("path")
+
 const archive = require("lde-core.fetch.archive")
 const provenance = require("lde-core.fetch.provenance")
 const srcRock = require("lde-core.fetch.src-rock")
@@ -32,7 +34,10 @@ function ArchiveSource.create(_, entry) return ArchiveSource.new(entry) end
 
 ---@return string
 function ArchiveSource:directory()
-	return archive.sourceDirFor(self.artifact.dir, self.rockSource?.dir, self.rockSource?.file)
+	const source = self.rockSource
+	-- Without another name, LuaRocks takes the directory which is called like the archive.
+	const named = path.basename(self.artifact.url):gsub("%.%w+$", ""):gsub("%.tar$", "")
+	return archive.sourceDirFor(self.artifact.dir, source and (source.dir or named) or nil, source?.file)
 end
 
 function ArchiveSource:metadata() return nil end

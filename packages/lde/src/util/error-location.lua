@@ -20,12 +20,13 @@ local function startsWithPosition(text)
 	return text:find("^%S+:%d+: ") ~= nil or text:find("^%S*[/\\].-:%d+: ") ~= nil
 end
 
---- Takes off what loaders put in front of the real position.
+--- Takes off what loaders put in front of the real position. `coroutine.wrap` and those who raise an error once more add
+--- where they are as well.
 ---@param text string
 ---@return string
 local function stripLoaders(text)
 	while true do
-		const rest = text:match('^%[string "[^"]*"%]:%d+: (.+)$')
+		const rest = text:match('^%[string "[^"]*"%]:%d+: (.+)$') or text:match("^[^\n]-%.%w+:%d+: (.+)$")
 		if not rest or not startsWithPosition(rest) then break end
 		text = rest
 	end
@@ -47,7 +48,9 @@ local function parse(text)
 	text = stripLoaders(text)
 	-- The position is in the first line. The others may have some of their own: what a program printed, say.
 	const first, rest = text:match("^([^\n]*)(.*)$")
-	local file, line, message = (first or ""):match("^(.*):(%d+): (.*)$")
+	-- The message may name one as well, so a name with an extension ends where that does.
+	local file, line, message = (first or ""):match("^([^\n]-%.%w+):(%d+): (.*)$")
+	if not file then file, line, message = (first or ""):match("^(.*):(%d+): (.*)$") end
 	if file then message ..= rest else file, line, message = text:match("^(.*):(%d+): (.*)$") end
 	if not file then return nil end
 

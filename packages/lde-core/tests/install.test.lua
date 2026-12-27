@@ -328,7 +328,7 @@ local function writeRocks()
 	for _, name in ipairs({ "with-header", "slow", "luarocks-build-own", "user" }) do
 		lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "src" }, { arch = "rockspec" } } }'
 	end
-	for _, name in ipairs({ "wants-old", "wants-new", "single" }) do lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "rockspec" } } }' end
+	for _, name in ipairs({ "wants-old", "wants-new", "single", "beside-it" }) do lines[#lines + 1] = '["' .. name .. '"] = { ["1.0-1"] = { { arch = "rockspec" } } }' end
 	project.write("home", { ["luarocks-manifest.raw"] = "repository = {\n" .. table.concat(lines, ",\n") .. "\n}\n" })
 end
 
@@ -383,6 +383,7 @@ test.it("rocks may be installed already, have several directories, and need vers
 			:format(name, version, name, version, dependencies or "", build)
 	end
 	const installed = spec("installed", "1.0-1", '{ type = "make" }') .. ' build_dependencies = { "nobody-has-this" }'
+	const beside = spec("beside-it", "1.0-1", '{ type = "builtin", modules = { besideit = "a.lua" } }'):gsub('dir = "%."', "")
 	const single = [[package = "single" version = "1.0-1" source = { url = "https://gone/raw/single.lua" }
 		build = { type = "builtin", modules = { single = "single.lua" } }]]
 	const several = spec("several", "1.0-1", '{ type = "builtin", modules = { several = "lib/a.lua" }, install = { lua = { ["several.page"] = "lib/page.html" } } }')
@@ -391,6 +392,10 @@ test.it("rocks may be installed already, have several directories, and need vers
 		[host .. "installed-1.0-1.all.rock"] = pack({ ["installed-1.0-1.rockspec"] = installed, ["rock_manifest"] = "rock_manifest = {}",
 			["lua/installed/part.lua"] = "return 'part'", ["bin/program"] = "print(1)" }),
 		[host .. "single-1.0-1.rockspec"] = single,
+		[host .. "beside-it-1.0-1.rockspec"] = beside,
+		["https://gone/beside-it-1.0-1.tar.gz"] = pack({ ["beside-it-1.0-1/a.lua"] = "return 'beside'", ["other.rockspec"] = "" }),
+		[host .. "packed-1.0-1.src.rock"] = pack({ ["packed-1.0-1.rockspec"] = spec("packed", "1.0-1", '{ type = "builtin", modules = { packed = "a.lua" } }'):gsub('dir = "%."', ""),
+			["packed-1.0.tar.gz"] = pack({ ["packed-1.0/a.lua"] = "return 'packed'", ["other.rockspec"] = "" }) }),
 		["https://gone/raw/single.lua"] = "return 'single'",
 		[host .. "several-1.0-1.rockspec"] = several,
 		[host .. "several-1.0-1.src.rock"] = pack({ ["several-1.0-1.rockspec"] = several, ["several.tar.gz"] = pack({ ["doc/a.txt"] = "", ["lib/a.lua"] = "return 'several'", ["lib/page.html"] = "page" }) }),
@@ -404,7 +409,7 @@ test.it("rocks may be installed already, have several directories, and need vers
 		server.files["https://gone/shared-" .. version .. ".tar.gz"] = pack({ ["a.lua"] = "return '" .. version .. "'" })
 	end
 	const package, dir = project.create("many-rocks", { dependencies = {
-		installed = { luarocks = "installed" }, several = { luarocks = "several" }, single = { luarocks = "single" },
+		installed = { luarocks = "installed" }, several = { luarocks = "several" }, single = { luarocks = "single" }, ["beside-it"] = { luarocks = "beside-it" }, packed = { archive = host .. "packed-1.0-1.src.rock" },
 		["wants-old"] = { luarocks = "wants-old" }, ["wants-new"] = { luarocks = "wants-new" }, shared = { luarocks = "shared", version = "1.7" },
 	} })
 	install.dependencies(package)
@@ -412,6 +417,8 @@ test.it("rocks may be installed already, have several directories, and need vers
 	test.equal(fs.read(path.join(dir, "target", "installed", "program")), "print(1)")
 	test.equal(fs.read(path.join(dir, "target", "several.lua")), "return 'several'")
 	test.equal(fs.read(path.join(dir, "target", "several", "page.html")), "page", "it is no module, and the rock needs it")
+	test.equal(fs.read(path.join(dir, "target", "besideit.lua")), "return 'beside'", "the directory with the name of the archive is the source")
+	test.equal(fs.read(path.join(dir, "target", "packed.lua")), "return 'packed'")
 	test.equal(fs.read(path.join(dir, "target", "single.lua")), "return 'single'", "the source is no archive")
 	test.equal(fs.read(path.join(dir, "target", "shared.lua")), "return '1.7-1'", "the project comes first")
 	test.truthy(install.dependencies(package).isCached)
@@ -527,7 +534,7 @@ test.it("a C module of a rock is compiled once for all projects", function()
 			package = "compiled" version = "1.0-1" source = { url = "https://x/compiled.tar.gz" }
 			build = { type = "builtin", modules = { compiled = "compiled.c" } }
 		]],
-		["compiled/compiled.c"] = "#include <lua.h>\nint luaopen_compiled(lua_State *L) { lua_pushinteger(L, 7); return 1; }",
+		["compiled/compiled.c"] = "#include <lua.h>\n#include <lauxlib.h>\nstatic const luaL_reg none[] = { { 0, 0 } };\nint luaopen_compiled(lua_State *L) { lua_pushinteger(L, none[0].name ? 0 : 7); return 1; }",
 	})
 	const entry = { archive = "https://luarocks.org/compiled-1.0-1.src.rock" }
 	const store = path.join(dirs.getCacheDir(), "native")

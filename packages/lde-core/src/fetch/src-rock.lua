@@ -27,7 +27,12 @@ local function unpackSource(file)
 		for entry in fs.readdir(all) or || -> nil do
 			if entry.name ~= "__MACOSX" then entries[#entries + 1] = entry end
 		end
-		const only = #entries == 1 and entries[1].type == "dir" and path.join(all, entries[1].name) or all
+		local only = #entries == 1 and entries[1].type == "dir" and path.join(all, entries[1].name) or all
+		-- There may be other files beside the one with its name.
+		const named = path.join(all, path.basename(dir))
+		local hasOthers = false
+		for _, entry in ipairs(entries) do hasOthers = hasOthers or entry.type == "dir" and entry.name ~= path.basename(dir) end
+		if fs.isdir(named) and not hasOthers then only = named end
 		for entry in fs.readdir(only) or || -> nil do
 			if not fs.move(path.join(only, entry.name), path.join(staged, entry.name)) then return nil, "failed to move " .. entry.name end
 		end
