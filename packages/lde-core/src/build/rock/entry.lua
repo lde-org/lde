@@ -18,6 +18,22 @@ local function listAsLua(dir, indent)
 	return "{\n" .. table.concat(lines) .. indent .. "}"
 end
 
+--- A backend may link the headers of its rock to where all are, by the same names. Windows follows no link which was made
+--- in the sandbox, so the next rock would not find them.
+---@param configuration string
+---@param includeDir string
+local function replaceLinks(configuration, includeDir)
+	for entry in fs.isdir(configuration) and fs.readdir(configuration) or || -> nil do
+		const source, place = path.join(configuration, entry.name), path.join(includeDir, entry.name)
+		if fs.islink(place) then
+			fs.delete(place)
+			fs.copy(source, place)
+		elseif entry.type == "dir" then
+			replaceLinks(source, place)
+		end
+	end
+end
+
 --- Other backends look in the tree of LuaRocks for the headers of a rock, which are in `build.install.conf`, and for what
 --- it depends on. Of all that LuaRocks keeps there, this is what somebody reads.
 ---@param context lde.build.RockContext
@@ -37,5 +53,6 @@ return function(context)
 	fs.mkdirAll(stage)
 	fs.write(path.join(stage, "rock_manifest"), "rock_manifest = {\n\tconf = " .. listAsLua(configuration, "\t") .. ",\n}\n")
 	fs.write(path.join(stage, path.basename(path.dirname(stage)) .. "-" .. path.basename(stage) .. ".rockspec"), rock.text)
+	if jit.os == "Windows" then replaceLinks(configuration, context.includeDir) end
 	return nil
 end

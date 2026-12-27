@@ -60,6 +60,20 @@ test.it("links the objects build.lua told about, and embeds a library it knows n
 	test.equal(known.artifacts[1]?.symbols[1]?.name, "lde_one")
 end)
 
+test.skipUnless(jit.os == "Windows")("waits for a file which another program holds for a moment", function()
+	const metadata = require("lde-core.native.static-library.metadata")
+	const dir = project.write("held", {})
+	metadata.write(dir, "one.dll", { objects = { "one.o" }, libs = {} })
+	const file, marker = path.join(dir, metadata.DIR, "one.dll.meta"), path.join(dir, "marker")
+	const holder = assert(process.spawn("powershell", { "-NoProfile", "-Command",
+		("$held = [IO.File]::Open('%s', 'Open', 'ReadWrite', 'None'); New-Item '%s' | Out-Null; Start-Sleep -Milliseconds 700; $held.Close()")
+			:format(file, marker) }, { stdout = "null", stderr = "null" }))
+	while not fs.exists(marker) and holder:poll() == nil do require("util.system").sleep(10) end
+	test.equal(fs.read(file), nil, "it is held")
+	test.equal(metadata.read(dir, "one.dll")?.objects[1], "one.o")
+	holder:wait()
+end)
+
 test.it("of two libraries with a function of the same name, only one is linked", function()
 	const package, outputDir = create("conflicting", "one." .. EXTENSION, {})
 	---@param name string
