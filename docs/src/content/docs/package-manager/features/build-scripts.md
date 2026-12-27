@@ -20,16 +20,12 @@ A build script is code of somebody else that runs on your machine, so lde locks 
 `build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. One permission is for all programs, as a compiler can start others as well. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
 
 ```
-native wants to run the C compiler
-  from the registry, https://github.com/someone/native
-  It can use the internet, but only write to its own build directory, and not read your files.
-? Allow it?
-  once     ask again the next time
-  always   for this package, also when it is updated
-  decline  do not build it
+? Allow native to run the C compiler? ❯ yes   always   no
 ```
 
-What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. They see a small set of environment variables, and a home directory of their own. If your system cannot do this, the question says so.
+Choose with the arrows and enter, or press the first letter. "Yes" holds until lde ends. A line above says so if the package is neither from the registry nor from luarocks.org, or if your system has no sandbox.
+
+What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. They can only write to their own build directory, cannot read your files, and see a small set of environment variables, and a home directory of their own.
 
 "Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
 
