@@ -1,4 +1,5 @@
---- Asks the user before a build script of somebody else runs a compiler or a command, and remembers the answer.
+--- Asks the user before a build of somebody else reads a variable which could be a secret, or runs a program where no
+--- sandbox locks it in. It remembers the answer.
 ---
 --- The answers are in a file which no build can write to, as each of them is locked in. What an answer is for is said
 --- by `origin`, not by the package.
@@ -97,17 +98,13 @@ local function isCI()
 	return value ~= nil and value ~= "" and value ~= "false" and value ~= "0"
 end
 
---- In CI nobody can answer. What a build starts is locked in there, too, and sees no secrets. A variable may be one, and
---- the build could send it somewhere.
----
---- Where no system of its kind has a sandbox, CI would never work without a list of names. It says so instead.
----@param action lde.build.Action
+--- What a build starts can do no harm if the system locks it in: it sees neither files nor secrets, so nobody is asked.
+--- Without a sandbox somebody should know. In CI nobody can answer, and it would only break, so it is told there.
 ---@param isConfined boolean
 ---@return boolean
-local function isAllowedInCI(action, isConfined)
-	if action ~= "run" or not isConfined or not isCI() then return false end
-	if sandbox.isSupported() then return true end
-	if sandbox.exists() then return false end
+local function mayRun(isConfined)
+	if isConfined and sandbox.isSupported() then return true end
+	if not isCI() then return false end
 	if not hasWarned then
 		hasWarned = true
 		console.warning("This system has no sandbox, so what packages run while they are built can read all files and variables of this job")
@@ -123,18 +120,17 @@ end
 function permission.require(package, action, isConfined, what)
 	const from = origin.of(package)
 	-- What the user works on is their own.
-	if not from or isAllowed(from, action, read()) then return end
+	if not from or isAllowed(from, action, read()) or action == "run" and mayRun(isConfined) then return end
 
 	const shown = { id = from.id, name = clean(from.name), place = clean(from.place) }
 	const description = clean(what or action == "run" and "run programs" or "read the variable " .. action:sub(5))
 	const wants = shown.name .. " wants to " .. description
 	const ask = consent.getAsker()
 	if not ask then
-		if isAllowedInCI(action, isConfined) then return end
 		const entry = from.id and (from.id:find("^registry:") and shown.name or from.id)
 		const byName = entry and (', or add "trusted": ["%s"] to your lde.json'):format(entry) or ""
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName
-			.. ". LDE_TRUST=1 allows it to every package.")
+			.. ". `lde -A` allows it to every package.")
 	end ---@cast ask -nil
 	const answer = hasDeclined and "decline" or ask({
 		origin = shown, action = action, description = description, isIsolated = isConfined and sandbox.isSupported(),

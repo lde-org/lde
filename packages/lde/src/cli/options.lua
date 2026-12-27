@@ -8,7 +8,7 @@ options.everywhere = {
 	{ name = "--version", short = "-v", text = "Show the version of lde" },
 	{ name = "--cwd", short = "-C", value = "dir", kind = "directory", text = "Run in another directory" },
 	{ name = "--tree", value = "dir", kind = "directory", text = "Use another directory than ~/.lde" },
-	{ name = "--trust", text = "Let all build scripts run compilers and commands, without asking" },
+	{ name = "--trust", short = "-A", text = "Allow everything to all build scripts, without asking" },
 	{ name = "--verbose", text = "Show all that builds and installs print" },
 }
 
@@ -39,6 +39,8 @@ const HAS_VALUE = { ["--cwd"] = true, ["-C"] = true, ["--tree"] = true, ["--git"
 --- installed are started like that.
 const AFTER_NAME = { ["--tree"] = true, ["--git"] = true, ["--path"] = true, ["--offline"] = true } ---@type table<string, true>
 
+--- `-A` is only an option of lde in front of the command. Behind it, it may be for a program.
+---
 --- `lde x <name>` runs a program, and what comes after the name is for that: `lde x luacheck --help` asks luacheck.
 ---@param words string[]
 ---@return string[] own
@@ -48,6 +50,8 @@ function options.split(words)
 	while index <= #words do
 		const word = assert(words[index])
 		if word:sub(1, 1) == "-" then
+			if word == "--lua" then break end
+			if word == "-A" then words[index] = "--trust" end
 			if HAS_VALUE[word] then index += 1 end
 		elseif hasCommand then
 			while AFTER_NAME[words[index + 1] or ""] do index += HAS_VALUE[words[index + 1] or ""] and 2 or 1 end

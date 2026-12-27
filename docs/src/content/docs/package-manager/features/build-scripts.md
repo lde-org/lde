@@ -17,39 +17,40 @@ A build script is code of somebody else that runs on your machine, so lde locks 
 - It downloads with `build:fetch`, over HTTPS.
 - It has 60 seconds of processor time and 512 MB of memory. The system enforces that, so it also ends a search with a bad pattern.
 
-`build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. One permission is for all programs, as a compiler can start others as well. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
+`build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So the system locks those in, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. On Windows, HTTPS fails for tools that use the TLS of Windows itself, like `curl.exe` and `cargo`, as it refuses programs with such a token. `build:fetch` works everywhere. They can only write to their own build directory, cannot read your files, and see a small set of environment variables, and a home directory of their own.
+
+Your own package and dependencies with a `path` are locked in all the same.
+
+A rock of LuaRocks is treated in the same way: the compiler, `make`, `cmake`, a command of the rockspec or a build backend. A rock with nothing but Lua is only copied.
+
+### When lde asks
+
+Where the sandbox works, `lde sync` never asks before it runs something, also not in CI or while a container image is built. There are two cases in which a downloaded package needs your permission:
+
+- A script reads a variable of the environment that is set and could be a secret.
+- Your system has no sandbox, and the package wants to run a program. That is so on FreeBSD, on Android phones, and on Linux before 5.13 or without Landlock.
+
+The script is halted there until you have answered:
 
 ```
 ? Allow native to run the C compiler? ❯ yes   always   no
 ```
 
-Choose with the arrows and enter, or press the first letter. "Yes" holds until lde ends. A line above says so if the package is neither from the registry nor from luarocks.org, or if your system has no sandbox.
+Choose with the arrows and enter, or press the first letter. "Yes" holds until lde ends. One permission is for all programs, as a compiler can start others as well.
 
-What they start is locked in by the system, too: on Linux with Landlock and seccomp, on macOS with its sandbox, and on Windows with a restricted token. They can use the internet, but on Linux and macOS no local sockets, as services like D-Bus would start programs outside of the sandbox for them. On Windows, HTTPS fails for tools that use the TLS of Windows itself, like `curl.exe` and `cargo`, as it refuses programs with such a token. `build:fetch` works everywhere. They can only write to their own build directory, cannot read your files, and see a small set of environment variables, and a home directory of their own.
-
-"Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
-
-Your own package and dependencies with a `path` are never asked for, but locked in all the same.
-
-### Packages of LuaRocks
-
-A rock is treated in the same way. lde asks before it compiles C code of a rock, and before it runs `make`, `cmake`, a command of the rockspec or a build backend, and locks them in. A rock with nothing but Lua is only copied.
-
-"Always" holds for a rock of luarocks.org by its name, and only for the source which its rockspec there names. In `trusted`, it is `rocks:` and the name: `"trusted": ["rocks:lpeg"]`.
+"Always" holds for a package in the registry, and only for the versions which the registry has. For a rock of luarocks.org it holds for the source which its rockspec there names. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
 
 ### Without anybody to ask
 
-In CI nobody can answer. If the variable `CI` is set, as it is on GitHub and GitLab, compilers and commands are allowed without a question, as long as the system can lock them in. FreeBSD cannot, so lde warns there and goes on. In a container, pass the variable on: `docker run -e CI`. Downloads never need permission. Reading a variable that is set does, as it could be a secret.
-
-Where nobody can answer and this does not apply, the install fails. Say in your `lde.json` which dependencies you trust, by their name in the registry:
+In CI, where the variable `CI` is set, a system without a sandbox gets a warning, and programs run anyway. Otherwise the install fails if it had to ask. Say in your `lde.json` which dependencies you trust, by their name in the registry, or with `rocks:` for a rock:
 
 ```json lde.json
 {
-	"trusted": ["json", "curl-sys"]
+	"trusted": ["json", "curl-sys", "rocks:lpeg"]
 }
 ```
 
-The `trusted` of a dependency means nothing. To allow everything, use `lde --trust` or set `LDE_TRUST=1`.
+The `trusted` of a dependency means nothing. To allow everything, use `lde -A sync` (or `--trust`), or set `LDE_TRUST=1`. That does not turn the sandbox off.
 
 ### Scripts for an older lde
 

@@ -37,10 +37,6 @@ end
 ---@return boolean
 function sandbox.isSupported() return getBackend() ~= nil end
 
---- Whether there is one for this kind of system at all. FreeBSD has none that needs no privileges and lets a compiler work.
----@return boolean
-function sandbox.exists() return BACKENDS[jit.os] ~= nil end
-
 --- Limits the processor time of this process, and its priority. The system enforces it, so it also ends a single call
 --- which never returns, like a search with a bad pattern.
 function sandbox.limit()

@@ -16,6 +16,10 @@ env.set("LDE_HOME", path.join(env.tmpdir(), "home"))
 consent.isTrustingAll = false
 env.set("CI", nil)
 
+-- Nobody is asked where there is one, so most of this is about systems without.
+local hasSandbox = false
+require("lde-core.sandbox").isSupported = || -> hasSandbox
+
 const URL = "https://github.com/someone/native"
 const versions = { ["1.0.0"] = { commit = ("a"):rep(40) }, ["1.1.0"] = { commit = ("b"):rep(40) } }
 registry.syncRegistry = || -> nil
@@ -57,44 +61,39 @@ test.it("nothing is allowed without an answer, and the message says what to do",
 	test.includes(errors.message(err), '"trusted": ["native"]')
 end)
 
-test.it("in CI nobody has to answer, if what it runs is locked in", function()
-	answer(nil)
-	env.set("CI", "true")
+test.it("nobody is asked about what is locked in, but about a secret", function()
+	answer("decline")
+	asked = 0
+	hasSandbox = true
 	const package = download("native", { git = URL, commit = ("a"):rep(40) })
-	const isDone = pcall(permission.require, package, "run", true)
+	const isFine = isAllowed(package)
 	const isLooseFine = pcall(permission.require, package, "run", false)
-	const isSecretFine = pcall(permission.require, package, "env:LDE_TEST_TOKEN", true)
-	env.set("CI", "false")
-	const isOff = pcall(permission.require, package, "run", true)
-	env.set("CI", nil)
-	const sandbox = require("lde-core.sandbox")
-	test.equal(isDone, sandbox.isSupported() or not sandbox.exists())
-	test.falsy(isOff)
+	const isSecretFine = isAllowed(package, "env:LDE_TEST_TOKEN")
+	hasSandbox = false
+	permission.setTrusted({})
+	test.truthy(isFine)
 	test.falsy(isLooseFine, "nothing locks it in")
 	test.falsy(isSecretFine, "a build could send it somewhere")
+	test.equal(asked, 1, "the install has failed after the first no")
 end)
 
-test.it("in CI a system without any sandbox warns once and goes on, but an old kernel does not", function()
-	const sandbox, console = require("lde-core.sandbox"), require("lde-core.base.console")
-	const before, warn = { sandbox.isSupported, sandbox.exists }, console.warning
-	local exists, warnings = true, 0
-	sandbox.isSupported, sandbox.exists = || -> false, || -> exists
+test.it("in CI a system without a sandbox warns once and goes on", function()
+	const console = require("lde-core.base.console")
+	const warn = console.warning
+	local warnings = 0
 	console.warning = function() warnings += 1 end
 	answer(nil)
 	const package = download("native", { git = URL, commit = ("a"):rep(40) })
-	const isAllowed = action -> (pcall(permission.require, package, action, true)) ---@type fun(action: string): boolean
 	env.set("CI", "true")
-	const isOldKernelFine = isAllowed("run")
-	exists = false
-	const isFine, isAgainFine, isSecretFine = isAllowed("run"), isAllowed("run"), isAllowed("env:LDE_TEST_TOKEN")
+	const isFine, isAgainFine, isSecretFine = isAllowed(package), isAllowed(package), isAllowed(package, "env:LDE_TEST_TOKEN")
+	env.set("CI", "false")
+	const isFineOutside = isAllowed(package)
 	env.set("CI", nil)
-	const isFineOutside = isAllowed("run")
-	sandbox.isSupported, sandbox.exists, console.warning = before[1], before[2], warn
-	test.falsy(isOldKernelFine)
+	console.warning = warn
 	test.truthy(isFine and isAgainFine)
 	test.equal(warnings, 1)
 	test.falsy(isSecretFine)
-	test.falsy(isFineOutside, "somebody can answer there")
+	test.falsy(isFineOutside)
 end)
 
 --- Runs a build.lua which somebody else wrote.

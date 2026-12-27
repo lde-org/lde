@@ -17,7 +17,7 @@ const SYSTEM = {
 	"/proc/cpuinfo", "/proc/meminfo", "/proc/version", "/proc/filesystems",
 }
 if env.var("ANDROID_ROOT") then
-	for _, dir in ipairs({ "/system", "/apex", "/vendor", "/linkerconfig", "/dev/__properties__", env.var("PREFIX") }) do
+	for _, dir in ipairs({ "/system", "/apex", "/vendor", "/linkerconfig", "/dev/__properties__" }) do
 		SYSTEM[#SYSTEM + 1] = dir
 	end
 end
@@ -94,6 +94,12 @@ end
 --- What an installation consists of.
 const PARTS = { "bin", "include", "lib", "lib64", "libexec", "share" }
 
+--- Termux has all of its programs in one, together with the temporary files of everybody.
+const termux = env.var("ANDROID_ROOT") and env.var("PREFIX") or nil
+if termux then
+	for _, part in ipairs({ "etc", "opt", unpack(PARTS) }) do SYSTEM[#SYSTEM + 1] = path.join(termux, part) end
+end
+
 --- Adds a program, with the installation it belongs to: `prefix/bin/cmake` needs `prefix/share`. A hidden directory of the
 --- user, like ~/.cargo or ~/.local, has more than programs: tokens, and what applications keep.
 ---@param into string[]
@@ -104,6 +110,7 @@ local function addProgram(into, program, home)
 	if not real then return end
 	const dir = path.dirname(real)
 	const prefix = path.basename(dir) == "bin" and path.dirname(dir) or dir
+	if termux and prefix == fs.realpath(termux) then return end
 	if path.dirname(prefix) == home and path.basename(prefix):sub(1, 1) == "." then
 		for _, part in ipairs(PARTS) do
 			const isData = part == "share" and path.basename(prefix) == ".local"
