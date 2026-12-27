@@ -161,6 +161,24 @@ test.it("a package with a path may ask for something else, and the lockfile does
 	test.equal(readLock(dir).moving?.commit, second)
 end)
 
+test.it("a package of the registry stays the same one when its repository moves", function()
+	const registry = require("lde-core.fetch.registry")
+	const versions, places = {}, {} ---@type table<string, { commit: string, git: string }>, string[]
+	for index, version in ipairs({ "0.1.0", "0.1.1" }) do
+		const dir = project.write("place" .. index, { ["lde.json"] = { name = "moved", version = version }, ["src/init.lua"] = "return " .. index })
+		places[index], versions[version] = dir, { commit = repository(dir), git = dir }
+	end
+	const realSync, realLookup = registry.syncRegistry, registry.lookupRegistryPackage
+	registry.syncRegistry = || -> nil
+	registry.lookupRegistryPackage = || -> { name = "moved", git = places[1], versions = versions } --[[@as unknown]] --[[@as lde.Portfile]]
+	project.create("old-user", { dependencies = { moved = { version = "0.1.0" } } })
+	const package, dir = project.create("new-user", { dependencies = { moved = { version = "0.1.1" }, ["old-user"] = { path = "../old-user" } } })
+	const isDone, err = pcall(install.dependencies, package)
+	registry.syncRegistry, registry.lookupRegistryPackage = realSync, realLookup
+	test.truthy(isDone, isDone and "" or errors.message(err))
+	test.equal(readLock(dir).moved?.git, places[2], "what the project asks for itself counts")
+end)
+
 test.it("optional dependencies are only there if a feature needs them", function()
 	for _, name in ipairs({ "linux-only", "android-only", "extra" }) do project.create(name) end
 	project.create("choosing", {
