@@ -200,6 +200,19 @@ test.it("C code gets the headers of LuaJIT and not those of another Lua, and can
 	test.includes(output or "", "LuaJIT 2.1")
 end)
 
+test.it("build:make runs the make of this system", function()
+	const isThere = jit.os == "Windows" or require("process").exec("make", { "--version" }) == 0
+	const package = createScripted("making", "build:make({ '-f', build.packageDir .. '/rules.mk', 'all', 'TEXT=given' })", {}, {
+		["rules.mk"] = "all:\n\techo $(TEXT)> made.txt\n",
+	})
+	if not isThere then
+		test.includes(errorOf(|| -> build.run(package)), "'make' was not found")
+		return
+	end
+	build.run(package)
+	test.includes(fs.read(path.join(package:getTargetDir(), "made.txt")) or "", "given")
+end)
+
 test.it("a command may read anything, so all of the package counts", function()
 	const package, dir, countRuns = createScripted("commanding", "build:sh('echo')", {}, { ["far/away/file.txt"] = "1" })
 	build.run(package)

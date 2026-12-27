@@ -5,6 +5,7 @@ const path = require("path")
 const builder = require("lde-core.native.builder")
 const dirs = require("lde-core.home.dirs")
 const external = require("lde-core.build.rock.external")
+const Launcher = require("lde-core.build.rock.launcher")
 const shims = require("lde-core.native.shims")
 const toolchain = require("lde-core.native.toolchain")
 
@@ -22,6 +23,8 @@ const context = {}
 ---@field platform string # That it is built for: "linux", "macos", "windows", "web" and so on.
 ---@field luajitDir string # Empty for a rock with nothing to compile.
 ---@field variables table<string, string> # What $(NAME) means in the rockspec.
+---@field externalDirs string[] # Where the user says that libraries are.
+---@field launcher lde.build.RockLauncher # Starts programs.
 
 --- How a build backend of LuaRocks is run. All of them leave `build.install` to `files`.
 ---@interface lde.build.RockBackend
@@ -84,11 +87,12 @@ local function getVariables(luajitDir, stageDir, platform, lde)
 	}
 end
 
+---@param package lde.Package
 ---@param rock lde.Rock
 ---@param outputDir string
 ---@return lde.build.RockContext?
 ---@return string? err
-function context.new(rock, outputDir)
+function context.new(package, rock, outputDir)
 	const target = toolchain.getTarget()
 	const platform = target and target.platform or HOST_PLATFORMS[jit.os] or "unix"
 	const modulesDir = path.dirname(outputDir)
@@ -103,7 +107,7 @@ function context.new(rock, outputDir)
 	if not found then return nil, err end
 	for name, value in pairs(found) do variables[name] = value end
 
-	return {
+	const created = {
 		dir = rock.dir,
 		modulesDir = modulesDir,
 		outputDir = outputDir,
@@ -115,7 +119,10 @@ function context.new(rock, outputDir)
 		platform = platform,
 		luajitDir = luajitDir,
 		variables = variables,
-	}
+		externalDirs = external.getChosenDirs(rock.spec.external_dependencies or {}),
+	} --[[@as lde.build.RockContext]]
+	created.launcher = Launcher.new(package, created)
+	return created
 end
 
 --- Replaces each $(NAME).

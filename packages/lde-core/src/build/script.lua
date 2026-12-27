@@ -140,6 +140,7 @@ local function getBuildOptions(package, job, compiler)
 		dependencies = job.dependencies,
 		-- This may download LuaJIT, which a build script without C code does not need.
 		getLuajitDir = util.lazy(|| -> expect("luajit")),
+		getMake = util.lazy(|| -> expect("make")),
 		ensureWasm = target?.kind == "web" and util.lazy(|| -> expect("wasm")) or nil,
 		request = function(action)
 			if not isAllowed[action] then job.ask(action) end

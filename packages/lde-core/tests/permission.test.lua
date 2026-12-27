@@ -186,6 +186,69 @@ test.it("two builds at the same time for other values do not share a directory",
 	for index, mode in ipairs({ "alpha", "beta" }) do test.equal(fs.read(path.join(assert(targets[index]), "init.lua")), mode) end
 end)
 
+---@param name string
+---@param section string
+---@param source lde.fetch.Provenance
+---@param declared string? # `source` of the rockspec.
+---@return lde.Package
+local function downloadRock(name, section, source, declared)
+	count += 1
+	const dir = path.join(dirs.getGitCacheDir(), "download-" .. count)
+	fs.mkdirAll(dir)
+	fs.write(path.join(dir, name .. "-1.0-1.rockspec"), ('package = "%s" version = "1.0-1" source = { %s } build = %s'):format(name, declared or 'url = "x"', section))
+	provenance.note(dir, source)
+	return assert(packages.open(dir))
+end
+
+test.it("a rock has to ask as well, unless it is only copied", function()
+	const run = require("lde-core.build").run
+	const source = { archive = "https://luarocks.org/asking-1.0-1.src.rock" }
+	const plain = downloadRock("asking", '{ type = "none" }', source)
+	const native = downloadRock("asking", '{ type = "builtin", modules = { asking = "a.c" } }', source)
+	fs.write(path.join(native:getDir(), "a.c"), "int luaopen_asking(void *state) { return 0; }")
+	const commanded = downloadRock("asking", '{ type = "command", build_command = "echo" }', source)
+	const target = path.join(env.tmpdir(), "rocks-asking", "asking")
+	permission.setTrusted({})
+	answer("decline")
+	asked = 0
+	run(plain, target)
+	test.equal(asked, 0)
+	local isDone, err = pcall(run, native, target)
+	test.falsy(isDone)
+	test.includes(errors.message(err), "asking wants to run the C compiler, and you declined")
+	permission.setTrusted({})
+	isDone, err = pcall(run, commanded, target)
+	test.falsy(isDone)
+	test.includes(errors.message(err), "asking wants to run shell commands, and you declined")
+	permission.setTrusted({ "rocks:asking" })
+	asked = 0
+	run(native, target)
+	run(commanded, target)
+	test.equal(asked, 0)
+end)
+
+test.it("only what luarocks.org has under a name is the rock of this name", function()
+	const host, commit = "https://luarocks.org/", ("c"):rep(40)
+	const git = "https://github.com/someone/rock.git"
+	require("lde-core.fetch.git").rememberCommit(git, "v1", commit)
+	const tagged = 'url = "git+https://github.com/someone/rock", tag = "v1"'
+	---@param source lde.fetch.Provenance
+	---@param declared string?
+	---@return string?
+	const idOf = function(source, declared) return origin.of(downloadRock("known", '{ type = "none" }', source, declared))?.id end
+	test.equal(idOf({ archive = host .. "known-1.0-1.src.rock" }), "rocks:known")
+	test.equal(idOf({ archive = "https://x/a.tar.gz", rockspec = host .. "known-1.0-1.rockspec" }, 'url = "https://x/a.tar.gz"'), "rocks:known")
+	test.equal(idOf({ git = git, commit = commit, rockspec = host .. "known-1.0-1.rockspec" }, tagged), "rocks:known")
+	for _, source in ipairs({
+		{ archive = host .. "other-1.0-1.src.rock" }, { archive = "https://evil.org/known-1.0-1.src.rock" },
+		{ archive = "https://evil.org/a.tar.gz", rockspec = host .. "known-1.0-1.rockspec" },
+		{ git = git, commit = ("d"):rep(40), rockspec = host .. "known-1.0-1.rockspec" },
+		{ git = git, commit = commit, rockspec = "https://evil.org/known-1.0-1.rockspec" },
+	} --[[@as lde.fetch.Provenance[] ]]) do
+		test.notEqual(idOf(source, tagged), "rocks:known")
+	end
+end)
+
 test.it("once is for this run, and declined is asked again", function()
 	const package = download("once", { git = "https://github.com/a/once", commit = ("1"):rep(40) })
 	answer("decline")

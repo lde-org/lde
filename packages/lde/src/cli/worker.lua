@@ -9,6 +9,12 @@ const worker = { ---@type table<string, fun(args: clap.Args)>
 		const dir, outDir, target = args:pop(), args:pop(), args:pop()
 		require("lde-core.build.worker").main(dir, outDir, target)
 	end,
+
+	--- __rock-backend <request>
+	---@param args clap.Args
+	["__rock-backend"] = function(args)
+		require("lde-core.build.rock.backend.custom").main(assert(args:pop(), "needs a request"))
+	end,
 }
 
 return worker

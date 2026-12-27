@@ -61,6 +61,13 @@ Code of strangers, so there are three walls, each for what gets through the one 
 2. `build/permission.lua`: the process that installs asks the user before `:cc`, `:sh` and a variable that may be a secret. What an answer is for comes from `build/origin.lua`, never from the package. The script is not read for that: the worker asks through `build/channel.lua` at the moment it needs something, and is halted until `build/broker.lua` has the answer.
 3. `sandbox`: the worker locks itself in, and starts each tool as `lde __sandbox`, which has no network and a clean environment. `build/confinement.lua` says what they may use.
 
+## Code of others
+
+`build/rock/launcher.lua` starts everything that a rock wants to run, and `build/broker.lua` answers a build.lua. Both ask
+`build/permission.lua` first, and `sandbox/` locks in what is started. A build backend of LuaRocks is Lua, and runs in
+`lde __rock-backend`, never in lde itself. What a rockspec names is checked by `build/rock/bounds.lua`, as lde copies that
+without a sandbox.
+
 ## When something is built again
 
 `build/inputs.lua` compares what a package consists of, and `build/record.lua` what its build used besides that, and what

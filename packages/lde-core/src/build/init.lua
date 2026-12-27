@@ -60,8 +60,8 @@ local function start(package, dest, isAsync, run)
 
 	const reason = "Build script failed for package '" .. name .. "': " .. tostring(err)
 	-- A worker has written the log, and it is in the error.
-	if deferred then errors.raise(reason) end
-	errors.raise(capture and getLog().describe(reason, capture:write(dest), capture:getText()) or reason)
+	if deferred or not capture or capture:getText() == "" then errors.raise(reason) end
+	errors.raise(getLog().describe(reason, capture:write(dest), capture:getText()))
 end
 
 ---@param package lde.Package
@@ -74,7 +74,7 @@ local function buildRock(package, rock, dest, isAsync)
 	const rocks = getRocks()
 	const wanted = rocks.getStamp(rock)
 	if rocks.isBuilt(dest, wanted) then return false end
-	return true, start(package, dest, isAsync, || -> rocks.build(rock, dest, wanted))
+	return true, start(package, dest, isAsync, || -> rocks.build(package, rock, dest, wanted))
 end
 
 ---@param package lde.Package

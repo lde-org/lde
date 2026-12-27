@@ -4,6 +4,7 @@
 ---@field commit string?
 ---@field archive string?
 ---@field sha256 string?
+---@field rockspec string? # The URL of the one that names it.
 ---@field file string? # The archive, if nobody said what its hash is.
 
 const sources = {} ---@type table<string, lde.fetch.Provenance> # By directory.

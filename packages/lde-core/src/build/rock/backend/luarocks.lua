@@ -61,16 +61,19 @@ end
 ---@param rockContext lde.build.RockContext
 ---@param listed lde.build.InstalledFiles
 ---@param from string
----@param prefix string
+---@param prefix string? # The directory in there.
+---@return string? err
 local function install(rockContext, listed, from, prefix)
 	for name, entry in pairs(listed) do
-		const place = path.join(prefix, name)
+		const place = prefix and path.join(prefix, name) or name
 		if type(entry) == "table" then
-			install(rockContext, entry, from, place)
-		else
-			files.installModule(rockContext, path.join(from, place), place)
+			const err = install(rockContext, entry, from, place)
+			if err then return err end
+		elseif not files.installModule(rockContext, path.join(from, place), place) then
+			return "Failed to install " .. place
 		end
 	end
+	return nil
 end
 
 ---@type lde.build.RockBackend
@@ -93,14 +96,14 @@ return {
 		variables.LUA_CPATH = path.join(modulesDir, "?.so")
 		const rockspec = name .. "-" .. version .. ".rockspec"
 		fs.write(path.join(rockContext.dir, rockspec), rockContext.rock.text)
-		const err = execute(rockContext.dir, lde.interpreter,
-			{ program, "--lua-version=5.1", "--tree=" .. tree, "make", "--deps-mode=none", "--no-doc", rockspec }, variables)
+		const err = execute(rockContext, lde.interpreter,
+			{ program, "--lua-version=5.1", "--tree=" .. tree, "make", "--deps-mode=none", "--no-doc", rockspec }, variables, { writable = { tree } })
 		if err then return nil, "LuaRocks failed: " .. err end
 
 		const manifest = readManifest(path.join(tree, "lib", "luarocks", "rocks-5.1", name:lower(), version))
 		if not manifest then return nil, "LuaRocks has installed nothing" end
-		install(rockContext, manifest.lua or {}, path.join(tree, "share", "lua", "5.1"), "")
-		install(rockContext, manifest.lib or {}, path.join(tree, "lib", "lua", "5.1"), "")
-		return true
+		const installError = install(rockContext, manifest.lua or {}, path.join(tree, "share", "lua", "5.1"))
+			or install(rockContext, manifest.lib or {}, path.join(tree, "lib", "lua", "5.1"))
+		return installError == nil, installError
 	end,
 }

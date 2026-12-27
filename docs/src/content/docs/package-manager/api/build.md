@@ -205,8 +205,15 @@ Runs `cmd` as a shell command with `cmd.exe` on Windows and `/bin/sh` otherwise,
 > In the future, this may use `sh` on windows as well.
 
 ```lua
-build:sh("make")
 build:sh("./configure --prefix=" .. build.outDir)
+```
+
+### `Build:make(args: string[]?) -> stdout: string`
+
+Runs `make` in the output directory. On Windows, that is the one which comes with the compiler of lde, elsewhere the one of the system. Needs the same permission as `build:sh`.
+
+```lua
+build:make({ "-C", "zlib", "-j4", "CC=" .. build.gccBin })
 ```
 
 ### `Build:lua(file: string, ...: string) -> stdout: string`

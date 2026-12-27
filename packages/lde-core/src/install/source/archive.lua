@@ -55,11 +55,15 @@ end
 ---@return string? err
 function ArchiveSource:fetch(activity) return self.artifact:fetch(activity) end
 
+---@return lde.fetch.Provenance
+function ArchiveSource:getProvenance()
+	return { archive = self.artifact.url, sha256 = self.entry.sha256, file = self.artifact.file }
+end
+
 ---@return lde.Package?
 ---@return string? err
 function ArchiveSource:open()
-	const artifact = self.artifact
-	provenance.note(artifact.dir, { archive = artifact.url, sha256 = self.entry.sha256, file = artifact.file })
+	provenance.note(self.artifact.dir, self:getProvenance())
 	const rockspec = self.entry.rockspec
 	if not self.artifact.url:match("%.src%.rock$") then return Package.open(self:directory(), rockspec) end
 	if rockspec then return Package.open(self.artifact.dir, rockspec) end

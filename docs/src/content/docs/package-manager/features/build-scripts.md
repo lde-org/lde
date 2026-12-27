@@ -17,7 +17,7 @@ A build script is code of somebody else that runs on your machine, so lde locks 
 - It downloads with `build:fetch`, over HTTPS.
 - It has 60 seconds of processor time and 512 MB of memory. The system enforces that, so it also ends a search with a bad pattern.
 
-`build:cc`, `build:sh` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
+`build:cc`, `build:sh`, `build:make` and `build:lua` start programs, which could do anything. So a downloaded package needs your permission for them. The script is halted at the call until you have answered, and goes on from there. The same is true for a variable of the environment that is set and could be a secret:
 
 ```
 native wants to run the C compiler
@@ -34,6 +34,12 @@ What they start is locked in by the system, too: on Linux with Landlock and secc
 "Always" holds for a package in the registry, and only for the versions which the registry has. For a dependency with a `git` or `archive` of its own, it holds for that exact commit or archive. The answers are in `~/.lde/approvals.json`.
 
 Your own package and dependencies with a `path` are never asked for, but locked in all the same.
+
+### Packages of LuaRocks
+
+A rock is treated in the same way. lde asks before it compiles C code of a rock, and before it runs `make`, `cmake`, a command of the rockspec or a build backend, and locks them in. Build backends like the one for Rust download what they need, so these ask for the network as well. A rock with nothing but Lua is only copied.
+
+"Always" holds for a rock of luarocks.org by its name, and only for the source which its rockspec there names. In `trusted`, it is `rocks:` and the name: `"trusted": ["rocks:lpeg"]`.
 
 ### Without anybody to ask
 

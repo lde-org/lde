@@ -9,10 +9,12 @@ const record = require("lde-core.build.record")
 const stamp = require("lde-core.build.stamp")
 const toolchain = require("lde-core.native.toolchain")
 
-const inputs = {}
-
 const STAMP_FILE = ".lde-build-stamp"
 const FLAGS_FILE = ".lde-build-features"
+
+--- Is in what was built from a build.lua or from Teal, but not in a rock.
+const inputs = { STAMP_FILE = STAMP_FILE }
+
 
 --- Of lde.json, only what a build can see. All of it is in the hash of an install.
 ---@param package lde.Package

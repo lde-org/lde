@@ -18,6 +18,7 @@ const library = {}
 ---@field linker string? # If it is not the compiler.
 ---@field process process.Options
 ---@field wrap lde.build.wrap? # Locks in the compiler.
+---@field variables table<string, string>? # For it, if it is not locked in.
 ---@field compile string[] # Flags to compile a source with.
 ---@field getExtraFlags (fun(source: string, object: string): string[])? # And for one of them.
 ---@field sources string[]
@@ -60,9 +61,9 @@ function library.getList(output) return besideOutput(output, path.basename(outpu
 
 --- A directory for what belongs to one library only.
 ---@param output string
----@param kind "obj" | "lib"
+---@param kind "obj" | "lib" | "alone"
 ---@return string
-local function getOwnDir(output, kind)
+function library.getOwnDir(output, kind)
 	const dir = besideOutput(output, kind, (path.basename(output):gsub("[^%w]", "_")))
 	fs.mkdirAll(dir)
 	return dir
@@ -76,7 +77,7 @@ end
 function library.keep(files, output, kind)
 	const kept = {} ---@type string[]
 	if #files == 0 then return kept end
-	const dir = getOwnDir(output, kind)
+	const dir = library.getOwnDir(output, kind)
 	for index, file in ipairs(files) do
 		const copy = path.join(dir, "given-" .. index .. "-" .. path.basename(file))
 		if not fs.copy(file, copy) then error("failed to copy " .. file, 0) end
@@ -170,7 +171,7 @@ end
 function library.start(options)
 	const compiled = {} ---@type string[]
 	if #options.sources > 0 then
-		const dir = getOwnDir(options.output, "obj")
+		const dir = library.getOwnDir(options.output, "obj")
 		for index, source in ipairs(options.sources) do
 			compiled[index] = path.join(dir, index .. "-" .. path.basename(source):gsub("%.%w+$", "") .. ".o")
 		end

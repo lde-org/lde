@@ -6,6 +6,7 @@ const versions = require("rocked.version")
 
 const errors = require("lde-core.base.error")
 const gitUrl = require("lde-core.fetch.git-url")
+const provenance = require("lde-core.fetch.provenance")
 const rockDirectory = require("lde-core.fetch.rock-directory")
 const rocks = require("lde-core.fetch.rocks")
 const Package = require("lde-core.package")
@@ -18,6 +19,7 @@ const GitSource = require("lde-core.install.source.git")
 --- What is in a directory once it was fetched.
 ---@interface lde.install.RemoteSource: lde.install.Source
 ---@field directory fun(self: Self): string
+---@field getProvenance fun(self: Self): lde.fetch.Provenance
 
 const WITHOUT_COMPILER = { builtin = true, module = true, none = true } ---@type table<string, true>
 
@@ -183,7 +185,11 @@ function RockSource:open()
 	if self.srcRock then return self.srcRock:open() end
 	const content = assert(self:getContent())
 	const spec = content:lock().git and self:readSpec()
-	return Package.openRock(spec and rockDirectory(content:directory(), spec) or content:directory(), self.rockspecUrl)
+	const dir = spec and rockDirectory(content:directory(), spec) or content:directory()
+	const source = content:getProvenance()
+	source.rockspec = self.rockspecUrl
+	provenance.note(dir, source)
+	return Package.openRock(dir, self.rockspecUrl)
 end
 
 ---@return lde.Dependency

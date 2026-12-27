@@ -82,7 +82,7 @@ function native.getOptions(rockContext, module, output)
 	return {
 		output = output,
 		compiler = toolchain.getCCBin(),
-		process = { env = context.getEnvironment(), stdout = "pipe", stderr = "pipe" },
+		process = { stdout = "pipe", stderr = "pipe" },
 		compile = compile,
 		sources = sources,
 		libraries = libraries,
@@ -112,7 +112,9 @@ function native.start(rockContext)
 		const output = path.join(rockContext.modulesDir, place)
 		rockContext.installed[#rockContext.installed + 1] = place
 		fs.mkdirAll(path.dirname(output))
-		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name)
+		jobs[name] = store.start(native.getOptions(rockContext, module, output), sourceDir, name, dir -> rockContext.launcher:prepare({
+			actions = { "cc" }, variables = context.getEnvironment(), writable = { dir },
+		}))
 	end
 	return jobs
 end

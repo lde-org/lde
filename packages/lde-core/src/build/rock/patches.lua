@@ -2,6 +2,8 @@
 const fs = require("fs")
 const path = require("path")
 
+const bounds = require("lde-core.build.rock.bounds")
+
 --- One change: which lines are expected, and what comes there instead.
 ---@class lde.build.Hunk
 ---@field at integer # The line it was made for.
@@ -116,6 +118,7 @@ end
 ---@return string? err
 function patches.prepare(dir, build)
 	for name, text in pairs(build.extra_files or {}) do
+		if not bounds.isBelow(name) then return "it writes " .. name .. ", which is not in the rock" end
 		fs.mkdirAll(path.dirname(path.join(dir, name)))
 		fs.write(path.join(dir, name), text)
 	end

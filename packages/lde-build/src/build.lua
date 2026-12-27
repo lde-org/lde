@@ -32,6 +32,7 @@ const Places = require("lde-build.places")
 ---@field features string[]
 ---@field dependencies table<string, string> # Their output directories, by alias.
 ---@field getLuajitDir fun(): string
+---@field getMake fun(): string # Raises an error if there is none.
 ---@field ensureWasm (fun(): string)? # For WebAssembly: installs its compiler and returns the linker.
 ---@field packageDir string # The source of the package.
 ---@field request fun(action: "cc" | "sh") # Ends the build if the user did not allow it.
@@ -119,6 +120,17 @@ function Instance:sh(command)
 		error("ninja does not work in the sandbox of Windows. With cmake, use -G \"MinGW Makefiles\"", 0)
 	end
 	return self:start(command, isWindows and "cmd" or "sh", { isWindows and "/c" or "-c", command })
+end
+
+--- Runs make in the output directory: the one of the system, or on Windows the one which comes with lde. The user has to
+--- allow that like a command.
+---@param args string[]?
+---@return string stdout
+function Instance:make(args)
+	const options = self.options
+	options.request("sh")
+	options.usage:everything()
+	return self:start("make " .. table.concat(args or {}, " "), options.getMake(), args or {})
 end
 
 --- Runs a Lua program of the package in the output directory, with all of Lua. It can require the dependencies. That is

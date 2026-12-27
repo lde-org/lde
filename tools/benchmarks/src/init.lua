@@ -50,6 +50,7 @@ end
 ---@return table<string, string>
 local function getEnvironment(home)
 	return {
+		LDE_TRUST = "1", -- Nobody answers, and the others do not ask.
 		HOME = home, LDE_HOME = path.join(home, ".lde"), XDG_CACHE_HOME = path.join(home, ".cache"),
 		XDG_DATA_HOME = path.join(home, ".local", "share"), XDG_CONFIG_HOME = path.join(home, ".config"),
 	}

@@ -37,7 +37,7 @@ const CONTROL = "lpeg"
 ---@param variables table<string, string>?
 ---@return harness.Result
 local function run(place, program, args, cwd, seconds, variables)
-	const all = { NO_COLOR = "1", LUAROCKS_CONFIG = path.join(place.root, "luarocks.lua") } ---@type table<string, string>
+	const all = { NO_COLOR = "1", LDE_TRUST = "1", LUAROCKS_CONFIG = path.join(place.root, "luarocks.lua") } ---@type table<string, string>
 	for name, value in pairs(variables or {}) do all[name] = value end
 	const wrapped, words = jail.wrap({
 		dir = place.root, sysroot = place.sysroot, programs = { lde = place.lde },

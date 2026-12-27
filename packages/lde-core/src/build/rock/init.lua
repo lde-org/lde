@@ -3,6 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const util = require("util")
 
+const errors = require("lde-core.base.error")
 const files = require("lde-core.build.rock.files")
 const patches = require("lde-core.build.rock.patches")
 const newContext = require("lde-core.build.rock.context").new
@@ -123,21 +124,26 @@ end
 local function prepareCompiler(rock)
 	if toolchain.getTarget()?.kind ~= "web" or not rock:needsCompiler() then return nil end
 	const isReady, err = pcall(require("lde-core.native.wasmcc").ensure)
-	return not isReady and require("lde-core.base.error").message(err) or nil
+	return not isReady and errors.message(err) or nil
 end
 
+---@param package lde.Package
 ---@param rock lde.Rock
 ---@param outputDir string
 ---@param stamp string
 ---@return boolean? isDone
 ---@return string? err
 ---@return lde.build.Deferred? deferred # If compilers are still running.
-function rocks.build(rock, outputDir, stamp)
+function rocks.build(package, rock, outputDir, stamp)
+	-- Both become a part of a path.
+	for _, part in ipairs({ rock.spec.package or "", rock.spec.version or "" }) do
+		if part:find("[/\\]") or part == ".." then return nil, "Not a name or a version of a rock: " .. part end
+	end
 	rocks.remove(outputDir)
 	fs.mkdirAll(outputDir)
 	const compilerError = prepareCompiler(rock)
 	if compilerError then return nil, compilerError end
-	const context, contextError = newContext(rock, outputDir)
+	const context, contextError = newContext(package, rock, outputDir)
 	if not context then return nil, contextError end
 	const hasStage = not rock:isBuiltin()
 	if hasStage then files.createStage(context) end
@@ -159,12 +165,15 @@ function rocks.build(rock, outputDir, stamp)
 		if err then return nil, err end
 		fs.write(path.join(outputDir, LIST_FILE), table.concat(context.installed, "\n") .. "\n")
 		if hasCopy then fs.rmdir(context.dir) end
+		fs.rmdir(path.join(outputDir, ".lde-tmp"))
 		fs.write(path.join(outputDir, STAMP_FILE), stamp)
 		return true
 	end
 
 	const backend = require("lde-core.build.rock.backend." .. (BACKENDS[rock.buildType] or "custom")) --[[@as lde.build.RockBackend]]
-	const isDone, err, deferred = backend.run(context)
+	const hasRun, isDone, err, deferred = pcall(backend.run, context)
+	-- The user may not have allowed it.
+	if not hasRun then return nil, errors.message(isDone) end
 	if not deferred then
 		if not isDone then return nil, err end
 		return finish()

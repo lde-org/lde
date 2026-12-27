@@ -15,7 +15,7 @@ const cache = require("lde-core.fetch.cache")
 const origin = require("lde-core.build.origin")
 const sandbox = require("lde-core.sandbox")
 
---- "cc", "sh", or "env:" and the name of a variable.
+--- "cc", "sh", "net", or "env:" and the name of a variable.
 ---@alias lde.build.Action string
 
 ---@alias lde.build.Answer "once" | "always" | "decline"
@@ -88,6 +88,7 @@ end
 local function describe(action)
 	if action == "cc" then return "run the C compiler" end
 	if action == "sh" then return "run shell commands" end
+	if action == "net" then return "use the network" end
 	return "read the variable " .. action:sub(5)
 end
 
@@ -110,7 +111,7 @@ end
 ---@return boolean
 local function isHarmlessInCI(actions, isConfined)
 	for _, action in ipairs(actions) do
-		if action ~= "cc" and action ~= "sh" then return false end
+		if action ~= "cc" and action ~= "sh" and action ~= "net" then return false end
 	end
 	return isConfined and isCI() and sandbox.isSupported()
 end
@@ -142,7 +143,12 @@ function permission.require(package, actions, isConfined)
 		errors.raise(wants .. ", which nobody has allowed. Run this in a terminal to be asked" .. byName
 			.. ". LDE_TRUST=1 allows it to every package.")
 	end ---@cast ask -nil
-	const answer = hasDeclined and "decline" or ask({ origin = shown, actions = missing, descriptions = descriptions, isIsolated = isConfined == true and sandbox.isSupported(), isOffline = sandbox.isOffline() })
+	local usesNetwork = false
+	for _, action in ipairs(actions) do usesNetwork = usesNetwork or action == "net" end
+	const answer = hasDeclined and "decline" or ask({
+		origin = shown, actions = missing, descriptions = descriptions,
+		isIsolated = isConfined == true and sandbox.isSupported(), isOffline = sandbox.isOffline() and not usesNetwork,
+	})
 	if answer == "always" and from.id then return remember(from.id, missing) end
 	if answer ~= "once" then
 		hasDeclined = true

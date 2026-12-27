@@ -164,6 +164,15 @@ local function findBelow(prefix, wanted, isCompiled, failure)
 	}
 end
 
+--- Where the user says that they are, which may be anywhere.
+---@param dependencies table<string, lde.build.External|string>
+---@return string[]
+function external.getChosenDirs(dependencies)
+	const found = {} ---@type string[]
+	for name in pairs(dependencies) do found[#found + 1] = env.var(name .. "_DIR") end
+	return found
+end
+
 --- Something missing is an error here, as a build tool which gets an empty variable fails in strange ways.
 ---@param dependencies table<string, lde.build.External|string>
 ---@param packageName string

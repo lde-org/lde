@@ -44,13 +44,13 @@ local function run(rockContext, command)
 	if not command or command == "" then return nil end
 	const variables = withSystemPaths(rockContext, context.getBuildEnvironment(rockContext))
 	const expanded = context.expand(command, setmetatable(withSystemPaths(rockContext, {}), { __index = rockContext.variables }))
-	if jit.os ~= "Windows" then return execute(rockContext.dir, "sh", { "-c", expanded }, variables) end
+	if jit.os ~= "Windows" then return execute(rockContext, "sh", { "-c", expanded }, variables) end
 	const args = split(expanded)
 	const program = table.remove(args, 1)
 	if not program then return "empty command" end
 	-- $(LUA) is lde, which has to behave like Lua here.
 	if program == variables.LUA then table.insert(args, 1, "--lua") end
-	return execute(rockContext.dir, program, args, variables)
+	return execute(rockContext, program, args, variables)
 end
 
 ---@type lde.build.RockBackend

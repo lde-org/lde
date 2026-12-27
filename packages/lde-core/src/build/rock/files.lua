@@ -3,7 +3,8 @@ const fs = require("fs")
 const path = require("path")
 
 const cache = require("lde-core.fetch.cache")
-
+const bounds = require("lde-core.build.rock.bounds")
+const dirs = require("lde-core.home.dirs")
 
 --- fs.copy may say that it copied something and did not.
 ---@param from string
@@ -28,6 +29,7 @@ const files = {}
 ---@param place string # Relative to the modules.
 ---@return boolean
 function files.installModule(context, from, place)
+	if not bounds.isBelow(place) then return false end
 	context.installed[#context.installed + 1] = place
 	return copyFile(from, path.join(context.modulesDir, place))
 end
@@ -53,7 +55,7 @@ function files.installModules(context)
 		if path.basename(source) == "init.lua" then
 			place = path.join(toPath((module:gsub("(.)%.init$", "%1"))), "init")
 		end
-		if not files.installModule(context, from, place .. ".lua") then
+		if not bounds.isInside(context.dir, from) or not files.installModule(context, from, place .. ".lua") then
 			return "Failed to install module source '" .. source .. "' for module '" .. module .. "'"
 		end
 		for _, extension in ipairs({ ".tl", ".d.tl" }) do
@@ -84,6 +86,7 @@ end
 ---@return string? err
 local function installFile(context, from, root, place)
 	const to = path.join(root, place)
+	if not bounds.isBelow(place) or not bounds.isInside(context.dir, from) then return "'" .. from .. "' or where it goes to is outside of the rock" end
 	if root == context.modulesDir then context.installed[#context.installed + 1] = place end
 	if not fs.isfile(from) and fs.isfile(to) or copyFile(from, to) then return nil end
 	return "Failed to install '" .. path.basename(from) .. "' from '" .. from .. "'"
@@ -144,7 +147,7 @@ const NOT_NEEDED = {
 function files.copyDirectories(context)
 	for _, dir in ipairs(context.build.copy_directories or {}) do
 		const from, to = path.join(context.dir, dir), path.join(context.modulesDir, dir)
-		if fs.isdir(from) and not NOT_NEEDED[dir:lower()] then
+		if bounds.isBelow(dir) and bounds.isInside(context.dir, from) and fs.isdir(from) and not NOT_NEEDED[dir:lower()] then
 			context.installed[#context.installed + 1] = dir
 			fs.mkdirAll(to)
 			fs.copy(from, to)
@@ -167,8 +170,9 @@ const NOT_SOURCE = { [".git"] = true, target = true } ---@type table<string, tru
 ---@param from string
 ---@param to string
 ---@param newest number? # When the source was complete. What is newer is not of it.
+---@param root string? # A link may not lead out of it.
 ---@return boolean
-local function copyTree(from, to, newest)
+local function copyTree(from, to, newest, root)
 	const entries = fs.readdir(from)
 	if not entries or not fs.isdir(to) and not fs.mkdir(to) then return false end
 	for entry in entries do
@@ -176,8 +180,10 @@ local function copyTree(from, to, newest)
 		local isDone = true
 		if NOT_SOURCE[entry.name] then
 			-- Neither is needed.
+		elseif root and fs.islink(source) and not bounds.isInside(root, source) then
+			-- It could be a file of the user, which a program of the rock must not see.
 		elseif fs.isdir(source) then
-			isDone = copyTree(source, target, newest)
+			isDone = copyTree(source, target, newest, root)
 		else
 			const stat = fs.stat(source)
 			-- A link may lead to nowhere.
@@ -194,7 +200,7 @@ end
 function files.copySource(from, to)
 	fs.rmdir(to)
 	fs.mkdirAll(to)
-	return copyTree(from, to, cache.getTime(from))
+	return copyTree(from, to, cache.getTime(from), dirs.isShared(from) and from or nil)
 end
 
 --- In a tree of LuaRocks, the modules are two directories, and here there is one. They are only there for the build, as

@@ -10,8 +10,8 @@ const permission = require("lde-core.build.permission")
 const toolchain = require("lde-core.native.toolchain")
 const util = require("util")
 
---- "cc" and "sh" to be allowed to do that, "env:" with the name of a variable, "commit", and "luajit" and "wasm" for what
---- the compiler needs of them.
+--- "cc" and "sh" to be allowed to do that, "make" for the program, "env:" with the name of a variable, "commit", and
+--- "luajit" and "wasm" for what the compiler needs of them.
 ---@alias lde.build.Need string
 
 ---@class lde.build.Broker
@@ -31,6 +31,7 @@ function broker.new(package, isConfined)
 	const files = {} ---@type string[]
 	local hasCompiled = false
 	const getLuajitDir = util.lazy(|| -> require("lde-core.native.builder").getLuajitDir(toolchain.getTarget(), toolchain.getCCBin()))
+	const getMake = util.lazy(|| -> require("lde-core.native.make")())
 	const getWasm = util.lazy(|| -> require("lde-core.native.wasmcc").ensure())
 
 	---@param name string
@@ -52,6 +53,10 @@ function broker.new(package, isConfined)
 			for _, file in ipairs(head.files(package:getDir())) do files[#files + 1] = file end
 			const repository = require("lde-core.fetch.git-repository").openEnclosingRepo(package:getDir())
 			return repository and repository:revparse("HEAD") or nil
+		end
+		if need == "make" then
+			permission.require(package, { "sh" }, isConfined)
+			return getMake()
 		end
 		permission.require(package, { need == "sh" and "sh" or "cc" }, isConfined)
 		hasCompiled = true

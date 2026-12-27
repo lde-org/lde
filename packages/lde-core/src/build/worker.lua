@@ -23,7 +23,7 @@ const verbosity = require("lde-core.base.verbosity")
 const worker = {}
 
 --- What `lde __build-protocol` prints. To be increased whenever a build.lua has to run in another way.
-worker.PROTOCOL = "5"
+worker.PROTOCOL = "6"
 
 const isUsable = {} ---@type table<string, boolean>
 
