@@ -8,6 +8,7 @@ All that is needed to support lde's managed dependencies is to add the `target/`
 ```nginx
 http {
     lua_package_path '/srv/myapp/target/?.lua;/srv/myapp/target/?/init.lua;;';
+    lua_package_cpath '/srv/myapp/target/?.so;;';
 }
 ```
 
@@ -42,6 +43,7 @@ Then wire nginx up to it:
 ```nginx nginx.conf
 http {
     lua_package_path '/srv/myapp/target/?.lua;/srv/myapp/target/?/init.lua;;';
+    lua_package_cpath '/srv/myapp/target/?.so;;';
 
     server {
         location / {

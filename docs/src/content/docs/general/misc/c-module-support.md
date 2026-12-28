@@ -32,22 +32,26 @@ print("Here's the output: ", socket)
 
 ## Libraries for the FFI
 
-A library which you load with `ffi.load` is not found by `require`, so your code has to say where it is. In a project it is beside your module. In a compiled program there are no files, and lde puts it on `package.cpath`:
+A library which you load with `ffi.load` is found in the same way as a C module. Let `build.lua` write it like one, here as `native.so` (`native.dll` on Windows):
+
+```lua build.lua
+local build = require("lde-build")
+local ext = build:feature("windows") and "dll" or "so"
+
+build:cc({ "-shared", "-fPIC", build.packageDir .. "/native/image.c", "-o", "native." .. ext })
+```
+
+In a package called `image`, this loads it:
 
 ```lua src/init.lua
 local ffi = require("ffi")
-
-local name = jit.os == "Windows" and "image.dll" or jit.os == "OSX" and "libimage.dylib" or "libimage.so"
-local here = debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])")
-local lib = ffi.load(here and here .. name
-	or package.searchpath("mypackage/" .. name:match("^[^.]+"), package.cpath)
-	or name)
+local lib = ffi.load(package.searchpath("image.native", package.cpath) or "image.native")
 ```
 
-Here, `build.lua` of `mypackage` has written `libimage.so` into its output directory.
+`package.searchpath` finds the file with `lde run`, in a bundle, and in every other Lua whose `package.cpath` has your `target/`. A program made with `lde compile` has no such file. There, `ffi.load` knows the library by its name.
 
-> [!WARNING]
-> `here` is `nil` in a compiled program. Code which only does `here .. name` works with `lde run`, and fails after `lde compile`.
+> [!TIP]
+> The name may have a `lib` in front, like `image.libpng`. It must not be that of a Lua module, or both would be `image.png`.
 
 ## Compiled Applications
 
