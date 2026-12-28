@@ -5,6 +5,7 @@ const path = require("path")
 const candidates = require("lde.cli.candidates")
 const errors = require("lde-core.base.error")
 const errorsnippet = require("lde.util.errorsnippet")
+const packageAbove = require("lde.util.package-above")
 const Package = require("lde-core.package")
 const project = require("lde.util.project")
 
@@ -68,7 +69,7 @@ end
 ---@param openError string? # Why there is no package.
 local function runFile(request, openError)
 	const name = request.name
-	if not name or not fs.exists(name) then errors.raise(openError) end ---@cast name -nil
+	if not name or not fs.exists(name) then errors.raise(openError, { hint = packageAbove() }) end ---@cast name -nil
 	if request.mode then return require("lde.commands.run.watch").file(name, request) end
 	const cwd = env.cwd()
 	const isDone, err = require("lde-core.run.runtime").executeFile(name, {

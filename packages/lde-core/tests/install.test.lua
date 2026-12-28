@@ -437,8 +437,17 @@ test.it("what a failed install has put into target/ leaves with the next one", f
 	const place = path.join(dir, "target", "leaving")
 	test.truthy(fs.exists(place), "it is there after the failure")
 	fs.write(path.join(dir, "lde.json"), '{ "name": "half-installed", "version": "0.1.0", "dependencies": {} }')
-	install.dependencies(assert(require("lde-core.package").open(dir)))
+	const open = || -> assert(require("lde-core.package").open(dir))
+	install.dependencies(open())
 	test.falsy(fs.exists(place))
+
+	-- Back to what was good before, after it failed.
+	const good = assert(fs.read(path.join(dir, "lde.json")))
+	fs.write(path.join(dir, "lde.json"), (good:gsub("{}", '{ "leaving": { "path": "../leaving" }, "failing": { "path": "../failing" } }')))
+	test.falsy(pcall(install.dependencies, open()))
+	fs.write(path.join(dir, "lde.json"), good)
+	install.dependencies(open())
+	test.falsy(fs.exists(place), "also if lde.json is as it was before")
 end)
 
 test.it("installs rocks with their dependencies, and reports all which are not there", function()

@@ -30,6 +30,25 @@ print("Here's the output: ", socket)
 -- Here's the output: Hello from C!
 ```
 
+## Libraries for the FFI
+
+A library which you load with `ffi.load` is not found by `require`, so your code has to say where it is. In a project it is beside your module. In a compiled program there are no files, and lde puts it on `package.cpath`:
+
+```lua title="src/init.lua"
+local ffi = require("ffi")
+
+local name = jit.os == "Windows" and "image.dll" or jit.os == "OSX" and "libimage.dylib" or "libimage.so"
+local here = debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])")
+local lib = ffi.load(here and here .. name
+	or package.searchpath("mypackage/" .. name:match("^[^.]+"), package.cpath)
+	or name)
+```
+
+Here, `build.lua` of `mypackage` has written `libimage.so` into its output directory.
+
+> [!WARNING]
+> `here` is `nil` in a compiled program. Code which only does `here .. name` works with `lde run`, and fails after `lde compile`.
+
 ## Compiled Applications
 
 This also works for packages compiled with `lde compile`.

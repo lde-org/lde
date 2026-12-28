@@ -1,10 +1,11 @@
---- Tests of a package with a rockspec. Its `test` section says what runs them, see the backends. They print
+--- Tests which are not for lde-test: those of a package with a rockspec, or for busted. The `test` section of a rockspec says what runs them, see the backends. They print
 --- their results themselves, lde learns only whether they passed.
 const ffi = require("ffi")
 const fs = require("fs")
 const path = require("path")
 
 const addRockspecDependencies = require("lde-core.package.rock-dependencies")
+const hasSpecs = require("lde-core.testing.external.specs")
 const install = require("lde-core.install")
 const interpreter = require("lde-core.testing.external.interpreter")
 const verbosity = require("lde-core.base.verbosity")
@@ -36,14 +37,6 @@ const backends = {
 
 --- Any other type is a module `luarocks.test.<type>`, from a rock among the `test_dependencies`.
 const custom = require("lde-core.testing.external.custom")
-
---- Busted looks for these if nothing tells it otherwise.
----@param dir string
----@return boolean
-local function hasSpecs(dir)
-	const specs = path.join(dir, "spec")
-	return fs.isdir(specs) and fs.scan(specs, "**/*_spec.*")() ~= nil
-end
 
 --- What `test.type` says, else what LuaRocks would find. That does not know a `spec/` without a `.busted`, as many have it.
 ---@param spec rocked.raw.Output
@@ -92,12 +85,13 @@ end
 ---@param hasCoverage boolean # Busted runs with luacov, which prints a report of its own.
 ---@return lde.TestResults
 local function runExternal(package, filters, hasCoverage)
-	const spec = assert(package.rock).spec
+	-- With an lde.json there is no rockspec, and it is here because of its specs.
+	const spec = package.rock?.spec or { package = package:getName() } --[[@as rocked.raw.Output]]
 	for _, name in ipairs({ "command", "script" }) do
 		const value = (spec.test --[[@as table<string, unknown>?]])?.[name]
 		if value ~= nil and type(value) ~= "string" then return toResults(nil, "'test." .. name .. "' in the rockspec is not a string") end
 	end
-	const testType = detectType(spec, package:getDir())
+	const testType = package.rock and detectType(spec, package:getDir()) or not package.rock and "busted" or nil
 	if not testType then
 		return toResults(nil, spec.package .. " has no tests: neither `spec/*_spec.lua`, `.busted`, `test.lua` nor a `test` in its rockspec")
 	end

@@ -81,7 +81,7 @@ local function getVariables(luajitDir, includeDir, stageDir, platform, lde)
 		LD = compiler,
 		MAKE = toolchain.getMakeBin(),
 		AR = "ar", RANLIB = "ranlib", CP = "cp", RM = "rm", MKDIR = "mkdir", CMAKE = "cmake",
-		LIB_EXTENSION = jit.os == "Windows" and "dll" or "so",
+		LIB_EXTENSION = platform == "windows" and "dll" or "so",
 		OBJ_EXTENSION = "o",
 		LUA_INCDIR = include,
 		LUA_LIBDIR = libraries,

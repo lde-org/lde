@@ -41,6 +41,20 @@ test.it("only configures lua-language-server if it is all there is", function()
 	env.set("PATH", before)
 end)
 
+test.it("tells agents how to check Lua, and not Teal", function()
+	const programs = project.write("agents", { ["codex" .. (jit.os == "Windows" and ".exe" or "")] = "" })
+	const before = env.var("PATH")
+	env.set("PATH", programs)
+	for language, isChecked in pairs({ lua = true, teal = false }) do
+		const dir = path.join(env.tmpdir(), "agent-" .. language)
+		scaffold(dir, { language = language, name = "game" })
+		const text = fs.read(path.join(dir, "AGENTS.md")) or ""
+		test.includes(text, 'require("game.player")')
+		test.equal(text:find("lde x lye check", 1, true) ~= nil, isChecked)
+	end
+	env.set("PATH", before)
+end)
+
 test.it("keeps what is there", function()
 	const dir = project.write("used", { ["src/main.lua"] = "", [".gitignore"] = "*.log", [".luarc.json"] = "own", ["inner/x"] = "" })
 	scaffold(dir)

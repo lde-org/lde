@@ -23,7 +23,7 @@ end
 return {
 	name = "remove",
 	usage = "lde remove <name>...",
-	description = "Remove a dependency from lde.json.",
+	description = "Remove a dependency from lde.json and the lockfile. The next install removes its files.",
 	arguments = "<name>  Dependency key to remove",
 	run = run,
 }

@@ -91,9 +91,9 @@ A build script can ask whether a flag is on with `build:feature(name)`. This is 
 local build = require("lde-build")
 
 if build:feature("unix") then
-	build:cc({ "cc", "-shared", "-fPIC", "src/posix.c", "-o", "mypackage/posix.so" })
+	build:cc({ "-shared", "-fPIC", "src/posix.c", "-o", "mypackage/posix.so" })
 elseif build:feature("windows") then
-	build:cc({ "cc", "-shared", "src/win32.c", "-o", "mypackage/win32.dll" })
+	build:cc({ "-shared", "src/win32.c", "-o", "mypackage/win32.dll" })
 end
 ```
 

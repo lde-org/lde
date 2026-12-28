@@ -33,6 +33,10 @@ At the moment, lde does not modify LuaJIT much beyond fixes for platforms like A
 > [!NOTE]
 > You can find our LuaJIT fork here: https://github.com/lde-org/luajit
 
+### Modules
+
+In a package, `require` only looks into its `target/`, where your code and that of your dependencies is. The directory you are in does not count, and neither do modules of a Lua on your system. So it is the same on every machine.
+
 ### Standard Library
 
 No standard library is shipped beyond what is provided during builds in `lde-build` or tests with `lde-test`.

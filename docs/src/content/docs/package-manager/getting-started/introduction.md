@@ -21,7 +21,7 @@ lde add <name>
 > [!TIP]
 > This supports luarocks packages as well, if you prefix `<name>` with `rocks:`, ie `rocks:luasocket`!
 
-This will automatically add a field to your `lde.json`'s `dependencies` field.
+This will automatically add a field to your `lde.json`'s `dependencies` field, and to the [lockfile](/docs/package-manager/features/lockfile). The next `lde run` or `lde test` installs it.
 
 ```json
 "dependencies": {
@@ -75,6 +75,16 @@ You can add dev dependencies by writing it to your `devDependencies` field inste
 
 ```sh
 lde add <name> --dev
+```
+
+### Features
+
+`lde add` turns on the features which a package has on by default. For others, or for an [optional dependency](/docs/package-manager/features/optional-dependencies), change `lde.json` by hand:
+
+```json
+"dependencies": {
+	"<name>": { "version": "^0.9.1", "features": ["openssl"] }
+}
 ```
 
 ## Removing a dependency

@@ -9,6 +9,7 @@ const console = require("lde-core.base.console")
 const progress = require("lde-core.base.progress")
 const verbosity = require("lde-core.base.verbosity")
 const errorsnippet = require("lde.util.errorsnippet")
+const moduleHint = require("lde.util.module-hint")
 
 --- A test which takes longer gets its time shown.
 const SLOW_MS = 100
@@ -46,6 +47,8 @@ local function printError(pkg, testDir, err, file)
 	if not errorsnippet.printError(pkg:getDir(), err, path.join(testDir, file)) then
 		print("    " .. err:gsub("\n", "\n    "))
 	end
+	const hint = moduleHint(err, pkg:getDir())
+	if hint then print("    " .. ansi.colorize("cyan", "hint") .. ": " .. hint) end
 end
 
 ---@private

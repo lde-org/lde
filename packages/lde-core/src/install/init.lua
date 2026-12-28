@@ -26,11 +26,14 @@ const install = {}
 ---@field hasChanged boolean
 ---@field isCached boolean # Nothing had to be looked at.
 
----@param entries table<string, unknown>
+--- Without the optional ones which no feature turns on.
+---@param nodes lde.install.Node[]
 ---@return integer
-local function count(entries)
+local function countWanted(nodes)
 	local total = 0
-	for _ in pairs(entries) do total += 1 end
+	for _, node in ipairs(nodes) do
+		if node.isWanted then total += 1 end
+	end
 	return total
 end
 
@@ -118,9 +121,9 @@ local function run(package, dependencies, enabled, options, isAddition)
 	writeLockfile(package, lockfile, graph.nodes)
 	target.write(package, graph.nodes, isAddition)
 	if graph:hasChanged() and not options?.isSilent then
-		console.status("Installed " .. console.count(#graph.nodes, "package"), format.duration(progress.now() - startedAt))
+		console.status("Installed " .. console.count(countWanted(graph.nodes), "package"), format.duration(progress.now() - startedAt))
 	end
-	return { count = #graph.nodes, hasChanged = graph:hasChanged(), isCached = false }
+	return { count = countWanted(graph.nodes), hasChanged = graph:hasChanged(), isCached = false }
 end
 
 --- Installs what the package needs to run, unless that is done already. Its own build script then knows which of its
@@ -134,7 +137,11 @@ function install.dependencies(package, options)
 	const enabled = features.enabledDependencies(definitions, defaults)
 	const declared = package:readConfig().dependencies or {}
 	if not options?.isLocked and target.isCurrent(package, declared, enabled) then
-		return { count = count(declared), hasChanged = false, isCached = true }
+		local count = 0
+		for alias, entry in pairs(declared) do
+			if not entry.optional or enabled[alias] then count += 1 end
+		end
+		return { count = count, hasChanged = false, isCached = true }
 	end
 	return run(package, package:getDependencies(), enabled, options, false)
 end
@@ -145,6 +152,26 @@ end
 ---@return lde.install.Result
 function install.devDependencies(package, options)
 	return run(package, package:getDevDependencies(), {}, options, true)
+end
+
+--- Brings the lockfile up to date with lde.json, and installs nothing.
+---@param package lde.Package
+function install.lock(package)
+	const definitions, defaults = features.of(package)
+	const requests = {
+		{ package:getDependencies(), features.enabledDependencies(definitions, defaults) },
+		{ package:getDevDependencies(), {} },
+	} ---@type [table<string, lde.Dependency>, table<string, true>][]
+	for _, request in ipairs(requests) do
+		const lockfile = openLockfile(package)
+		const graph = Graph.new(package, lockfile and lockfile:getDependencies() or {})
+		const isDone, err = pcall(graph.resolve, graph, request[1], request[2])
+		if not isDone then graph:abort() end
+		progress.clear()
+		if not isDone then error(err, 0) end
+		reportFailures(graph)
+		writeLockfile(package, lockfile, graph.nodes)
+	end
 end
 
 --- Installs something the package does not know about, like the program which runs its tests.

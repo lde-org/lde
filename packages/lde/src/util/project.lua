@@ -2,6 +2,7 @@
 const build = require("lde-core.build")
 const errors = require("lde-core.base.error")
 const install = require("lde-core.install")
+const packageAbove = require("lde.util.package-above")
 const Package = require("lde-core.package")
 
 const project = {}
@@ -10,7 +11,7 @@ const project = {}
 ---@return lde.Package
 function project.open()
 	const pkg, err = Package.open()
-	if not pkg then errors.raise(err) end ---@cast pkg -nil
+	if not pkg then errors.raise(err, { hint = packageAbove() }) end ---@cast pkg -nil
 	return pkg
 end
 

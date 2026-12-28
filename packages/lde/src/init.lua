@@ -45,6 +45,9 @@ local function start(words)
 	if chosen.luaArgs then return require("lde.cli.evaluate").interpreter(chosen.luaArgs) end
 	if chosen.code then return require("lde.cli.evaluate").code(chosen.code) end
 	if chosen.wantsSetup then return require("lde.cli.setup")() end
+	if chosen.wantsMingw and jit.os ~= "Windows" then
+		return require("lde-core.base.console").warning("--ensure-mingw is only for Windows: here, the compiler of the system is used")
+	end
 	if chosen.wantsMingw then return require("lde-core.native.mingw").ensureMingw(0) end
 	require("lde.cli.dispatch")(assert(args:pop()), args)
 end

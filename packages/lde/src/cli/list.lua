@@ -75,6 +75,9 @@ const ALIASES = { i = "install" } ---@type table<string, string>
 --- `init` cannot be the name of a module.
 const FILES = { init = "initialize" } ---@type table<string, string>
 
+--- What other tools have, and people look for.
+const ELSEWHERE = { build = "`lde run`, `lde test` and `lde compile` build what they need, and `lde sync` does only that." } ---@type table<string, string>
+
 const known = {} ---@type table<string, true>
 for _, group in ipairs(list.groups) do
 	for _, command in ipairs(group.commands) do known[command.name] = true end
@@ -107,7 +110,7 @@ function list.get(name)
 	const command = list.find(name)
 	if not command then
 		errors.raise("Unknown command '" .. name .. "'", {
-			hint = suggest(name, list.names()) or "Run `lde help` to see all commands.",
+			hint = ELSEWHERE[name] or suggest(name, list.names()) or "Run `lde help` to see all commands.",
 		})
 	end ---@cast command -nil
 	return command

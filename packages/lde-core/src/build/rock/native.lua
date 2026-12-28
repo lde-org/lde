@@ -12,8 +12,11 @@ const toolchain = require("lde-core.native.toolchain")
 const native = {}
 
 --- What LuaJIT would say about itself, for modules that ask before they include its header.
---- Lua 5.1 has `luaL_reg` as well, which old modules use.
-const VERSION_FLAGS = { "-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501", "-DluaL_reg=luaL_Reg" }
+--- The last three are in Lua 5.1 as well, and old modules use them.
+const VERSION_FLAGS = {
+	"-DLUAJIT_VERSION=LuaJIT 2.1.0-beta3", "-DLUA_VERSION_NUM=501",
+	"-DluaL_reg=luaL_Reg", "-DluaL_getn(L,i)=((int)lua_objlen(L,i))", "-DluaL_setn(L,i,n)=((void)0)",
+}
 
 --- A rock may bring a function of a newer Lua itself, which LuaJIT has as well. Its own comes first, and is taken.
 const OWN_FIRST = "-Wl,--allow-multiple-definition"
@@ -114,7 +117,7 @@ end
 ---@return table<string, lde.build.Pending> # By module.
 function native.start(rockContext)
 	-- LuaJIT looks for .so on macOS as well, and rocks rely on it.
-	const extension = jit.os == "Windows" and ".dll" or ".so"
+	const extension = rockContext.platform == "windows" and ".dll" or ".so"
 	const sourceDir = next(rockContext.rock.spec.external_dependencies or {}) == nil and rockContext.dir or nil
 	const jobs = {} ---@type table<string, lde.build.Pending>
 	for name, module in pairs(rockContext.rock.files.nativeModules) do

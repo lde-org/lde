@@ -121,6 +121,8 @@ function target.remember(package, nodes)
 		if node.isWanted then names[#names + 1] = node.alias .. "\n" end
 	end
 	fs.write(file, known .. table.concat(names))
+	-- The user may go back to the lde.json of the last good install, and that must not count as done.
+	fs.delete(path.join(package:getModulesDir(), INSTALLED_FILE))
 end
 
 --- Removes what the package does not need any more, or not for this target. It would become a part of each bundle.

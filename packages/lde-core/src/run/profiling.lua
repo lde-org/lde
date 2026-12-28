@@ -18,11 +18,13 @@ const profiling = {}
 ---@field memoryGraph string? # File for an HTML page of the memory over time.
 ---@field jit boolean? # Print which code could not be compiled, and why.
 
---- Programs run from target/<name>/, which is made of src/.
+--- Programs run from target/<name>/, which is made of src/. Those of other packages keep their name.
+local ownName = nil ---@type string?
+
 ---@param location string
 ---@return string
 local function shorten(location)
-	return (location:gsub("^target([/\\])[^/\\]+[/\\]", "src%1"))
+	return (location:gsub("^target([/\\])([^/\\]+)[/\\]", |separator, name| -> (name == ownName and "src" or name) .. separator))
 end
 
 ---@param site prof.AbortSite
@@ -80,6 +82,7 @@ end
 ---@return boolean ok
 ---@return unknown result # What the program returned, or the error.
 function profiling.run(state, source, chunkName, args, cwd, options)
+	ownName = chunkName:match("[/\\]target[/\\]([^/\\]+)[/\\]")
 	-- Before the session starts, so that the program's own bytecode is not counted.
 	const chunk, compileError = prof.compile(state, source, chunkName)
 	const session, startError = prof.start(state, {
@@ -92,15 +95,25 @@ function profiling.run(state, source, chunkName, args, cwd, options)
 	})
 	if not session then return false, "Failed to start the profiler: " .. (startError or "unknown error") end
 
+	local function finish()
+		const profile, stopError = session:stop()
+		if profile then
+			show(profile, chunkName:match("[^/\\]+$"), options)
+		else
+			console.warning("Failed to read the profile: " .. (stopError or "unknown error"))
+		end
+	end
+	-- Most tools end like this, and nothing after it would run.
+	const library = state:globals().os --[[@as { exit: fun(code: integer | boolean | nil) }]]
+	library.exit = function(code)
+		finish()
+		io.flush()
+		os.exit(code)
+	end
+
 	local isDone, result = false, compileError ---@type boolean, unknown
 	if chunk then isDone, result = pcall(chunk.eval, chunk, unpack(args)) end
-
-	const profile, stopError = session:stop()
-	if profile then
-		show(profile, chunkName:match("[^/\\]+$"), options)
-	else
-		console.warning("Failed to read the profile: " .. (stopError or "unknown error"))
-	end
+	finish()
 	return isDone, result
 end
 

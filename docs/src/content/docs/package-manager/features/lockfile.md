@@ -9,7 +9,7 @@ This is crucial to ensure your project works across machines when dependencies u
 
 ## `lde.lock`
 
-This file is generated upon installs and stores all information needed by lde to download all of your dependencies, including, but not limited to:
+This file is written by every install, and by `lde add`, `lde remove` and `lde update`. It stores all information needed by lde to download all of your dependencies, including, but not limited to:
 
 1. Whether a dependency is [optional](/docs/package-manager/features/optional-dependencies)
 2. The commit hash of a git dependency
@@ -23,7 +23,9 @@ If you change the dependencies in `lde.json`, or in that of a package you use by
 
 ### Updating
 
-You can update the lockfile by running an `lde sync`.
+`lde update` moves all dependencies to newer versions which `lde.json` allows, and those they have themselves, too. `lde update <name>` does it for one. Like `lde add`, it changes `lde.json` and `lde.lock` and installs nothing: the next `lde run`, `lde test` or `lde sync` does.
+
+After you changed `lde.json` by hand, `lde sync` brings the lockfile up to date.
 
 ### Should I commit `lde.lock`?
 

@@ -5,6 +5,7 @@ const findPackage = require("lde-core.package.find")
 const gitUrl = require("lde-core.fetch.git-url")
 const parseName = require("lde.util.package-name")
 const project = require("lde.util.project")
+const lock = require("lde.util.lock")
 const getSource = require("lde.commands.add.sources")
 
 ---@class lde.add.Options
@@ -112,13 +113,14 @@ local function run(args)
 			.. table.concat(names, ", "))
 	end
 	for _, name in ipairs(names) do add(name, options) end
+	lock(project.open())
 end
 
 ---@type lde.Command
 return {
 	name = "add",
 	usage = "lde add <name>[@<version>]... [--git <url> | --path <dir>]",
-	description = "Add a dependency to lde.json. Always use this instead of editing the manifest by hand, so the lockfile stays in sync.",
+	description = "Add a dependency to lde.json and the lockfile. The next `lde run`, `lde test` or `lde sync` installs it.",
 	arguments = "<name>  Dependency key; rocks:<name> adds a luarocks dep, and a git shorthand (gh:owner/repo or gh:<pkg>@owner/repo) adds a git dep",
 	options = {
 		{ name = "--dev", text = "Add to devDependencies" },

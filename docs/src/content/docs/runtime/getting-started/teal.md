@@ -71,7 +71,7 @@ We can add this as a [package script](/docs/general/features/package-scripts) fo
 ```jsonc
 {
 	"scripts": {
-		"check": "ldx rocks:tl check -I target src/init.tl src/greet.tl"
+		"check": "lde x rocks:tl check -I target src/init.tl src/greet.tl"
 	}
 }
 ```
@@ -87,5 +87,10 @@ lde check
 
 ## Quirks of type checking
 
+- `lde check` only looks at the files in the script. Add your other ones there, as in the example above.
+- There is no `string?`. Any type may be `nil`, and `if value then` or `value is string` narrows it.
+- Most packages are written in Lua, and `tl` says `no type information for required module`. Describe what you use of `json` in `types/json.d.tl`, and add `types` to `include_dir` in `tlconfig.lua`.
+- Annotations like `---@param` are for lye and lua-language-server. Teal does not read them.
+- `const` and other [additions of LuaJIT 3](/docs/runtime/getting-started/runtime) are for Lua files only.
 - Types do not update immediately, if you are getting unexpected errors, run `lde sync` and try again
 - The `tlconfig.lua` is only read by the tl compiler, not lde. Use it exclusively for type-checking configurations.

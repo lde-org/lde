@@ -70,9 +70,9 @@ Whether the named feature flag is enabled for this build. Use it to emit only th
 
 ```lua
 if build:feature("unix") then
-	build:cc({ "cc", "-shared", "-fPIC", "src/posix.c", "-o", "mypackage/posix.so" })
+	build:cc({ "-shared", "-fPIC", "src/posix.c", "-o", "mypackage/posix.so" })
 elseif build:feature("windows") then
-	build:cc({ "cc", "-shared", "src/win32.c", "-o", "mypackage/win32.dll" })
+	build:cc({ "-shared", "src/win32.c", "-o", "mypackage/win32.dll" })
 end
 ```
 
@@ -227,7 +227,7 @@ build:delete("generate.lua")
 
 ### `Build:cc(args: string[]) -> stdout: string, stderr: string`
 
-Runs the C compiler with `args` as its argument list, with the output directory as the working directory. Needs permission.
+Runs the C compiler with `args` as its argument list, with the output directory as the working directory. Needs permission. The name of the compiler is not one of them.
 
 ```lua
 local out = build.outDir

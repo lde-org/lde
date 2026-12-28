@@ -16,6 +16,8 @@ lde bundle
 > [!TIP]
 > You can also pass `--bytecode` to compile into a luajit bytecode file (smaller and faster to run). Note you will need to run the file with the same version of LuaJIT lde supports.
 
+All of `src/` and of your dependencies is in it, not only what the program loads, as Lua can `require` a name that it makes up while it runs. Tests are not.
+
 If you use native dependencies, lde bundle will still include them, hence, they are going to be system dependent. Use `--target` to cross compile your program for different platforms.
 
 ```sh

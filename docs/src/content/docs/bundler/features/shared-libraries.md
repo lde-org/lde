@@ -19,6 +19,8 @@ lde compile --shared
 lde compile --shared --target windows-x86-64 # works with cross compilation
 ```
 
+The file is called like your package: `mylib.so`, or `mylib-windows-x86-64.dll` for another target. `--outfile` chooses another name.
+
 ## Exporting functions
 
 Put a `---@export "C"` annotation directly above a `local function` to export it as a C symbol:
@@ -81,6 +83,14 @@ Only these types are allowed:
 | `void`                             | `void`               |                                                                          | return type only                       |
 
 A returned string stays valid until the next call of the same function.
+
+> [!WARNING]
+> `NULL` for a `ptr` is not `nil` and not false, unlike for a `string`. Compare after a cast, or your code reads from address 0:
+>
+> ```lua
+> local pixels = ffi.cast("uint8_t*", data)
+> if pixels == nil then return 0 end
+> ```
 
 ## Runtime behavior
 
