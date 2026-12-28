@@ -83,13 +83,12 @@ local function runPackage(pkg, request)
 	project.prepare(pkg)
 	const name = request.name
 	const isScript = name ~= nil and (pkg:readConfig().scripts or {})[name] ~= nil
+	if request.mode then return require("lde.commands.run.watch").package(pkg, request, isScript) end
 	if name and isScript then
-		if request.mode then require("lde.commands.run.watch").script(pkg, name, request) end
 		const isDone, err = require("lde-core.run.script").run(pkg, name, nil, request.args)
 		if not isDone then errors.raise(err) end
 		return
 	end
-	if request.mode then return require("lde.commands.run.watch").package(pkg, request) end
 	if name and not fs.exists(name) then
 		errors.raise("There is no script and no file named '" .. name .. "'", {
 			hint = "Scripts are in \"scripts\" of lde.json. Without a name the program itself runs.",
@@ -136,7 +135,7 @@ return {
 	arguments = "<script>  Entry point, script name, or path to a Lua file. Args after -- are passed to the script.",
 	options = {
 		{ name = "--hot", text = "Hot-reload: patch require() caches and re-run in the same state (exposes package.hot)" },
-		{ name = "--watch", text = "Re-run on file changes (fresh state each run)" },
+		{ name = "--watch", text = "Start the program again on file changes, also while it runs" },
 		{
 			name = "--target", value = "target", choices = { "web" },
 			text = "Only web: build the project for browsers and serve it on this machine. With --watch, open pages load again after a change",

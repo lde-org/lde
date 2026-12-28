@@ -22,6 +22,8 @@ lde run --watch myscript
 lde run --watch -- script args here
 ```
 
+Your program does not have to end for that. A web server, or anything else that goes on forever, is stopped and started again, together with everything it has started.
+
 > [!TIP]
 > Errors during a re-run are printed and the watcher keeps running, so a broken edit won't kill your session.
 

@@ -1,6 +1,9 @@
 const test = require("lde-test")
+const env = require("env")
 const fs = require("fs")
+const json = require("lde-core.base.json")
 const path = require("path")
+const process = require("process")
 const project = require("tests.lib.project")
 const session = require("tests.lib.session")
 const sleep = require("util.system").sleep
@@ -54,6 +57,54 @@ test.it("--watch starts with a new state", function()
 		replace(path.join(dir, "src", "part.lua"), "return 'two'")
 		waitFor(log, "two run 1")
 	end)
+end)
+
+--- Writes a line, and goes on until there is a file called stop. Not forever, should a test fail.
+const ENDLESS = [[
+	local function write(text) local log = assert(io.open("log.txt", "a")) log:write(text, "\n") log:close() end
+	write(require("%s.part") .. " with " .. tostring((...)))
+	local deadline = os.time() + 30
+	while os.time() < deadline do
+		local stop = io.open("stop")
+		if stop then stop:close() break end
+	end
+	write("ended")
+]]
+
+test.it("--watch restarts a program which does not end, also one of a script", function()
+	const dir, log = create("endless", { ["src/init.lua"] = ENDLESS:format("endless") })
+	const config = assert(json.read(path.join(dir, "lde.json")))
+	config.scripts = { serve = '"' .. assert(env.execPath()) .. '" run -- script' }
+	fs.write(path.join(dir, "lde.json"), json.encode(config))
+	for word, args in pairs({ word = { "run", "--watch", "--", "word" }, script = { "run", "--watch", "serve" } }) do
+		fs.delete(log)
+		fs.delete(path.join(dir, "stop"))
+		replace(path.join(dir, "src", "part.lua"), "return 'one'")
+		session(args, dir, function(waitFor)
+			waitFor(log, "one with " .. word)
+			replace(path.join(dir, "src", "part.lua"), "return 'two'")
+			waitFor(log, "two with " .. word)
+			fs.write(path.join(dir, "stop"), "")
+			waitFor(log, "ended")
+		end)
+		const expected = ("one with %s\ntwo with %s\nended\n"):format(word, word)
+		test.equal((assert(fs.read(log)):gsub("\r", "")), expected, "the first one was stopped")
+	end
+end)
+
+test.it("a program ends together with the lde which watches it", function()
+	const dir, log = create("orphan", { ["src/init.lua"] = ENDLESS:format("orphan") })
+	const child = assert(process.spawn(assert(env.execPath()), { "run", "--watch" }, { cwd = dir }))
+	for _ = 1, 1000 do
+		if fs.exists(log) then break end
+		sleep(10)
+	end
+	child:kill()
+	child:wait()
+	sleep(200)
+	fs.write(path.join(dir, "stop"), "")
+	sleep(300)
+	test.equal((assert(fs.read(log)):gsub("\r", "")), "one with nil\n", "nobody was there to see that it may stop")
 end)
 
 test.it("--hot leaves a loop which polls, with the JIT compiler on", function()

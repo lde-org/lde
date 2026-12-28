@@ -1,5 +1,5 @@
---- Runs a program again after each change of its files. With `isHot` that happens in the same Lua state, and only the
---- modules which have changed are loaded again.
+--- `lde run --hot`: runs a program again after each change of its files, in the same Lua state. Only the modules which have
+--- changed are loaded again.
 const format = require("tui.format")
 
 const Changes = require("lde-core.watch.changes")
@@ -9,7 +9,6 @@ const errors = require("lde-core.base.error")
 const progress = require("lde-core.base.progress")
 
 ---@class lde.WatchOptions
----@field isHot boolean
 ---@field createState fun(): lua.State, lua.Table, fun() # The state, its globals, and what to call at the end.
 ---@field entry string # Absolute path of the program.
 ---@field entryLabel string # What it is called when it is reloaded itself.
@@ -74,16 +73,15 @@ local function watch(options)
 		for _, file in ipairs(changes:take()) do files[#files + 1] = file end
 		const startedAt = progress.now()
 		-- After an error, modules may be loaded only halfway. C declarations cannot be made twice in one state.
-		const isFresh = not options.isHot or outcome == "error"
+		const isFresh = outcome == "error"
 		if not isRelevant(session, options, isFresh, files) then
 			files = {}
 			continue
 		end
 
 		console.clearScreen()
-		if not options.isHot then console.info("Restarting") end
 		if options.rebuild and not options.rebuild() then
-			if options.isHot then console.error("The reload failed after " .. formatTime(progress.now() - startedAt)) end
+			console.error("The reload failed after " .. formatTime(progress.now() - startedAt))
 			io.stdout:flush()
 			continue
 		end
@@ -97,7 +95,7 @@ local function watch(options)
 			session:notify()
 		end
 		files = {}
-		if options.isHot then console.success("Reloaded " .. names, formatTime(progress.now() - startedAt)) end
+		console.success("Reloaded " .. names, formatTime(progress.now() - startedAt))
 		outcome = runEntry(session, options)
 	end
 end

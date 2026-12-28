@@ -38,7 +38,6 @@ function Session.open(options, changes)
 	const state, _, cleanup = options.createState()
 	const session = setmetatable({ options = options, state = state, cleanup = cleanup, isRunning = false }, Session)
 	const host = { ---@type lde.watch.Host
-		isHot = options.isHot,
 		entryKey = toKey(options, options.entry),
 		exitMarker = EXIT_MARKER,
 		toKey = file -> toKey(options, file),

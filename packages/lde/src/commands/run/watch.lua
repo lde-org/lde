@@ -1,13 +1,16 @@
---- `lde run --watch` and `--hot`: runs again after each change, in a new Lua state or in the same one.
+--- `lde run --watch` and `--hot`: runs again after each change, as a new process or in the same Lua state.
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
 
 const build = require("lde-core.build")
+const consent = require("lde-core.base.consent")
 const console = require("lde-core.base.console")
+const dirs = require("lde-core.home.dirs")
 const errors = require("lde-core.base.error")
 const errorsnippet = require("lde.util.errorsnippet")
-const runWatched = require("lde-core.watch")
+const restart = require("lde-core.watch.restart")
+const runHot = require("lde-core.watch")
 
 const watch = {}
 
@@ -24,6 +27,27 @@ local function diagnose(state, request)
 	if request.profiling?.jit then require("lde-core.run.profiling").watchAborts(state) end
 end
 
+--- How lde runs the same without `--watch`.
+---@param request lde.run.Request
+---@return string[] args
+---@return table<string, string> variables
+local function describe(request)
+	const args = dirs.getDir() ~= dirs.getUserDir() and { "--tree", dirs.getDir(), "run" } or { "run" } ---@type string[]
+	if request.profiling?.jit then args[#args + 1] = "--jit" end
+	args[#args + 1] = request.name
+	args[#args + 1] = "--"
+	for _, arg in ipairs(request.args) do args[#args + 1] = arg end
+	return args, consent.isTrustingAll and { LDE_TRUST = "1" } or {}
+end
+
+---@param pkg lde.Package
+---@return boolean
+local function rebuild(pkg)
+	const isDone, err = pcall(build.run, pkg)
+	if not isDone then console.error("The build failed: " .. errors.message(err)) end
+	return isDone
+end
+
 ---@param name string
 ---@param request lde.run.Request
 function watch.file(name, request)
@@ -33,9 +57,16 @@ function watch.file(name, request)
 	const watchDirs = { { dir = cwd, recursive = true } }
 	const entryDir = path.dirname(entry)
 	if entryDir ~= cwd then watchDirs[2] = { dir = entryDir, recursive = false } end
+	if request.mode == "watch" then
+		const words, variables = describe(request)
+		-- The directory also has what the program writes itself, like a log, and it would run again forever.
+		restart({
+			args = words, variables = variables, dirs = watchDirs,
+			matters = file -> file:find("%.lua$") ~= nil or file:find("%.tl$") ~= nil,
+		})
+	end
 
-	runWatched({
-		isHot = request.mode == "hot",
+	runHot({
 		entry = entry,
 		entryLabel = path.basename(entry),
 		args = args,
@@ -47,27 +78,6 @@ function watch.file(name, request)
 			return state, globals, cleanup
 		end,
 	})
-end
-
---- A script is a process of its own, so there is no state to keep.
----@param pkg lde.Package
----@param name string
----@param request lde.run.Request
-function watch.script(pkg, name, request)
-	if request.mode == "hot" then
-		errors.raise(("--hot only applies to Lua entry points, not shell scripts ('%s')"):format(name))
-	end
-	const dir = pkg:getSrcDir()
-	const watcher = fs.watch(dir, function() end, { recursive = true })
-	if not watcher then errors.raise("Failed to watch: " .. dir) end ---@cast watcher -nil
-
-	console.info("Watching " .. console.path(dir))
-	while true do
-		const isDone, err = require("lde-core.run.script").run(pkg, name, nil, request.args)
-		if not isDone then console.error(err or "The script failed") end
-		watcher.wait()
-		console.info("Restarting")
-	end
 end
 
 --- The file of the program, as it is after the build.
@@ -86,28 +96,28 @@ end
 
 ---@param pkg lde.Package
 ---@param request lde.run.Request
-function watch.package(pkg, request)
-	const entry, srcDir = entryOf(pkg, request.name), pkg:getSrcDir()
-	const args = { [0] = entry, unpack(request.args) }
-
-	--- A broken build leaves the program as it is.
-	---@return boolean
-	local function rebuild()
-		const isDone, err = pcall(build.run, pkg)
-		if not isDone then console.error("The build failed: " .. errors.message(err)) end
-		return isDone
+---@param isScript boolean # Of lde.json.
+function watch.package(pkg, request, isScript)
+	const srcDir = pkg:getSrcDir()
+	const watchDirs = { { dir = srcDir, recursive = true } }
+	if request.mode == "watch" then
+		const words, variables = describe(request)
+		restart({ args = words, variables = variables, dirs = watchDirs, matters = || -> true, rebuild = || -> rebuild(pkg) })
+	elseif isScript then
+		errors.raise(("--hot only applies to Lua entry points, not shell scripts ('%s')"):format(request.name or ""))
 	end
 
-	runWatched({
-		isHot = request.mode == "hot",
+	const entry = entryOf(pkg, request.name)
+	const args = { [0] = entry, unpack(request.args) }
+	runHot({
 		entry = entry,
 		entryLabel = request.name and path.basename(entry) or pkg:getName(),
 		args = args,
-		watchDirs = { { dir = srcDir, recursive = true } },
+		watchDirs = watchDirs,
 		sourceDir = srcDir,
 		targetDir = pkg:getTargetDir(),
 		onError = err -> showError(err, { dir = pkg:getDir(), file = entry, pkg = pkg }),
-		rebuild = rebuild,
+		rebuild = || -> rebuild(pkg),
 		createState = function()
 			const state, globals, cleanup = require("lde-core.run.package").createState(pkg, { args = args, cwd = pkg:getDir() })
 			diagnose(state, request)

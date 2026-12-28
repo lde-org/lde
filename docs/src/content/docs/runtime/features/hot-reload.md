@@ -47,7 +47,7 @@ lde run --hot
 
 The difference between these two is simple.
 
-`--watch` re-runs your main entrypoint on *any* file changing, even a single helper file.
+`--watch` starts your program again as a new process on *any* file changing, even a single helper file. That also works for a program that blocks.
 `--hot` only replaces the changed modules.
 
 > [!NOTE]

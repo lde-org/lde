@@ -51,7 +51,13 @@ function Changes:take()
 	const all = || -> true
 	while not self:check(all) do sleep(POLL_MILLISECONDS) end
 	sleep(SETTLE_MILLISECONDS)
-	self:check(all)
+	return self:forget()
+end
+
+--- All changes until now are dealt with.
+---@return string[] files # What has changed.
+function Changes:forget()
+	self:check(|| -> true)
 	const files = {} ---@type string[]
 	for index, file in ipairs(self.files) do files[index], self.files[index] = file, nil end
 	return files
