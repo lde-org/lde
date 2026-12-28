@@ -34,7 +34,7 @@ print("Here's the output: ", socket)
 
 A library which you load with `ffi.load` is not found by `require`, so your code has to say where it is. In a project it is beside your module. In a compiled program there are no files, and lde puts it on `package.cpath`:
 
-```lua title="src/init.lua"
+```lua src/init.lua
 local ffi = require("ffi")
 
 local name = jit.os == "Windows" and "image.dll" or jit.os == "OSX" and "libimage.dylib" or "libimage.so"

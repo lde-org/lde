@@ -25,7 +25,7 @@ The file is called like your package: `mylib.so`, or `mylib-windows-x86-64.dll` 
 
 Put a `---@export "C"` annotation directly above a `local function` to export it as a C symbol:
 
-```lua title="src/init.lua"
+```lua src/init.lua
 ---@export "C" fn(a: u32, b: u32): u32
 local function add(a, b)
 	return a + b
