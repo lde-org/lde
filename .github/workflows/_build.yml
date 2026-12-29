@@ -120,6 +120,25 @@ jobs:
           arch: ${{ matrix.freebsd && matrix.vm_arch || '' }}
           dir: ${{ matrix.freebsd && github.workspace || '' }}
 
+      # The native libraries take most of the time: curl, libgit2 and mbedTLS. lde knows what each build was made
+      # from, so an old cache only means that something is built again. Releases are built from nothing.
+      - name: Choose the directory of lde
+        if: inputs.publish != 'release'
+        id: day
+        shell: bash
+        run: |
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "LDE_HOME=$GITHUB_WORKSPACE/.lde-home" >> "$GITHUB_ENV"
+      - name: Cache what lde has built
+        if: inputs.publish != 'release'
+        uses: actions/cache@v5
+        with:
+          path: .lde-home
+          key: lde-home-v1-${{ matrix.outfile }}-${{ hashFiles('packages/*/lde.json') }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            lde-home-v1-${{ matrix.outfile }}-${{ hashFiles('packages/*/lde.json') }}-
+            lde-home-v1-${{ matrix.outfile }}-
+
       - name: Build lde
         if: "!matrix.android && !matrix.musl && !matrix.freebsd"
         shell: bash
@@ -145,7 +164,7 @@ jobs:
           docker run --rm -w /workspace \
             -v "${{ github.workspace }}":/workspace \
             -v "$HOME/.lde/lde":/usr/local/bin/lde:ro \
-            -e CI -e OUTFILE -e RUN_TESTS -e LDE_RELEASE \
+            -e CI -e OUTFILE -e RUN_TESTS -e LDE_RELEASE ${LDE_HOME:+-e LDE_HOME=/workspace/.lde-home} \
             alpine:3.20 \
             sh -c '
               apk add --no-cache gcc clang musl-dev make cmake ninja curl tar git openssl-dev linux-headers libgcc &&
@@ -162,7 +181,7 @@ jobs:
         if: matrix.android
         uses: ./.github/actions/android-env
         with:
-          command: ${{ format('/workspace/lde --setup && /workspace/lde -C /workspace/packages/lde run -- compile --outfile /workspace/packages/lde/{0}', matrix.outfile) }}${{ inputs.run_tests && format(' && cd /workspace && /workspace/packages/lde/{0} test', matrix.outfile) || '' }}
+          command: ${{ inputs.publish != 'release' && 'export LDE_HOME=/workspace/.lde-home && ' || '' }}${{ format('/workspace/lde --setup && /workspace/lde -C /workspace/packages/lde run -- compile --outfile /workspace/packages/lde/{0}', matrix.outfile) }}${{ inputs.run_tests && format(' && cd /workspace && /workspace/packages/lde/{0} test', matrix.outfile) || '' }}
           release: ${{ inputs.publish == 'release' }}
 
       - name: Build and test lde (FreeBSD)
@@ -182,10 +201,16 @@ jobs:
               chmod +x lde
               ./lde -C packages/lde compile --outfile ${{ matrix.outfile }}
             else
+              export LDE_HOME="$PWD/.lde-home"
               chmod +x lde
               ./lde -C packages/lde run -- compile --outfile ${{ matrix.outfile }}
             fi
             ${{ inputs.run_tests && format('./packages/lde/{0} test', matrix.outfile) || 'true' }}
+
+      # Containers have users of their own.
+      - name: Let the cache read what was built
+        if: inputs.publish != 'release' && (matrix.musl || matrix.android)
+        run: sudo chmod -R a+rwX .lde-home
 
       - name: Package binary
         if: inputs.publish != 'none' && runner.os != 'Windows'
