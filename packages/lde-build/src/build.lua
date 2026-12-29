@@ -44,6 +44,7 @@ const LIBRARY_EXTENSIONS = jit.os == "Windows" and { "dll" } or jit.os == "OSX" 
 ---@field modulesDir string # Has the dependencies, by alias.
 ---@field usage lde.build.Usage # Gets what the script uses.
 ---@field wrap lde.build.wrap? # Locks in the programs which are started.
+---@field store lde.build.ObjectStore? # Has objects of earlier builds.
 ---@field variables table<string, string>? # For these programs, if they are not locked in.
 
 ---@class lde.build.Instance: lde.build.Files

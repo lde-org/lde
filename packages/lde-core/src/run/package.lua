@@ -2,7 +2,6 @@
 const ffi = require("ffi")
 const fs = require("fs")
 const path = require("path")
-const process = require("process")
 
 const lua = require("lde-core.run.lua-program")
 const isLuaProgram = require("lde-core.run.program")
@@ -64,7 +63,7 @@ local function runProcess(package, program, arguments, options)
 	const luaPath, luaCPath = run.getLuaPaths(package)
 	const variables = { LUA_PATH = luaPath, LUA_CPATH = luaCPath } ---@type table<string, string>
 	for name, value in pairs(options.env or {}) do variables[name] = value end
-	const exitCode, _, err = process.exec(program, arguments, {
+	const exitCode, _, err = require("process").exec(program, arguments, {
 		cwd = options.cwd or package:getDir(), env = variables, stdout = "inherit", stderr = "inherit",
 	})
 	if exitCode == 0 then return true end

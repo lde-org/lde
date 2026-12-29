@@ -18,9 +18,10 @@ end
 
 --- A fast hash, to notice changes. It protects from nobody: that is what `util.sha256` is for.
 ---@param content string
+---@param seed integer? # Another one gives a hash which has nothing to do with the first.
 ---@return string
-function util.hash(content)
-	return rapidhash.hex(content)
+function util.hash(content, seed)
+	return rapidhash.hex(content, seed)
 end
 
 --- Makes a value the first time it is asked for. Modules which take long to load are loaded like this.

@@ -2,12 +2,14 @@
 --- state of its own, which is made by the first file and then kept.
 const fs = require("fs")
 const path = require("path")
-const lua = require("lua-sys")
+const util = require("util")
 
 const errors = require("lde-core.base.error")
-const archive = require("lde-core.fetch.archive")
-const rocks = require("lde-core.fetch.rocks")
-const srcRock = require("lde-core.fetch.src-rock")
+
+-- `isSource` is asked at every start, and few projects have Teal.
+const getArchive = util.lazy(|| -> require("lde-core.fetch.archive"))
+const getRocks = util.lazy(|| -> require("lde-core.fetch.rocks"))
+const getSrcRock = util.lazy(|| -> require("lde-core.fetch.src-rock"))
 
 const teal = {}
 
@@ -31,9 +33,9 @@ local compile ---@type lua.Chunk?
 
 ---@return string dir # Where tl.lua is.
 local function fetchCompiler()
-	const url, arch, err = rocks.resolveSource("tl")
+	const url, arch, err = getRocks().resolveSource("tl")
 	if not url or arch ~= "src" then errors.raise("Failed to find the Teal compiler: " .. (err or "it has no source")) end
-	const dir, _, sourceError = srcRock.materialize((archive.getOrInitArchive(url)))
+	const dir, _, sourceError = getSrcRock().materialize((getArchive().getOrInitArchive(url)))
 	if not dir then errors.raise("Failed to unpack the Teal compiler: " .. (sourceError or "unknown error")) end
 	return dir
 end
@@ -43,7 +45,7 @@ end
 function teal.ensure()
 	if compile then return compile end
 	const dir = fetchCompiler()
-	const state = lua:lde():new()
+	const state = require("lua-sys"):lde():new()
 	const guest = (state:globals() --[[@as { package: { path: string, cpath: string } }]]).package
 	guest.path, guest.cpath = path.join(dir, "?.lua"), ""
 	compile = state:load(COMPILE, "@lde-teal")

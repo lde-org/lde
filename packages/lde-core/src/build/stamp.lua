@@ -1,6 +1,6 @@
 --- Remembers the files something was made from, to know whether it has to be made again.
 ---
---- A stamp is a text file: its version and key, the size, time and name of each file, an empty line, and the hash of
+--- A stamp is a text file: its version and key, the size, times and name of each file, an empty line, and the hash of
 --- each file. As long as nothing was touched, its first part is what a new stamp would begin with, so nothing is
 --- parsed and no file is read: this runs at every `lde run`.
 const buffer = require("string.buffer")
@@ -101,11 +101,16 @@ function stamp.check(file, key, root, names)
 	local hasRecent = false
 	for index, name in ipairs(names) do
 		const stat = fs.stat(root and path.join(root, name) or name)
-		local size, time = -1, 0
+		local size, time = -1, 0 ---@type number, number | string
 		if stat then
 			size, time = tonumber(stat.size) or 0, tonumber(stat.modifyTime) or 0
 			-- It may change again within the same second, which its time would not show.
-			if time >= startedAt then hasRecent, time = true, -1 end
+			if math.max(time, stat.changeTime or 0) >= startedAt then
+				hasRecent, time = true, -1
+			elseif stat.changeTime then
+				-- Another file may have been put there with the time and the size of the old one.
+				time = ("%d/%.6f"):format(time, stat.changeTime)
+			end
 		end
 		const state = size .. " " .. time
 		states[index] = state

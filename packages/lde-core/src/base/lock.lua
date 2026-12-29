@@ -3,7 +3,6 @@ const fs = require("fs")
 const path = require("path")
 
 const errors = require("lde-core.base.error")
-const progress = require("lde-core.base.progress")
 
 --- Most only take a moment, and nobody needs to know.
 const QUIET_SECONDS = 1
@@ -17,7 +16,7 @@ local function lock(dir)
 	const quick = fs.lock(dir, { timeout = QUIET_SECONDS })
 	if quick then return quick end
 
-	const activity = progress.start("Waiting for another lde", { info = path.basename(dir) })
+	const activity = require("lde-core.base.progress").start("Waiting for another lde", { info = path.basename(dir) })
 	const held, err = fs.lock(dir)
 	activity:finish()
 	if not held then errors.raise(err or "cannot lock " .. dir) end

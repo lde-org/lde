@@ -5,7 +5,6 @@ const util = require("util")
 
 const build = require("lde-core.build")
 const packages = require("lde-core.package")
-const rocks = require("lde-core.build.rock")
 const toolchain = require("lde-core.native.toolchain")
 const version = require("lde-core.base.version")
 
@@ -142,8 +141,8 @@ function target.removeOthers(package, nodes)
 			const place = path.join(package:getModulesDir(), alias)
 			if fs.islink(place) or fs.isfile(place) then
 				fs.delete(place)
-			elseif rocks.isRock(place) then
-				rocks.remove(place)
+			elseif require("lde-core.build.rock").isRock(place) then
+				require("lde-core.build.rock").remove(place)
 			else
 				fs.rmdir(place)
 			end

@@ -18,6 +18,7 @@ const origin = require("lde-core.build.origin")
 const packages = require("lde-core.package")
 const script = require("lde-core.build.script")
 const toolchain = require("lde-core.native.toolchain")
+const sha256 = require("util.sha256")
 const verbosity = require("lde-core.base.verbosity")
 
 const worker = {}
@@ -69,6 +70,16 @@ end
 ---@field modulesDir string
 ---@field dependencies table<string, string>
 ---@field readable table<string, string>
+---@field objectsDir string?
+
+--- A store for each place that packages come from. In one for all, a package could leave an object which another one takes.
+---@param package lde.Package
+---@param from lde.build.Origin?
+---@return string? # nil if it is not known.
+local function getObjectsDir(package, from)
+	const id = not from and "own:" .. (fs.realpath(package:getDir()) or package:getDir()) or from?.id
+	return id and path.join(dirs.getCacheDir(), "objects", dirs.sanitize(package:getName()) .. "-" .. sha256.sumhexa(id):sub(1, 32)) or nil
+end
 
 ---@param executable string
 ---@param package lde.Package
@@ -81,8 +92,10 @@ local function spawn(executable, package, dest, dependencies, modulesDir)
 	fs.mkdirAll(dest) -- A process cannot start in a directory that does not exist.
 	-- What it is locked in to has to exist by then, also if the compiler is only downloaded when it asks for it.
 	for _, dir in ipairs({ path.join(dirs.getUserDir(), "luajit"), dirs.getWasmDir() }) do fs.mkdirAll(dir) end
+	const from = origin.of(package)
 	const request = {
-		readable = script.getReadable(dependencies, modulesDir, origin.of(package) == nil),
+		objectsDir = getObjectsDir(package, from),
+		readable = script.getReadable(dependencies, modulesDir, from == nil),
 		features = package:getFeatures(), dependencies = dependencies, modulesDir = modulesDir,
 	}
 	const child, err = process.spawn(executable, { "__build-pkg", package:getDir(), dest, toolchain.getTargetKey() }, {
@@ -159,7 +172,7 @@ local function build(packageDir, outputDir, targetName, capture)
 	fs.write(log.pathFor(outputDir), "")
 	const isDone, err = script.run(package, {
 		outDir = outputDir, dependencies = request.dependencies, modulesDir = request.modulesDir,
-		readable = request.readable, capture = capture, executable = env.execPath(), ask = channel.ask,
+		readable = request.readable, objectsDir = request.objectsDir, capture = capture, executable = env.execPath(), ask = channel.ask,
 	})
 	if not isDone then error(err or "build failed", 0) end
 end

@@ -2,20 +2,21 @@
 const env = require("env")
 const fs = require("fs")
 const path = require("path")
-const process = require("process")
 const util = require("util")
 
 const errors = require("lde-core.base.error")
 const dirs = require("lde-core.home.dirs")
-const mingw = require("lde-core.native.mingw")
 const ownCompiler = require("lde-core.native.own-compiler")
-const wasmcc = require("lde-core.native.wasmcc")
 
 -- It loads `sea`, which most commands do not need.
 const getBuilder = util.lazy(|| -> require("lde-core.native.builder"))
 
-const hasClang = util.lazy(|| -> process.exec("clang", { "--version" }) == 0)
-const hasGcc = util.lazy(|| -> process.exec("gcc", { "--version" }) == 0)
+-- `compiler.describe` is asked at every start. The rest is only for builds.
+const getMingw = util.lazy(|| -> require("lde-core.native.mingw"))
+const getWasmcc = util.lazy(|| -> require("lde-core.native.wasmcc"))
+
+const hasClang = util.lazy(|| -> require("process").exec("clang", { "--version" }) == 0)
+const hasGcc = util.lazy(|| -> require("process").exec("gcc", { "--version" }) == 0)
 
 --- A program of the compiler that lde brings for Windows.
 ---@param name string
@@ -82,7 +83,7 @@ const android = {
 ---@type lde.toolchain.Compiler
 const web = {
 	-- It may not be there yet. Most web apps have no C code, so it is only installed right before it is used.
-	find = || -> wasmcc.getClang(),
+	find = || -> getWasmcc().getClang(),
 	-- LuaJIT for the web comes with the C library, and with a file that says how to use it.
 	getFlag = function(target)
 		return "--config=" .. path.join(getBuilder().getLuajitDir(target), "clang.cfg")
@@ -121,7 +122,7 @@ end
 --- For what surely needs a compiler: gets one if this machine has none, and keeps the one of lde up to date.
 function compiler.ensure()
 	if jit.os ~= "Windows" or ownCompiler.find() then return end
-	if mingw.isInstalled() or not findClang() and not hasGcc() then mingw.ensureMingw() end
+	if getMingw().isInstalled() or not findClang() and not hasGcc() then getMingw().ensureMingw() end
 end
 
 ---@param target sea.Target?

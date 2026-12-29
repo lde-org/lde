@@ -1,5 +1,25 @@
 --- The program `lde`. `--version` and running something have to start quickly, so everything here is loaded when
 --- it is needed.
+
+-- What is loaded now stays, so looking for garbage would find none. After a collection the next one comes at a multiple of
+-- what there is, which are 40 KB now: with this it comes at 1.6 MB, and most commands are over before that.
+collectgarbage("setpause", 4000)
+collectgarbage()
+collectgarbage("setpause", 200)
+
+--- All of lde is in the program, or in the places its launcher has set. A file in the directory it is started in must
+--- never become a part of it: that may be a repository which nobody has looked at yet.
+---@param searchPath string
+---@return string
+local function withoutCurrentDirectory(searchPath)
+	const places = {} ---@type string[]
+	for place in searchPath:gmatch("[^;]+") do
+		if place:sub(1, 1) ~= "." then places[#places + 1] = place end
+	end
+	return table.concat(places, ";")
+end
+package.path, package.cpath = withoutCurrentDirectory(package.path), withoutCurrentDirectory(package.cpath)
+
 const clap = require("clap")
 const options = require("lde.cli.options")
 

@@ -19,7 +19,7 @@ const VERSION = "1"
 ---@return string
 local function getKey(options)
 	const parts = { VERSION, compiler.describe(options.compiler), path.basename(options.output) } ---@type string[]
-	for _, list in ipairs({ options.compile, options.sources, options.getLinkArguments({}, "") }) do
+	for _, list in ipairs({ options.compile, options.sources, assert(options.getLinkArguments)({}, "") }) do
 		parts[#parts + 1] = table.concat(list, "\n")
 	end
 	return util.hash(table.concat(parts, "\n\n"))

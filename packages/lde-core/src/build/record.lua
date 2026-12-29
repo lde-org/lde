@@ -138,7 +138,7 @@ function record.write(dir, used, variables, usesCompiler, others, startedAt)
 	fs.write(path.join(dir, FILE), table.concat(lines, "\n") .. "\n")
 
 	const files = checkFiles(dir, read(dir))
-	for time in files.text:gmatch("\n%-?%d+ (%-?%d+) ") do
+	for time in files.text:gmatch("\n%-?%d+ (%-?%d+)[^ \n]* ") do
 		if (tonumber(time) or 0) > startedAt then return false end
 	end
 	stamp.write(files)

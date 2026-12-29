@@ -2,6 +2,7 @@
 const fs = require("fs")
 const env = require("env")
 const path = require("path")
+const process = require("process")
 
 const json = require("lde-core.base.json")
 const packages = require("lde-core.package")
@@ -20,6 +21,13 @@ function project.write(name, files)
 		assert(fs.write(target, type(content) == "string" and content or json.encode(content)))
 	end
 	return dir
+end
+
+--- Sets when a file was changed. BusyBox and Android only know this way to write a time.
+---@param file string
+---@param time integer # In seconds.
+function project.setTime(file, time)
+	assert(process.exec("touch", { "-t", os.date("%Y%m%d%H%M.%S", time) --[[@as string]], file }) == 0, "touch failed")
 end
 
 --- A package with an lde.json, and a src/init.lua if `files` has none.

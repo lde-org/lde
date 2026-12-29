@@ -84,10 +84,12 @@ local function readNinja(buildDir, library)
 	const content = fs.read(path.join(buildDir, "build.ninja")) or ""
 	local found, current ---@type lde.staticlib.Info?, lde.staticlib.Info?
 	for line in content:gmatch("[^\r\n]+") do
-		const output, inputs = line:match("^build ([^ :]+).-:%s*%S+%s+(.*)$")
+		-- Most lines are something else, and there are many.
+		local output, inputs = nil, "" ---@type string?, string?
+		if line:sub(1, 6) == "build " then output, inputs = line:match("^build ([^ :]+).-:%s*%S+%s+(.*)$") end
 		if output and isSameLibrary(library, path.basename(output)) then
 			current = { objects = {}, libs = {} }
-			for token in inputs:gmatch("%S+") do
+			for token in (inputs or ""):gmatch("%S+") do
 				if matchesAny(token, OBJECT_FILES) then addArguments(current, buildDir, token) end
 			end
 			if #current.objects > 0 then found = current end
