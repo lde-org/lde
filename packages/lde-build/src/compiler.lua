@@ -257,7 +257,7 @@ function compiler.run(options, args)
 	depfile.noteArguments(options.usage, args, options.outDir)
 	const webLinker = options.ensureWasm and options.ensureWasm() or nil
 	const all = complete(options, args, webLinker ~= nil)
-	const processOptions = {
+	const processOptions = { ---@type process.Options
 		cwd = options.outDir, env = getVariables(options.compiler), stdout = "pipe", stderr = "pipe",
 	}
 	const sorted = arguments.sort(all)
