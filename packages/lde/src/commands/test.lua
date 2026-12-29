@@ -68,8 +68,8 @@ local function run(args)
 	---@type lde.testing.Request
 	const request = {
 		filters = filters,
-		-- With --verbose everything is shown when it happens, so only one thing may.
-		jobs = verbosity.isVerbose and 1 or jobs or defaultJobs(),
+		-- With --verbose everything is shown when it happens, which takes a single process.
+		jobs = not verbosity.isVerbose and (jobs or defaultJobs()) or nil,
 		hasCoverage = hasCoverage,
 		coverageFile = coverageFile,
 	}
@@ -97,7 +97,7 @@ return {
 		},
 		{
 			name = "--jobs", value = "n",
-			text = "Test files (and packages) to run at once (default: one per CPU, max 8; 1 disables)",
+			text = "Test files (and packages) to run at once (default: one per CPU, max 8)",
 		},
 	},
 	run = run,

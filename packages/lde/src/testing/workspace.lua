@@ -15,7 +15,7 @@ const runTests = require("lde-core.testing")
 --- What the user asked for.
 ---@class lde.testing.Request
 ---@field filters string[]
----@field jobs integer
+---@field jobs integer? # Without it, everything runs in this process.
 ---@field hasCoverage boolean
 ---@field coverageFile string?
 
@@ -35,11 +35,13 @@ end
 --- Each package in a process of its own, which then runs several files at once.
 ---@param packages lde.Package[]
 ---@param request lde.testing.Request
+---@param jobs integer
 ---@param report lde.testing.Report
 ---@param onResults lde.testing.onResults
-local function runParallel(packages, request, report, onResults)
-	const workers = math.min(#packages, math.max(2, math.floor(request.jobs / 4)))
-	const jobsEach = math.max(1, math.floor(request.jobs / workers))
+local function runParallel(packages, request, jobs, report, onResults)
+	const workers = math.min(#packages, math.max(2, math.floor(jobs / 4)))
+	-- Most packages are done soon, and the one that is left should not be held back by them.
+	const jobsEach = math.max(1, jobs - workers + 1)
 	local finished = 0
 	report:running("Testing", 0, #packages)
 
@@ -75,7 +77,7 @@ local function runOneByOne(packages, request, onResults)
 	const root = env.cwd()
 	for _, pkg in ipairs(packages) do
 		env.chdir(pkg:getDir())
-		const results = runTests(pkg, nil, request.filters, { hasCoverage = request.hasCoverage })
+		const results = runTests(pkg, nil, request.filters, { jobs = request.jobs, hasCoverage = request.hasCoverage })
 		env.chdir(root)
 		onResults(pkg, results)
 	end
@@ -112,8 +114,9 @@ local function runWorkspace(request)
 	end
 
 	request.filters = resolveFilters(request.filters)
-	if request.jobs > 1 and #packages > 1 then
-		runParallel(packages, request, report, onResults)
+	const jobs = request.jobs
+	if jobs and jobs > 1 and #packages > 1 then
+		runParallel(packages, request, jobs, report, onResults)
 	else
 		runOneByOne(packages, request, onResults)
 	end
