@@ -65,21 +65,40 @@ local function fetch(name, dir)
 	return first and first.type == "dir" and path.join(unpacked, first.name) or unpacked
 end
 
+--- Moves what is in a directory into another one. `bin` comes last: once the compiler is there, others use it.
+---@param from string
+---@param to string
+---@return boolean
+local function moveContents(from, to)
+	const names = {} ---@type string[]
+	for entry in fs.readdir(from) or || -> nil do names[#names + 1] = entry.name end
+	table.sort(names, |a, b| -> a ~= "bin" and (b == "bin" or a < b))
+	for _, name in ipairs(names) do
+		if not fs.move(path.join(from, name), path.join(to, name)) then return false end
+	end
+	return true
+end
+
+--- The directory itself stays. A build may be locked in already, and Linux knows what it allows by the directory, not by
+--- its name.
 ---@param toolchain lde.toolchain.Download
 local function replace(toolchain)
 	const temporary = toolchain.dir .. "-tmp-" .. uniqueSuffix()
 	const isDone, err = pcall(function()
-		fs.mkdirAll(temporary)
+		const old = path.join(temporary, "old")
+		fs.mkdirAll(old)
 		const fingerprint = freshness.getFingerprint(BASE_URL .. toolchain.name .. EXTENSION)
 		const unpacked = fetch(toolchain.name, temporary)
 		freshness.remember(path.join(unpacked, RELEASE_FILE), fingerprint)
+		fs.mkdirAll(toolchain.dir)
 		-- What was there before stays until the new one is complete. Windows does not move it while it is used.
-		const old = path.join(temporary, "old")
-		if fs.exists(toolchain.dir) and not fs.move(toolchain.dir, old) then
+		if not moveContents(toolchain.dir, old) then
+			moveContents(old, toolchain.dir)
 			errors.raise("Failed to update the compiler: " .. toolchain.dir .. " is in use")
 		end
-		if not fs.move(unpacked, toolchain.dir) then
-			fs.move(old, toolchain.dir)
+		if not moveContents(unpacked, toolchain.dir) then
+			moveContents(toolchain.dir, unpacked)
+			moveContents(old, toolchain.dir)
 			errors.raise("Failed to install toolchain: could not move it to " .. toolchain.dir)
 		end
 	end)
