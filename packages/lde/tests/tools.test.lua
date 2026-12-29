@@ -147,9 +147,49 @@ test.it("tests all packages of a directory, but none which are data of a test", 
 		const output = lde(root, { "test", "--jobs", jobs })
 		test.includes(output, "✓ 3 passed, 2 skipped in 2 packages")
 	end
+	for _, jobs in ipairs({ "0", "-1", "1.5", "many" }) do
+		const refused = cli({ "test", "--jobs=" .. jobs }, root)
+		test.falsy(refused.isDone)
+		test.includes(refused.output, "--jobs takes a whole number from 1 on")
+	end
 	const result = cli({ "test" }, project.write("nothing", { ["file"] = "" }))
 	test.falsy(result.isDone)
 	test.includes(result.output, "No packages with tests found")
+end)
+
+test.it("never tests more files at once than --jobs says, over all packages", function()
+	const root = project.write("crowd", { ["running/file"] = "", ["seen/file"] = "" })
+	-- Each file says that it runs, waits, and counts who else does.
+	const code = [[
+		local root, own, names = %q, %q, { "a1", "a2", "a3", "a4", "b1", "b2", "b3", "b4" }
+		require("lde-test").it("counts", function()
+			io.open(root .. "/running/" .. own, "w"):close()
+			local count, deadline = 0, os.clock() + 0.15
+			while os.clock() < deadline do end
+			for _, name in ipairs(names) do
+				local file = io.open(root .. "/running/" .. name)
+				if file then file:close() count = count + 1 end
+			end
+			os.remove(root .. "/running/" .. own)
+			local file = io.open(root .. "/seen/" .. own, "w")
+			file:write(count)
+			file:close()
+		end)
+	]]
+	for _, name in ipairs({ "a", "b" }) do
+		const files = {} ---@type table<string, string>
+		for index = 1, 4 do
+			files["tests/" .. index .. ".test.lua"] = code:format((root:gsub("\\", "/")), name .. index)
+		end
+		project.create("crowd/" .. name, { name = name }, files)
+	end
+	test.includes(lde(root, { "test", "--jobs", "3" }), "8 passed")
+	local most = 0
+	for _, name in ipairs({ "a", "b" }) do
+		for index = 1, 4 do most = math.max(most, tonumber(fs.read(path.join(root, "seen", name .. index))) or 0) end
+	end
+	test.truthy(most <= 3, "there were " .. most .. " at once")
+	test.truthy(most >= 2, "they run in parallel")
 end)
 
 test.it("syncs all packages of a directory, also if one of them fails", function()
