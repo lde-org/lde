@@ -13,3 +13,4 @@ tools/fuzz/.fuzz
 .scratch
 .check*
 .lye
+.lde-home

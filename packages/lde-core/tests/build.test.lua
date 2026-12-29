@@ -119,12 +119,6 @@ test.it("a build.lua can compile, run commands, handle files, and use its depend
 	test.equal(fs.read(path.join(package:getTargetDir(), "made.txt")), "world")
 end)
 
---- Waits for the next second, as times are not more exact than that, and a change within one looks like none.
-local function nextSecond()
-	const now = os.time()
-	while os.time() == now do require("util.system").sleep(20) end
-end
-
 test.it("whatever a build.lua has used makes it run again, and nothing else does", function()
 	project.create("user-of", {}, { ["src/init.lua"] = "return 1" })
 	const package, dir, countRuns = createScripted("tracked", [[
@@ -148,7 +142,6 @@ test.it("whatever a build.lua has used makes it run again, and nothing else does
 	---@param change fun()
 	---@param isNeeded boolean
 	local function check(what, change, isNeeded)
-		nextSecond()
 		change()
 		test.equal(build.isStale(package, target), isNeeded, what)
 		build.run(package)
@@ -244,7 +237,6 @@ end)
 test.it("a command may read anything, so all of the package counts", function()
 	const package, dir, countRuns = createScripted("commanding", "build:sh('echo')", {}, { ["far/away/file.txt"] = "1" })
 	build.run(package)
-	nextSecond()
 	fs.write(path.join(dir, "far", "away", "file.txt"), "2")
 	build.run(package)
 	build.run(package)
@@ -257,7 +249,6 @@ test.it("a build which uses the commit runs again after the next one", function(
 	const first = repository(dir)
 	build.run(package)
 	test.equal(fs.read(path.join(package:getTargetDir(), "commit.txt")), first)
-	nextSecond()
 	fs.write(path.join(dir, "other.txt"), "")
 	const second = repository(dir)
 	build.run(package)

@@ -158,8 +158,15 @@ test.skipIf(not isPossible)("a file outside of the build which is as new as the 
 	const build = create("fresh", { ["main.c"] = '#include "../fresh-outside.h"\nint main(void) { return 0; }\n' })
 	const outside = path.join(path.dirname(build.dir), "fresh-outside.h")
 	fs.write(outside, "")
-	build.compile()
-	test.equal(build.compile(), 1, "it may have been saved while the compiler ran")
+	const now, clock = os.time(), os.time
+	os.time = || -> now
+	-- In the second in which the compiler starts, and later.
+	for _, time in ipairs({ now, now + 60 }) do
+		project.setTime(outside, time)
+		build.compile()
+		test.equal(build.compile(), 1, "it may have been saved while the compiler ran")
+	end
+	os.time = clock
 	project.setTime(outside, os.time() - 60)
 	build.compile()
 	test.equal(build.compile(), 0)

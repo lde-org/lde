@@ -24,7 +24,7 @@ const verbosity = require("lde-core.base.verbosity")
 ---@field onTick (fun())? # Again and again while lde waits for other processes.
 
 ---@class lde.TestOptions
----@field jobs integer? # How many files at once, 1 by default.
+---@field jobs integer? # How many files at once, each in a process of its own. Without it, all run in this one.
 ---@field hasCoverage boolean?
 
 --- A file that could not run counts as a failed test.
@@ -72,7 +72,7 @@ end
 ---@param options lde.TestOptions?
 ---@return lde.TestResults
 local function runTests(package, reporter, filters, options)
-	const jobs, hasCoverage = options?.jobs or 1, options?.hasCoverage == true
+	const jobs, hasCoverage = options?.jobs, options?.hasCoverage == true
 	verbosity.quietly(function()
 		install.dependencies(package)
 		install.devDependencies(package)
@@ -90,8 +90,9 @@ local function runTests(package, reporter, filters, options)
 	const testsDir = testFiles.expose(package)
 	const names = testFiles.select(package, testsDir, filters or {})
 	const coverage = hasCoverage and Coverage.ofPackage(package) or nil
-	const run = { jobs = jobs, coverage = coverage, reporter = reporter } ---@type lde.testing.ShardOptions
-	if jobs > 1 and #names > 1 then
+	const run = { jobs = jobs or 1, coverage = coverage, reporter = reporter } ---@type lde.testing.ShardOptions
+	-- Also with one job: what a file sets in the environment is not there for the next.
+	if jobs and #names > 1 then
 		return summarize(require("lde-core.testing.shards")(testsDir, names, run), coverage)
 	end
 	return summarize(runHere(package, testsDir, names, run), coverage)

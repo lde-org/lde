@@ -47,11 +47,20 @@ local function testPackage(pkg, request)
 	if results.failures > 0 then os.exit(1) end
 end
 
+---@param value string?
+---@return integer?
+local function readJobs(value)
+	if not value then return nil end
+	const jobs = tonumber(value)
+	if not jobs or jobs < 1 or jobs % 1 ~= 0 then errors.raise("--jobs takes a whole number from 1 on, not '" .. value .. "'") end
+	return jobs
+end
+
 ---@param args clap.Args
 local function run(args)
 	const isWatched = args:flag("watch")
 	const shardFile, shardResults, resultsFile = args:option("shard-file"), args:option("shard-results"), args:option("results")
-	const jobs = tonumber(args:option("jobs") or "") or nil
+	const jobs = readJobs(args:option("jobs"))
 	const coverageFile = args:option("json") or args:flag("json") and "coverage.json" or nil
 	const hasCoverage = args:flag("coverage") or coverageFile ~= nil
 	args:flag("") -- `--`
@@ -68,8 +77,8 @@ local function run(args)
 	---@type lde.testing.Request
 	const request = {
 		filters = filters,
-		-- With --verbose everything is shown when it happens, so only one thing may.
-		jobs = verbosity.isVerbose and 1 or jobs or defaultJobs(),
+		-- With --verbose everything is shown when it happens, which takes a single process.
+		jobs = not verbosity.isVerbose and (jobs or defaultJobs()) or nil,
 		hasCoverage = hasCoverage,
 		coverageFile = coverageFile,
 	}
@@ -97,7 +106,7 @@ return {
 		},
 		{
 			name = "--jobs", value = "n",
-			text = "Test files (and packages) to run at once (default: one per CPU, max 8; 1 disables)",
+			text = "Test files (and packages) to run at once (default: one per CPU, max 8)",
 		},
 	},
 	run = run,

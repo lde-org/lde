@@ -26,9 +26,8 @@ test.it("finds the lines with code", function()
 end)
 
 ---@param name string
----@param jobs integer
 ---@return lde.TestResults
-local function run(name, jobs)
+local function run(name)
 	const package = project.create(name, {}, {
 		["src/init.lua"] = "local m = {}\nfunction m.a()\n	return 1\nend\nfunction m.b()\n	return 2\nend\nfunction m.c()\n	return 3\nend\nreturn m\n",
 		["src/unused.lua"] = "return 1\n",
@@ -38,11 +37,11 @@ local function run(name, jobs)
 		["tests/data/not-a-test.lua"] = "error('must not run')",
 	})
 	install.dependencies(package)
-	return runTests(package, nil, {}, { jobs = jobs, hasCoverage = true })
+	return runTests(package, nil, {}, { hasCoverage = true })
 end
 
 test.it("counts what passed, failed and was skipped, and the lines which ran", function()
-	const results = run("counted", 1)
+	const results = run("counted")
 	test.equal(results.total, 3)
 	test.equal(results.failures, 2)
 	test.equal(results.skipped, 1)
@@ -92,4 +91,13 @@ test.it("test.lua of a rock runs without being named", function()
 	test.includes(runRock("rock-table", [[test = { type = "command", command = {} }]], {}).error or "", "'test.command' in the rockspec is not a string")
 	test.includes(runRock("rock-none", "", {}).error or "", "rock-none has no tests")
 	test.includes(runRock("rock-missing", [[test = { type = "command", script = "gone.lua" }]], {}).error or "", "does not exist")
+end)
+
+test.it("what one file sets in the environment is not there for the next, also with one job", function()
+	const code = "local t = require('lde-test') t.it('is alone', function() local env = require('env') t.equal(env.var('LDE_TEST_LEFT'), nil) env.set('LDE_TEST_LEFT', '1') end)"
+	const package = project.create("alone", {}, { ["tests/a.test.lua"] = code, ["tests/b.test.lua"] = code })
+	install.dependencies(package)
+	const results = runTests(package, nil, {}, { jobs = 1 })
+	test.equal(results.total, 2)
+	test.equal(results.failures, 0)
 end)

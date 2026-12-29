@@ -33,6 +33,14 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Layers
         run: lde -C tools/layers run
+      # The builds of _build.yml fill it.
+      - name: Choose the directory of lde
+        run: echo "LDE_HOME=$GITHUB_WORKSPACE/.lde-home" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        with:
+          path: .lde-home
+          key: lde-home-v1-lde-linux-x86-64-${{ hashFiles('packages/*/lde.json') }}-
+          restore-keys: lde-home-v1-lde-linux-x86-64-
       # lye reads the types of dependencies from target/.
       - name: Install dependencies
         run: for package in packages/*/ tools/{benchmarks,crater,fuzz,harness,layers,luarocks-suite}/; do lde -C "$package" sync; done
