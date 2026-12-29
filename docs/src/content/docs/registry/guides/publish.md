@@ -46,7 +46,7 @@ What happens next depends on the package:
 - **You do not own it:** `lde publish` stops before opening a pull request.
 
 Use `lde publish --dry-run` to print the authorization check and the generated
-portfile without pushing anything.
+portfile without pushing anything. It needs no login, but the authorization check says more with one.
 
 ## Updating packages
 

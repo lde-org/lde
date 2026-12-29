@@ -3,6 +3,7 @@ const fs = require("fs")
 const path = require("path")
 
 const build = require("lde-core.build")
+const hasSpecs = require("lde-core.testing.external.specs")
 const install = require("lde-core.install")
 const Coverage = require("lde-core.testing.coverage")
 const runFile = require("lde-core.testing.file")
@@ -77,10 +78,12 @@ local function runTests(package, reporter, filters, options)
 		install.devDependencies(package)
 		build.run(package)
 	end)
-	if package.rock then return require("lde-core.testing.external")(package, filters or {}, hasCoverage) end
-
 	const testDir = package:getTestDir()
-	if not fs.exists(testDir) then
+	const hasOwnTests = not package.rock and fs.exists(testDir)
+	if package.rock or not hasOwnTests and hasSpecs(package:getDir()) then
+		return require("lde-core.testing.external")(package, filters or {}, hasCoverage)
+	end
+	if not hasOwnTests then
 		return { files = {}, total = 0, failures = 0, skipped = 0, error = "No tests directory found in package: " .. testDir }
 	end
 

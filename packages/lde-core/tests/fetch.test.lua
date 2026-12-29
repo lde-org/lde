@@ -141,6 +141,12 @@ test.it("a cache directory is only used when all of it was written", function()
 	-- Older versions made clones which may have the wrong files.
 	const clone = project.write("old-clone", { [".git/HEAD"] = "", [".lde-complete"] = "" })
 	test.falsy(cache.isComplete(clone))
+	-- And some have nothing else in them.
+	const empty = project.write("old-empty", { [".lde-complete"] = "" })
+	test.falsy(cache.isComplete(empty))
+	test.falsy(cache.create(empty, || -> true), "nothing was written")
+	test.truthy(cache.create(empty, |staged| -> fs.write(path.join(staged, "all"), "x")))
+	test.truthy(cache.isComplete(empty))
 end)
 
 test.it("knows the addresses of repositories", function()

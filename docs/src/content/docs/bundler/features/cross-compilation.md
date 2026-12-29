@@ -37,6 +37,19 @@ This is desirable when you don't care about running the binary and want fast bui
 > [!NOTE]
 > You will likely require some additional setup or dependencies on your system such as Windows libraries when targeting that platform.
 
+## Windows from Linux
+
+Get [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases), which has everything in one archive (the one with `ucrt-ubuntu` in its name works on other distributions, too), and tell lde about it:
+
+```sh
+export CC_windows_x86_64=/path/to/llvm-mingw/bin/x86_64-w64-mingw32-clang
+lde compile --target windows-x86-64
+```
+
+C code of your dependencies, also that of rocks, is compiled for Windows with it as well.
+
+The packages of your system may do, too. If you see `cannot find -lgcc` or `-lgcc_eh`, its MinGW is not complete: on Fedora, `mingw64-gcc` is missing.
+
 ## Android APK
 
 `android-aarch64-apk` and `android-x86-64-apk` package the program as a

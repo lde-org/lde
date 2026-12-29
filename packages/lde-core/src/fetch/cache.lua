@@ -9,7 +9,8 @@ const system = require("util.system")
 
 const MARKER = ".lde-complete"
 
---- Older versions of lde wrote no version. Their clones may have the files of another commit.
+--- Older versions of lde wrote no version. Their clones may have the files of another commit, and some directories have
+--- nothing but the marker.
 const VERSION = "2"
 
 const MOVE_ATTEMPTS, MOVE_WAIT_MILLISECONDS = 100, 20
@@ -18,9 +19,18 @@ const cache = {}
 
 ---@param dir string
 ---@return boolean
+local function hasFiles(dir)
+	for entry in fs.readdir(dir) or || -> nil do
+		if entry.name ~= MARKER then return true end
+	end
+	return false
+end
+
+---@param dir string
+---@return boolean
 function cache.isComplete(dir)
 	const version = fs.read(path.join(dir, MARKER))
-	return version == VERSION or version ~= nil and not fs.exists(path.join(dir, ".git"))
+	return version == VERSION or version ~= nil and not fs.exists(path.join(dir, ".git")) and hasFiles(dir)
 end
 
 --- When the last file of it was written. None if it is no directory of the cache.
@@ -77,6 +87,7 @@ function cache.create(dir, fill)
 	const staged = dir .. ".tmp" .. system.uniqueSuffix()
 	fs.mkdirAll(staged)
 	local isDone, err = fill(staged)
+	if isDone and not hasFiles(staged) then isDone, err = nil, "there is nothing in it" end
 	if isDone and not cache.publish(staged, dir) then isDone, err = nil, "failed to move it to " .. dir end
 	fs.rmdir(staged)
 	return isDone, err

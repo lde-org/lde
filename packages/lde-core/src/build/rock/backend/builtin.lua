@@ -1,6 +1,4 @@
 --- The backends `builtin`, `module` and `none`: the rockspec lists the modules.
-const mingw = require("lde-core.native.mingw")
-
 const files = require("lde-core.build.rock.files")
 const native = require("lde-core.build.rock.native")
 
@@ -14,7 +12,6 @@ return {
 		files.copyDirectories(context)
 		if next(context.rock.files.nativeModules) == nil then return true end
 
-		mingw.ensureMingw()
 		const jobs = native.start(context)
 		return nil, nil, {
 			poll = function()

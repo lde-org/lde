@@ -77,6 +77,8 @@ lde install triangle --git https://github.com/codebycruz/hood
 triangle
 ```
 
+They are in `~/.lde/tools`, which has to be in your `PATH`. `lde --setup` adds it.
+
 > [!WARNING]
 > For luarocks packages that register their binaries under a different name, they will still be installed under the name of the package.
 > Example: `lde install foobar` that intends to create a package called `baz` will still be installed under `foobar` by lde.

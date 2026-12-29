@@ -106,6 +106,27 @@ test.it("update moves what a dependency depends on, too", function()
 	end
 end)
 
+test.it("add and update leave a lockfile with everything, and install nothing", function()
+	const dir = project.create("pinned")
+	const names = || -> project.read(dir, "lde.lock").dependencies --[[@as table<string, unknown>]]
+	publish("below", { "1.0.0" })
+	const source, commits = publish("above", { "1.0.0" }, { dependencies = { below = { version = "^1.0.0" } } })
+	lde(dir, { "add", "above" })
+	test.truthy(names().above and names().below, "also what the new one depends on")
+	test.falsy(fs.exists(path.join(dir, "target", "above")))
+	lde(dir, { "sync", "--locked" })
+
+	publish("besides", { "1.0.0" })
+	project.write("above", { ["lde.json"] = { name = "above", version = "1.1.0", dependencies = { besides = { version = "^1.0.0" } } } })
+	registry.publish("above", source, { ["1.0.0"] = assert(commits[1]), ["1.1.0"] = registry.commit(source) })
+	project.write("pinned", { ["lde.json"] = { name = "pinned", version = "0.1.0", dependencies = { above = { version = "1.0.0" } } } })
+	lde(dir, { "sync" })
+	test.includes(lde(dir, { "update" }), "1.0.0 → 1.1.0")
+	test.truthy(names().above and names().besides)
+	lde(dir, { "sync", "--locked" })
+	test.truthy(fs.exists(path.join(dir, "target", "besides")))
+end)
+
 test.it("adds packages from paths and git, and keeps what is written in lde.json", function()
 	const repository = project.create("versioned")
 	const commit = registry.commit(repository)

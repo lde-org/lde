@@ -36,6 +36,7 @@ const sources = require("lde-core.install.source")
 ---@field private pinned table<string, lde.Dependency>
 ---@field private conflicts table<string, true> # Of which the user knows.
 ---@field private isLocked boolean?
+---@field private isOnlyResolved boolean? # Nothing is built.
 ---@field private batch lde.fetch.Batch
 ---@field private postponed lde.install.Node[]
 const Graph = {}
@@ -178,7 +179,7 @@ end
 function Graph:findDependencies(node)
 	node.dependencies = node.source:dependencies()
 	if not node.dependencies then return end
-	if node.source:needsCompiler() then prefetchLuajit(http.getBatch()) end
+	if not self.isOnlyResolved and node.source:needsCompiler() then prefetchLuajit(http.getBatch()) end
 	self:addDependencies(node)
 end
 
@@ -232,7 +233,7 @@ function Graph:open(node)
 		node.dependencies = package:readConfig().dependencies or {}
 		self:addDependencies(node)
 	end
-	self.scheduler:build()
+	if self.isOnlyResolved then display.hide(node) else self.scheduler:build() end
 end
 
 --- Downloads and builds everything. What could not be downloaded has an `error` after that.
@@ -251,7 +252,15 @@ function Graph:load(dependencies, enabled)
 		if node then self:open(node) end
 	until not node
 	self.batch:close()
-	self.scheduler:finish()
+	if not self.isOnlyResolved then self.scheduler:finish() end
+end
+
+--- Like `load`, but builds nothing and leaves target/ alone. Files are downloaded, as only they say what a package needs.
+---@param dependencies table<string, lde.Dependency>
+---@param enabled table<string, true>
+function Graph:resolve(dependencies, enabled)
+	self.isOnlyResolved = true
+	self:load(dependencies, enabled)
 end
 
 ---@return boolean

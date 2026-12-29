@@ -103,7 +103,7 @@ local function scaffold(dir, options)
 	if not hasSource then write(dir, path.join("src", isTeal and "init.tl" or "init.lua"), entry) end
 	if isTeal then write(dir, "tlconfig.lua", templates.tealConfig) else configureChecker(dir) end
 	const agentFile = getAgentFile()
-	if agentFile then write(dir, agentFile, templates.agents) end
+	if agentFile then write(dir, agentFile, templates.agents(name, isTeal)) end
 	ignore(dir, "/target/")
 	createRepository(dir)
 

@@ -25,7 +25,11 @@ local function run(args)
 	if options.name == "tests" then
 		errors.raise("The name 'tests' is reserved for the test fixtures directory; choose another project name")
 	end
-	if fs.exists(name) then errors.raise("Directory " .. name .. " already exists") end
+	if fs.exists(name) then
+		errors.raise("Directory " .. name .. " already exists", {
+			hint = name == "." and "Run `lde init` to make a package here." or ("Run `lde -C %s init` to make a package in it."):format(name),
+		})
+	end
 	const parent = path.dirname(name)
 	if parent ~= "" and parent ~= "." and not fs.isdir(parent) then
 		errors.raise("Cannot create '" .. name .. "': parent directory does not exist")

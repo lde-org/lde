@@ -30,6 +30,29 @@ print("Here's the output: ", socket)
 -- Here's the output: Hello from C!
 ```
 
+## Libraries for the FFI
+
+A library which you load with `ffi.load` is found in the same way as a C module. Let `build.lua` write it like one, here as `native.so` (`native.dll` on Windows):
+
+```lua build.lua
+local build = require("lde-build")
+local ext = build:feature("windows") and "dll" or "so"
+
+build:cc({ "-shared", "-fPIC", build.packageDir .. "/native/image.c", "-o", "native." .. ext })
+```
+
+In a package called `image`, this loads it:
+
+```lua src/init.lua
+local ffi = require("ffi")
+local lib = ffi.load(package.searchpath("image.native", package.cpath) or "image.native")
+```
+
+`package.searchpath` finds the file with `lde run`, in a bundle, and in every other Lua whose `package.cpath` has your `target/`. A program made with `lde compile` has no such file. There, `ffi.load` knows the library by its name.
+
+> [!TIP]
+> The name may have a `lib` in front, like `image.libpng`. It must not be that of a Lua module, or both would be `image.png`.
+
 ## Compiled Applications
 
 This also works for packages compiled with `lde compile`.

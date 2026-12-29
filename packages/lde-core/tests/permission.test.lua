@@ -203,7 +203,7 @@ test.it("two builds at the same time for other values do not share a directory",
 	end
 	for index, mode in ipairs({ "alpha", "beta" }) do
 		with(mode)
-		repeat until assert(jobs[index]).poll()
+		while not assert(jobs[index]).poll() do end
 		test.truthy(assert(jobs[index]).finalize())
 	end
 	env.set("LDE_TEST_MODE")

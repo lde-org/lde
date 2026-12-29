@@ -18,6 +18,16 @@ By contrast, lde requires all files to be in a `./src/` directory, and requires 
 
 **Example:** If your package is named `dominator`, and you have a file `./src/foo/qux.lua`, then you'll need to `require("dominator.foo.qux")` to access that file both in your own package and in other packages that depend on it.
 
+### What else has the old names
+
+- Code and tests which look into `package.loaded` or `package.preload`.
+- `lpath` in `.busted`. Remove it: lde says where modules are.
+- `luacheck .` also reads `target/`. Name your directories: `lde x rocks:luacheck src spec`.
+
+## Tests
+
+`lde test` runs [busted](https://lunarmodules.github.io/busted/) if you have a `spec/` or a `.busted`, and no `tests/`. You do not have to rewrite your tests.
+
 ## Native Modules
 
 LuaRocks supports building projects with tools like `make`, `cmake`, etc out of the box (well, provided you have the necessary tools installed).

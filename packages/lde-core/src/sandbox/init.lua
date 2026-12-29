@@ -9,12 +9,15 @@ const json = require("lde-core.base.json")
 ---@field write string[] # Also to read, and to run.
 ---@field read string[] # Also to run.
 ---@field shared string[]? # Of those to read, what is the same for each build.
+---@field project string? # Where the modules of the project are. Its builds may run at the same time.
+---@field readsProject boolean? # Whether this one may read what the others there make.
 ---@field variables table<string, string>? # The whole environment of a program that is started.
 
 ---@interface lde.sandbox.Backend
 ---@field isSupported fun(): boolean
 ---@field limit fun()? # Limits the processor time of this process.
 ---@field restrict (fun(policy: lde.sandbox.Policy))? # Locks this process in. nil if that only works for a new one.
+---@field prepare fun(policy: lde.sandbox.Policy)?
 ---@field run fun(policy: lde.sandbox.Policy, program: string, args: string[], variables: string[]): never
 
 const BACKENDS = { ---@type table<string, string>
@@ -43,6 +46,14 @@ function sandbox.limit()
 	const backend = getBackend()
 	if backend and backend.limit then return backend.limit() end
 	if jit.os ~= "Windows" then require("lde-core.sandbox.posix").limitWorker() end
+end
+
+--- Opens the directories of a build while they are empty. Windows changes the rights of each file on its own, which is
+--- slow later, and misses some which are written or moved at that moment.
+---@param policy lde.sandbox.Policy
+function sandbox.prepare(policy)
+	const backend = getBackend()
+	if backend and backend.prepare then backend.prepare(policy) end
 end
 
 --- Locks this process in, as far as the system can do that to one which runs already.

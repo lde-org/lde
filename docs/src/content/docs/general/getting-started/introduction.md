@@ -40,9 +40,23 @@ Select **blank** for now.
 
 You can use whatever language you want. We'll use **lua**, of course.
 
+Without questions, for scripts and agents: `lde new game --type blank --language lua`.
+
+This makes:
+
+| File | |
+| --- | --- |
+| `lde.json` | The name of your package and its dependencies |
+| `src/init.lua` | Your program |
+| `lye.json` | For [lye](https://github.com/lye-org/lye), which checks types and formats: `ldx lye check` and `ldx lye format`. Delete it if you do not use it |
+| `AGENTS.md` or `CLAUDE.md` | Tells coding agents about lde. Only there if you have one installed |
+| `.gitignore` | Leaves out `target/`, which lde makes again |
+
+In a directory which is there already, use `lde init`.
+
 ## Adding Dependencies
 
-Adding dependencies is as simple as `lde add` inside of your project
+Adding dependencies is as simple as `lde add` inside of your project. The next `lde run` installs them.
 
 Dependencies are stored in a global cache for performance and space conservation, but they are symlinked into your local project as to not pollute your PATH.
 
@@ -84,13 +98,21 @@ lde run
 
 ### More than one file
 
-The modules of your package start with its name. `src/player.lua` of a package called `game` is:
+The modules of your package start with its name, but the files do not. For a package called `game`:
 
-```lua title="src/init.lua"
-local player = require("game.player")
+```text
+game/
+├── lde.json            "name": "game"
+├── src/
+│   ├── init.lua        require("game")
+│   ├── player.lua      require("game.player")
+│   └── world/
+│       └── map.lua     require("game.world.map")
+└── tests/
+    └── player.test.lua
 ```
 
-`require("game")` is `src/init.lua` itself, which is what other packages get.
+It is the same name everywhere: in `src/init.lua`, in tests, and in other packages which use yours. There is no `src/game/`.
 
 ## Running Lua Tools
 

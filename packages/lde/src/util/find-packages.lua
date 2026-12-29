@@ -2,6 +2,7 @@
 const fs = require("fs")
 const path = require("path")
 
+const hasSpecs = require("lde-core.testing.external.specs")
 const Package = require("lde-core.package")
 
 --- Whether a manifest is test data: it lies in the `tests` directory of another package.
@@ -43,9 +44,9 @@ local function find(root, hasTests)
 		end
 	end
 
-	scan("lde.json", dir -> not hasTests or fs.isdir(path.join(dir, "tests")))
+	scan("lde.json", dir -> not hasTests or fs.isdir(path.join(dir, "tests")) or hasSpecs(dir))
 	scan("*.rockspec", dir -> not fs.exists(path.join(dir, "lde.json"))
-		and (not hasTests or fs.isdir(path.join(dir, "spec")) or fs.exists(path.join(dir, ".busted"))))
+		and (not hasTests or fs.isdir(path.join(dir, "spec")) or hasSpecs(dir)))
 	table.sort(packages, |a, b| -> a:getDir() < b:getDir())
 	return packages
 end

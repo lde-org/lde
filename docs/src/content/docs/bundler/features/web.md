@@ -10,6 +10,8 @@ lde run --target web --watch                # build, serve and print what the ap
 lde compile --target web --outfile dist     # a directory of static files
 ```
 
+Without `--outfile`, the directory is called `<name>-web`.
+
 `lde run` serves the app on `http://localhost:8080`, for this machine only. With `--watch`,
 open pages load again after a change of the app, its files, `lde.json`, `build.lua` or a dependency with a `path`. `--port` sets another port.
 
@@ -163,11 +165,13 @@ it is used like in Lua:
 local web = require("web")
 
 web.window.document.title = "Example"
-local canvas = web.window.document:createElement("canvas")
+local canvas = web.window.document:getElementById("canvas")
 canvas:addEventListener("click", function(event) print(event.clientX) end)
 local url = web.new(web.window.URL, "https://example.com/some/page")
 local response = web.window.fetch("data.json"):await()
 ```
+
+The page has one element, `<canvas id="canvas">`, which fills it. Add others with `createElement`.
 
 Numbers, strings, booleans, functions, `nil` and tables become what they are in JavaScript, and an
 exception is an error. Everything else is an object, whose lists start at 0. `:await()` waits for a promise, and
@@ -211,17 +215,35 @@ A server which forbids `eval` with a `Content-Security-Policy` also forbids Java
 `require("web")` has what `winit` is made of:
 
 ```lua
+local ffi = require("ffi")
 local web = require("web")
 
 while true do
 	web.poll() -- Waits for the next frame.
 	for name, event in web.events() do
 		if name == "pointerdown" then print(event.x, event.y) end
+		if name == "keydown" then print(ffi.string(event.key), ffi.string(event.text)) end -- "KeyA" and "a"
 	end
 	local width, height, scale = web.size() -- In pixels of the screen, and how many make up one of the page's.
 	local milliseconds = web.now()
 end
 ```
+
+| Event | Fields |
+| --- | --- |
+| `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerleave` | `x`, `y`, `button` (0 is left), `buttons`, `id` (of the finger), `device` (0 mouse, 1 touch, 2 pen) |
+| `pointermotion` | `dx`, `dy` |
+| `wheel` | `x`, `y`, `dx`, `dy` |
+| `keydown`, `keyup` | `key` is the key on the keyboard, like `ArrowLeft` or `Space`. `text` is what it types. `repeated` is 1 while it is held |
+| `resize` | `x`, `y`: the new size |
+| `focus`, `blur`, `show`, `hide` | |
+
+`mods` has shift (1), ctrl (2), alt (4) and meta (8). `event` is used again for the next one, so copy what you want to keep.
+
+## Testing it
+
+`lde test` runs on your machine and not in a browser. Keep what your app decides apart from what it draws, and test
+that: a module without `require("web")` runs in both.
 
 Both `web` and `webgpu` are taken: a package with one of these names is not found on the web.
 `require("webgpu")` has the declarations of `webgpu.h`, for `ffi.C`.

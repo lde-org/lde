@@ -177,6 +177,20 @@ itOnWindows("commands of Windows can neither read, write nor delete outside, nor
 	test.equal(fs.read(secret), "the secret")
 end)
 
+itOnWindows("what is unpacked, moved or kept is open to the tools", function()
+	const err, target = run([[
+		build:write("first/deep/a.txt", "a")
+		build:move("first", "second")
+		build:sh("type second\\deep\\a.txt > one.txt")
+		build:write("third/b.txt", "b")
+		build:move("third", "second/third")
+		build:sh("type second\\third\\b.txt > two.txt")
+	]])
+	test.falsy(err)
+	test.equal(fs.read(path.join(target, "one.txt")), "a")
+	test.equal(fs.read(path.join(target, "two.txt")), "b")
+end)
+
 itIsolated("the C compiler cannot read files of others", function()
 	const err = run([[
 		build:write("a.c", '#include "' .. secret .. '"')
@@ -203,14 +217,17 @@ itIsolated("arguments for a tool are never options of lde", function()
 end)
 
 itIsolated("build:lua has all of Lua, but is locked in as well", function()
-	const err, target = run("build:lua('generate.lua', 'argument')", { ["src/generate.lua"] = ([[
+	const library = jit.os == "Windows" and "probe.dll" or "probe.so"
+	const err, target = run(("build:write(%q, '') build:lua('generate.lua', 'argument')"):format(library), { ["src/generate.lua"] = ([[
 		local ffi = require("ffi")
 		local file = assert(io.open("made.txt", "w"))
 		file:write(ffi.sizeof("int"), " ", ..., " ", tostring(io.open(%q)), " ", tostring(os.getenv("TMPDIR"):find(".lde-tmp", 1, true) ~= nil))
+		local own = os.getenv("LDE_OUTPUT_DIR"):match("[^/\\]+$")
+		file:write(" ", tostring(package.searchpath(own .. ".probe", package.cpath) ~= nil))
 		file:close()
 	]]):format(secret) })
 	test.falsy(err)
-	test.equal(fs.read(path.join(target, "made.txt")), "4 argument nil true")
+	test.equal(fs.read(path.join(target, "made.txt")), "4 argument nil true true")
 end)
 
 ---@param section string # `build` of the rockspec. $SECRET is the file which must stay secret.
@@ -314,7 +331,7 @@ test.it("tools of the user are open to a build, but not the tokens beside them",
 	env.set("HOME", home)
 	env.set("PATH", table.concat(places, separator))
 	env.set("LDE_HOME", path.join(env.tmpdir(), "elsewhere"))
-	const policy = confinement.forTools({ packageDir = "/p", outDir = "/o", cacheDir = "/c", temporaryDir = "/t", executable = "/e", readable = {} }, {})
+	const policy = confinement.forTools({ packageDir = "/p", outDir = "/o", cacheDir = "/c", temporaryDir = "/t", executable = "/e", readable = {}, modulesDir = "/m", isOwn = false }, {})
 	for _, name in ipairs(names) do env.set(name, before[name]) end
 
 	---@param file string
