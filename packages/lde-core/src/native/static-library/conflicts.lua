@@ -22,7 +22,13 @@ Conflicts.__index = Conflicts
 ---@return boolean
 local function asksForItsFile(content)
 	if content:find("lde_sym\0", 1, true) then return false end
-	return content:find("\0dladdr\0", 1, true) ~= nil or content:find("\0_dladdr\0", 1, true) ~= nil
+	-- An object file is full of zeros, so the search does not begin with one.
+	local at = content:find("dladdr\0", 1, true)
+	while at do
+		if content:sub(at - 1, at - 1) == "\0" or content:sub(at - 2, at - 1) == "\0_" then return true end
+		at = content:find("dladdr\0", at + 1, true)
+	end
+	return false
 end
 
 ---@return lde.staticlib.Conflicts
