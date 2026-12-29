@@ -217,14 +217,17 @@ itIsolated("arguments for a tool are never options of lde", function()
 end)
 
 itIsolated("build:lua has all of Lua, but is locked in as well", function()
-	const err, target = run("build:lua('generate.lua', 'argument')", { ["src/generate.lua"] = ([[
+	const library = jit.os == "Windows" and "probe.dll" or "probe.so"
+	const err, target = run(("build:write(%q, '') build:lua('generate.lua', 'argument')"):format(library), { ["src/generate.lua"] = ([[
 		local ffi = require("ffi")
 		local file = assert(io.open("made.txt", "w"))
 		file:write(ffi.sizeof("int"), " ", ..., " ", tostring(io.open(%q)), " ", tostring(os.getenv("TMPDIR"):find(".lde-tmp", 1, true) ~= nil))
+		local own = os.getenv("LDE_OUTPUT_DIR"):match("[^/\\]+$")
+		file:write(" ", tostring(package.searchpath(own .. ".probe", package.cpath) ~= nil))
 		file:close()
 	]]):format(secret) })
 	test.falsy(err)
-	test.equal(fs.read(path.join(target, "made.txt")), "4 argument nil true")
+	test.equal(fs.read(path.join(target, "made.txt")), "4 argument nil true true")
 end)
 
 ---@param section string # `build` of the rockspec. $SECRET is the file which must stay secret.

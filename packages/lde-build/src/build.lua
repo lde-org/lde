@@ -7,6 +7,8 @@ const launch = require("lde-build.launch")
 const Files = require("lde-build.files")
 const Places = require("lde-build.places")
 
+const LIBRARY_EXTENSIONS = jit.os == "Windows" and { "dll" } or jit.os == "OSX" and { "so", "dylib" } or { "so" }
+
 --- Made by lde-core. This only adds to it.
 ---@class lde.build.Capture
 ---@field append fun(self: lde.build.Capture, ...: string?)
@@ -144,7 +146,9 @@ function Instance:lua(file, ...)
 	options.usage:everything()
 	const program = options.luaProgram or error("build:lua is not possible here", 0) ---@cast program -nil
 	const modules = path.join(options.modulesDir, "?.lua") .. ";" .. path.join(options.modulesDir, "?", "init.lua")
-	return self:start("lua " .. file, program, { "--lua", "-e", ("package.path = %q"):format(modules), self.places:toRead(file), ... })
+	local native = "" -- For the modules of C, and the libraries which are loaded through package.cpath.
+	for _, extension in ipairs(LIBRARY_EXTENSIONS) do native ..= path.join(options.modulesDir, "?." .. extension) .. ";" end
+	return self:start("lua " .. file, program, { "--lua", "-e", ("package.path, package.cpath = %q, %q"):format(modules, native), self.places:toRead(file), ... })
 end
 
 ---@private
