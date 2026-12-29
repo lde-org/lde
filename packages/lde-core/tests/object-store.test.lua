@@ -6,6 +6,7 @@ const process = require("process")
 const ObjectStore = require("lde-build.object-store")
 const depfile = require("lde-build.depfile")
 const library = require("lde-build.library")
+const shell = require("lde-core.native.shell")
 const project = require("tests.lib.project")
 
 const isPossible = jit.os == "Linux" and process.exec("clang", { "--version" }) == 0
@@ -23,7 +24,7 @@ const isPossible = jit.os == "Linux" and process.exec("clang", { "--version" }) 
 local function create(name, files)
 	const dir = project.write(name, files)
 	const compiler, log = path.join(dir, "cc.sh"), path.join(dir, "log.txt")
-	fs.write(compiler, "#!/bin/sh\ncase \"$1\" in -\\#*) ;; *) echo x >> '" .. log .. "' ;; esac\nexec clang \"$@\"\n")
+	fs.write(compiler, "#!" .. shell.getShellPath() .. "\ncase \"$1\" in -\\#*) ;; *) echo x >> '" .. log .. "' ;; esac\nexec clang \"$@\"\n")
 	fs.chmod(compiler, tonumber("755", 8))
 	return {
 		dir = dir,
@@ -159,7 +160,7 @@ test.skipIf(not isPossible)("a file outside of the build which is as new as the 
 	fs.write(outside, "")
 	build.compile()
 	test.equal(build.compile(), 1, "it may have been saved while the compiler ran")
-	process.exec("touch", { "-d", "1 minute ago", outside })
+	project.setTime(outside, os.time() - 60)
 	build.compile()
 	test.equal(build.compile(), 0)
 end)
