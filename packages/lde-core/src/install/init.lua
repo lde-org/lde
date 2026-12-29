@@ -1,19 +1,18 @@
 --- Installs what a package depends on into its target/.
-const format = require("tui.format")
 const fs = require("fs")
 const path = require("path")
+const util = require("util")
 
-const Graph = require("lde-core.install.graph")
 const Lockfile = require("lde-core.package.lockfile")
 const console = require("lde-core.base.console")
 const errors = require("lde-core.base.error")
 const dirs = require("lde-core.home.dirs")
 const features = require("lde-core.package.features")
-const loadOwnModules = require("lde-core.install.own-modules")
-const permission = require("lde-core.build.permission")
 const progress = require("lde-core.base.progress")
 const target = require("lde-core.install.target")
-const timings = require("lde-core.base.timings")
+
+-- At most starts, everything is installed already.
+const getGraph = util.lazy(|| -> require("lde-core.install.graph"))
 
 const install = {}
 
@@ -102,12 +101,13 @@ end
 local function run(package, dependencies, enabled, options, isAddition)
 	const startedAt = progress.now()
 	-- What was downloaded, like a tool, does not say whom the user trusts.
-	permission.setTrusted(not dirs.isShared(package:getDir()) and package:readConfig().trusted or {})
+	require("lde-core.build.permission").setTrusted(not dirs.isShared(package:getDir()) and package:readConfig().trusted or {})
 	const lockfile = openLockfile(package, options?.isLocked)
 	fs.mkdirAll(package:getModulesDir())
-	loadOwnModules(package:getModulesDir())
+	require("lde-core.install.own-modules")(package:getModulesDir())
 
-	const graph = Graph.new(package, lockfile and lockfile:getDependencies() or {}, options?.isLocked)
+	const graph = getGraph().new(package, lockfile and lockfile:getDependencies() or {}, options?.isLocked)
+	const timings = require("lde-core.base.timings")
 	const timing = timings.start("resolve " .. package:getName(), "download")
 	const isDone, err = pcall(graph.load, graph, dependencies, enabled)
 	timings.finish(timing)
@@ -121,7 +121,7 @@ local function run(package, dependencies, enabled, options, isAddition)
 	writeLockfile(package, lockfile, graph.nodes)
 	target.write(package, graph.nodes, isAddition)
 	if graph:hasChanged() and not options?.isSilent then
-		console.status("Installed " .. console.count(countWanted(graph.nodes), "package"), format.duration(progress.now() - startedAt))
+		console.status("Installed " .. console.count(countWanted(graph.nodes), "package"), require("tui.format").duration(progress.now() - startedAt))
 	end
 	return { count = countWanted(graph.nodes), hasChanged = graph:hasChanged(), isCached = false }
 end
@@ -164,7 +164,7 @@ function install.lock(package)
 	} ---@type [table<string, lde.Dependency>, table<string, true>][]
 	for _, request in ipairs(requests) do
 		const lockfile = openLockfile(package)
-		const graph = Graph.new(package, lockfile and lockfile:getDependencies() or {})
+		const graph = getGraph().new(package, lockfile and lockfile:getDependencies() or {})
 		const isDone, err = pcall(graph.resolve, graph, request[1], request[2])
 		if not isDone then graph:abort() end
 		progress.clear()

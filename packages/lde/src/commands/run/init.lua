@@ -4,7 +4,6 @@ const path = require("path")
 
 const candidates = require("lde.cli.candidates")
 const errors = require("lde-core.base.error")
-const errorsnippet = require("lde.util.errorsnippet")
 const packageAbove = require("lde.util.package-above")
 const Package = require("lde-core.package")
 const project = require("lde.util.project")
@@ -75,7 +74,7 @@ local function runFile(request, openError)
 	const isDone, err = require("lde-core.run.runtime").executeFile(name, {
 		args = request.args, cwd = cwd, profiling = request.profiling,
 	})
-	if not isDone then errorsnippet.raise(err, { dir = cwd, file = path.resolve(cwd, name) }) end
+	if not isDone then require("lde.util.errorsnippet").raise(err, { dir = cwd, file = path.resolve(cwd, name) }) end
 end
 
 ---@param pkg lde.Package
@@ -97,7 +96,7 @@ local function runPackage(pkg, request)
 	end
 	const options = { args = request.args, profiling = request.profiling }
 	const isDone, err = require("lde-core.run.package").file(pkg, name, options)
-	if not isDone then errorsnippet.raise(err, { dir = pkg:getDir(), pkg = pkg }) end
+	if not isDone then require("lde.util.errorsnippet").raise(err, { dir = pkg:getDir(), pkg = pkg }) end
 end
 
 ---@param args clap.Args
