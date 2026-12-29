@@ -143,6 +143,7 @@ local function startLibrary(options, sorted, output, processOptions, webLinker)
 		linker = webLinker,
 		process = processOptions,
 		wrap = options.wrap,
+		store = options.store,
 		compile = compile,
 		getExtraFlags = function(source, object)
 			const list = object .. ".d"
@@ -199,6 +200,54 @@ local function runNoting(options, sorted, args, processOptions)
 	return isDone, stdout, stderr
 end
 
+--- The objects of `-c`: what `-o` says, or for several sources what a compiler calls them in the directory it runs in. nil
+--- if two sources have the same name, or if there is more to do than that.
+---@param args string[]
+---@param sorted lde.build.Arguments
+---@return string[]?
+local function getObjects(args, sorted)
+	const count = #sorted.sources
+	if not sorted.isObjectOnly or count == 0 or sorted.output and count > 1 or not depfile.isPossible(args, "") then return nil end
+	for _, arg in ipairs(args) do
+		if arg == "-E" or arg == "-S" or arg == "-x" then return nil end
+	end
+	if sorted.output then return { sorted.output } end
+	const objects, isTaken = {}, {} ---@type string[], table<string, true>
+	for index, source in ipairs(sorted.sources) do
+		const object = path.basename(source):gsub("%.%w+$", "") .. ".o"
+		if isTaken[object] then return nil end
+		objects[index], isTaken[object] = object, true
+	end
+	return objects
+end
+
+--- A compiler takes one source after the other. This starts one for each, as many as there are processors.
+---@param options lde.build.Options
+---@param sorted lde.build.Arguments
+---@param objects string[]
+---@param processOptions process.Options
+---@return boolean isDone
+---@return string stdout
+---@return string stderr
+local function compileObjects(options, sorted, objects, processOptions)
+	const depfiles = {} ---@type string[]
+	const job = library.start({
+		output = options.outDir, compiled = objects, compiler = options.compiler, process = processOptions, wrap = options.wrap, store = options.store,
+		variables = options.variables, compile = sorted.compile, sources = sorted.sources, libraries = {},
+		getExtraFlags = function(source, object)
+			if not depfile.isPossible({}, source) then return {} end
+			depfiles[#depfiles + 1] = path.isAbsolute(object) and object .. ".d" or path.join(options.outDir, object .. ".d")
+			return depfile.flags(object .. ".d")
+		end,
+	})
+	const isDone = job:finish()
+	for _, list in ipairs(depfiles) do
+		if isDone and not depfile.note(options.usage, list, options.outDir) then options.usage:everything() end
+		fs.delete(list)
+	end
+	return isDone, job.stdout, job.stderr
+end
+
 ---@param options lde.build.Options
 ---@param args string[]
 ---@return boolean isDone
@@ -212,6 +261,12 @@ function compiler.run(options, args)
 		cwd = options.outDir, env = getVariables(options.compiler), stdout = "pipe", stderr = "pipe",
 	}
 	const sorted = arguments.sort(all)
+	const objects = getObjects(all, sorted)
+	if objects then
+		const isDone, stdout, stderr = compileObjects(options, sorted, objects, processOptions)
+		-- One which could not be started is explained below.
+		if isDone or #objects > 1 then return isDone, stdout, stderr end
+	end
 	if not sorted.isLibrary then return runNoting(options, sorted, all, processOptions) end
 	if not webLinker and not hasArgument(all, STUB) then
 		const stub = path.join(options.getLuajitDir(), "lib", STUB)

@@ -46,6 +46,7 @@ const FILES = { ---@type table<string, "source" | "object" | "archive">
 ---@class lde.build.Arguments
 ---@field output string?
 ---@field isLibrary boolean # Whether a shared library is asked for.
+---@field isObjectOnly boolean # Whether nothing is linked.
 ---@field compile string[] # Flags to compile a source with.
 ---@field link string[] # Everything the linker needs, sources included.
 ---@field sources string[]
@@ -104,10 +105,9 @@ end
 function arguments.sort(args)
 	---@type lde.build.Arguments
 	const sorted = {
-		isLibrary = false, compile = {}, link = {}, sources = {}, sourcePlaces = {}, objects = {}, archives = {},
+		isLibrary = false, isObjectOnly = false, compile = {}, link = {}, sources = {}, sourcePlaces = {}, objects = {}, archives = {},
 		libraries = {},
 	}
-	local isObjectOnly = false
 	local index = 1
 	while index <= #args do
 		const arg = args[index] or ""
@@ -115,7 +115,7 @@ function arguments.sort(args)
 			sorted.output = args[index + 1]
 			index += 1
 		elseif arg == "-c" then
-			isObjectOnly = true
+			sorted.isObjectOnly = true
 		elseif PAIRS[arg] then
 			addFlag(sorted, arg, args[index + 1])
 			index += 1
@@ -127,7 +127,7 @@ function arguments.sort(args)
 		end
 		index += 1
 	end
-	if isObjectOnly then sorted.isLibrary = false end
+	if sorted.isObjectOnly then sorted.isLibrary = false end
 	return sorted
 end
 

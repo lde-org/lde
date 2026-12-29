@@ -4,6 +4,7 @@ const path = require("path")
 const util = require("util")
 
 const confinement = require("lde-core.build.confinement")
+const describeCompiler = require("lde-core.native.compiler").describe
 const errors = require("lde-core.base.error")
 const link = require("lde-core.build.link")
 const origin = require("lde-core.build.origin")
@@ -86,6 +87,7 @@ end
 ---@field ask fun(need: lde.build.Need): string? # Halts the script until there is an answer. Does not return if it is no.
 ---@field capture lde.buildLog.Capture? # Gets what the script prints, instead of the terminal.
 ---@field executable string? # An lde to lock things in with.
+---@field objectsDir string? # For the object files of this package, and only of this one.
 
 ---@class lde.build.TrackedJob: lde.build.ScriptJob
 ---@field usage lde.build.Usage
@@ -179,7 +181,15 @@ local function confine(options, job, temporaryDir, isOwn)
 	}, options.variables)
 	sandbox.prepare(tools)
 	options.wrap = function(program, args) return sandbox.wrap(executable, tools, program, args) end
-	sandbox.restrict(confinement.forWorker(tools, executable, require("lde-core.build.log").pathFor(job.outDir)))
+	const policy = confinement.forWorker(tools, executable, require("lde-core.build.log").pathFor(job.outDir))
+	const objects = job.objectsDir
+	if objects and jit.os == "Linux" then
+		-- Only for this process: what it starts could put something else in there.
+		fs.mkdirAll(objects)
+		policy.write[#policy.write + 1] = objects
+		options.store = require("lde-build.object-store").new(objects, describeCompiler(options.compiler), { job.outDir, cacheDir })
+	end
+	sandbox.restrict(policy)
 	return tools
 end
 

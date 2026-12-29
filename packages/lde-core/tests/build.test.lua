@@ -78,6 +78,22 @@ test.it("a build.lua runs again only if something it depends on has changed", fu
 	test.equal(fs.read(path.join(package:getTargetDir(), "init.lua")), "return 'changed'")
 end)
 
+test.skipIf(jit.os == "Windows")("a file counts as changed also if its size and its time are the old ones", function()
+	const package, dir, countRuns = createScripted("replaced", [[build:read("value.txt")]], {}, { ["src/value.txt"] = "1" })
+	const file = path.join(dir, "src", "value.txt")
+	require("process").exec("touch", { "-d", "2 hours ago", file })
+	build.run(package)
+	build.run(package)
+	test.equal(countRuns(), 1)
+
+	const time = assert(fs.stat(file)).modifyTime
+	fs.write(file, "2")
+	require("process").exec("touch", { "-d", "@" .. tostring(tonumber(time)), file })
+	test.equal(tonumber(assert(fs.stat(file)).modifyTime), tonumber(time))
+	build.run(package)
+	test.equal(countRuns(), 2)
+end)
+
 test.it("a build.lua can compile, run commands, handle files, and use its dependencies", function()
 	project.create("helper", {}, { ["src/data.txt"] = "from helper" })
 	const package = createScripted("handy", [[
