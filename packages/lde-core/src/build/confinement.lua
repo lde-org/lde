@@ -167,6 +167,8 @@ end
 ---@field temporaryDir string
 ---@field executable string # The lde which locks in, and runs `build:lua`.
 ---@field readable string[] # Of other packages.
+---@field modulesDir string
+---@field isOwn boolean # Whether the user works on this package, so that it may read all of the project.
 
 --- For the compilers and commands of a build.
 ---@param confined lde.build.Confined
@@ -197,7 +199,10 @@ function confinement.forTools(confined, variables)
 	for _, name in ipairs({ "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP" }) do
 		visible[name] = confined.temporaryDir
 	end
-	return { write = write, read = read, shared = shared, variables = visible }
+	return {
+		write = write, read = read, shared = shared, variables = visible,
+		project = fs.realpath(confined.modulesDir) or confined.modulesDir, readsProject = confined.isOwn,
+	}
 end
 
 ---@param link string

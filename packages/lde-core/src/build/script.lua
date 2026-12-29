@@ -6,6 +6,7 @@ const util = require("util")
 const confinement = require("lde-core.build.confinement")
 const errors = require("lde-core.base.error")
 const link = require("lde-core.build.link")
+const origin = require("lde-core.build.origin")
 const packages = require("lde-core.package")
 const featureFlags = require("lde-core.package.features")
 const sandbox = require("lde-core.sandbox")
@@ -159,19 +160,24 @@ end
 ---@param options lde.build.Options
 ---@param job lde.build.ScriptJob
 ---@param temporaryDir string
+---@param isOwn boolean
 ---@return lde.sandbox.Policy?
-local function confine(options, job, temporaryDir)
+local function confine(options, job, temporaryDir, isOwn)
 	const executable = job.executable
 	options.variables = { CC = toolchain.getCCCommand(), MAKE = toolchain.getMakeBin(), LDE_OUTPUT_DIR = job.outDir }
 	if not executable then return nil end
 	sandbox.limit()
 	if not sandbox.isSupported() then return nil end
+	const cacheDir = path.normalize(path.join(job.outDir, "..", ".lde-cache", path.basename(job.outDir)))
+	-- What is moved from there keeps its rights on Windows, so it has to be open before anything is in there.
+	if jit.os == "Windows" then fs.mkdirAll(cacheDir) end
 	const readable = {} ---@type string[]
 	for _, dir in pairs(job.readable) do readable[#readable + 1] = dir end
 	const tools = confinement.forTools({
 		packageDir = options.packageDir, outDir = job.outDir, temporaryDir = temporaryDir, executable = executable, readable = readable,
-		cacheDir = path.normalize(path.join(job.outDir, "..", ".lde-cache", path.basename(job.outDir))),
+		cacheDir = cacheDir, modulesDir = job.modulesDir, isOwn = isOwn,
 	}, options.variables)
+	sandbox.prepare(tools)
 	options.wrap = function(program, args) return sandbox.wrap(executable, tools, program, args) end
 	sandbox.restrict(confinement.forWorker(tools, executable, require("lde-core.build.log").pathFor(job.outDir)))
 	return tools
@@ -228,7 +234,7 @@ function script.run(package, given)
 	fs.mkdirAll(temporaryDir)
 	const options = getBuildOptions(package, job, toolchain.getCCBin())
 	const instance = require("lde-build.build").new(options)
-	const policy = confine(options, job, temporaryDir)
+	const policy = confine(options, job, temporaryDir, origin.of(package) == nil)
 	-- Only now, as a link in there may lead to anything. On macOS this process is not locked in, and would follow it.
 	const sourceEscape = policy and confinement.findEscape(package:getSrcDir(), policy)
 	if sourceEscape then return false, "a link in its source leads out of its directory: " .. sourceEscape end

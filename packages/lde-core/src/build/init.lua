@@ -191,6 +191,7 @@ function build.run(package, destination, options)
 		return false
 	end
 
+	if jit.os == "Windows" then require("lde-core.build.prepare-compiler")(package) end
 	const select = shared.find(package, dest)
 	if select then return buildShared(package, select, dest, options?.async == true) end
 

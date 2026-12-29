@@ -11,6 +11,21 @@ const system = require("util.system")
 --- A server which never ends its answer shall not stop the build forever.
 const FETCH_SECONDS = 120
 
+const MOVE_ATTEMPTS, MOVE_WAIT_MILLISECONDS = 250, 20
+
+--- On Windows a virus scanner may hold what is new for a moment, which can not be renamed then.
+---@param from string
+---@param to string
+---@return string? err
+local function move(from, to)
+	for attempt = 1, MOVE_ATTEMPTS do
+		const isDone, err = fs.move(from, to)
+		if isDone then return nil end
+		if jit.os ~= "Windows" or attempt == MOVE_ATTEMPTS then return err or "unknown error" end
+		system.sleep(MOVE_WAIT_MILLISECONDS)
+	end
+end
+
 ---@class lde.build.Files
 ---@field outDir string
 ---@field places lde.build.Places
@@ -103,8 +118,8 @@ end
 function Files:move(rel, dest)
 	const from, to = self.places:toRemove(rel), self.places:toRemove(dest)
 	fs.mkdirAll(path.dirname(to))
-	const isDone, err = fs.move(from, to)
-	if not isDone then error("failed to move " .. from .. ": " .. (err or "unknown error")) end
+	const err = move(from, to)
+	if err then error("failed to move " .. from .. ": " .. err) end
 end
 
 ---@param rel string

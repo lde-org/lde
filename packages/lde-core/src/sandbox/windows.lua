@@ -21,6 +21,9 @@ ffi.cdef([[
 	void *lde_sandbox_job(void *security, const char *name) __asm__("CreateJobObjectA");
 	int lde_sandbox_setJob(void *job, int kind, void *value, unsigned long size) __asm__("SetInformationJobObject");
 	int lde_sandbox_joinJob(void *job, void *process) __asm__("AssignProcessToJobObject");
+	void *lde_sandbox_mutex(void *security, int isOwned, const char *name) __asm__("CreateMutexA");
+	int lde_sandbox_release(void *mutex) __asm__("ReleaseMutex");
+	int lde_sandbox_close(void *handle) __asm__("CloseHandle");
 	unsigned long lde_sandbox_resume(void *thread) __asm__("ResumeThread");
 	unsigned long lde_sandbox_wait(void *handle, unsigned long milliseconds) __asm__("WaitForSingleObject");
 	int lde_sandbox_exitCode(void *process, unsigned long *code) __asm__("GetExitCodeProcess");
@@ -129,25 +132,59 @@ end
 --- For the build script itself. What it starts has limits of its own.
 function windows.limit() ffi.C.lde_sandbox_joinJob(makeJob(60, LEAVES_CHILDREN_OUT), ffi.C.lde_sandbox_self()) end
 
+--- Only one process at a time changes rights: each reads a list, adds itself, and writes it to all that is below. And a
+--- directory which looks open has to be so with all that is in there.
+---@param change fun()
+local function alone(change)
+	const mutex = ffi.C.lde_sandbox_mutex(nil, 0, "Local\\lde-sandbox-access")
+	ffi.C.lde_sandbox_wait(mutex, FOREVER)
+	const isDone, err = pcall(change)
+	ffi.C.lde_sandbox_release(mutex)
+	ffi.C.lde_sandbox_close(mutex)
+	if not isDone then error(err, 0) end
+end
+
+--- The group of a build, and that of those which may read all in the project.
+---@param policy lde.sandbox.Policy
+---@return string own
+---@return string? project
+local function getGroups(policy)
+	return access.nameFor(policy.write[1] or ""), policy.project and access.nameFor("project\n" .. policy.project)
+end
+
+---@param policy lde.sandbox.Policy
+local function openWritable(policy)
+	const own, project = getGroups(policy)
+	for _, place in ipairs(policy.write) do
+		access.allow(place, access.toSid(own), true)
+		if project then access.allow(place, access.toSid(project), false) end
+	end
+end
+
+---@param policy lde.sandbox.Policy
+function windows.prepare(policy) alone(|| -> openWritable(policy)) end
+
 ---@param policy lde.sandbox.Policy
 ---@param program string
 ---@param args string[]
 ---@param variables string[]
 ---@return never
 function windows.run(policy, program, args, variables)
-	const own, shared = access.nameFor(policy.write[1] or ""), access.nameFor("tools")
+	const own, project = getGroups(policy)
+	const shared = access.nameFor("tools")
 	const ownSid, sharedSid = access.toSid(own), access.toSid(shared)
-	for _, place in ipairs(policy.write) do
-		access.allow(place, ownSid, true)
-		access.allowWay(place, sharedSid)
-	end
-	for _, place in ipairs(policy.shared or {}) do
-		access.allow(place, sharedSid, false)
-		access.allowNames(place, sharedSid)
-	end
-	for _, place in ipairs(policy.read) do access.allow(place, ownSid, false, sharedSid) end
-
-	access.allowWindows(sharedSid)
+	const groups = { ownSid, sharedSid } ---@type ffi.ptr<unknown>[]
+	if project and policy.readsProject then groups[#groups + 1] = access.toSid(project) end
+	alone(function()
+		openWritable(policy)
+		for _, place in ipairs(policy.write) do access.allowWay(place, sharedSid) end
+		for _, place in ipairs(policy.shared or {}) do
+			access.allow(place, sharedSid, false)
+			access.allowNames(place, sharedSid)
+		end
+		for _, place in ipairs(policy.read) do access.allow(place, ownSid, false, unpack(groups, 2)) end
+		access.allowWindows(sharedSid)
+	end)
 
 	const job = makeJob(60 * 60, ENDS_WITH_US)
 	const interface = Number()
@@ -165,7 +202,7 @@ function windows.run(policy, program, args, variables)
 	const command = ffi.typeof("char[?]")(#line + 1)
 	ffi.copy(command, line)
 	const environment = table.concat(variables, "\0") .. "\0\0"
-	if security.lde_sandbox_start(makeToken({ ownSid, sharedSid }, { own, shared }), nil, command, nil, nil, 1, SUSPENDED + NO_WINDOW,
+	if security.lde_sandbox_start(makeToken(groups, { own, shared }), nil, command, nil, nil, 1, SUSPENDED + NO_WINDOW,
 		environment, nil, startup, process) == 0 then
 		io.stderr:write(program, ": cannot be started, error ", tostring(tonumber(ffi.C.lde_sandbox_lastError())), "\n")
 		os.exit(127)

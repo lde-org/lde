@@ -52,6 +52,7 @@ function Launcher.new(package, rockContext)
 		return confinement.forTools({
 			packageDir = rockContext.rock.dir, outDir = outputDir, cacheDir = path.dirname(rockContext.stageDir),
 			temporaryDir = self:getTemporaryDir(), executable = assert(executable), readable = readable,
+			modulesDir = modulesDir, isOwn = origin.of(package) == nil,
 		}, {})
 	end)
 	return self
@@ -86,7 +87,8 @@ function Launcher:prepare(wanted)
 	for _, list in ipairs({ base.write, wanted.writable or {} }) do
 		for _, place in ipairs(list) do write[#write + 1] = place end
 	end
-	const policy = { write = write, read = base.read, shared = base.shared, variables = visible } ---@type lde.sandbox.Policy
+	const policy = { write = write, read = base.read, shared = base.shared, variables = visible,
+		project = base.project, readsProject = base.readsProject } ---@type lde.sandbox.Policy
 	const how = {} ---@type lde.build.Launch
 	function how.wrap(program, args) return sandbox.wrap(executable, policy, program, args) end
 	return how, policy
