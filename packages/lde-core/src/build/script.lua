@@ -167,6 +167,8 @@ end
 local function confine(options, job, temporaryDir, isOwn)
 	const executable = job.executable
 	options.variables = { CC = toolchain.getCCCommand(), MAKE = toolchain.getMakeBin(), LDE_OUTPUT_DIR = job.outDir }
+	const resourceCompiler = toolchain.getResourceCompiler()
+	if resourceCompiler then options.variables.RC = resourceCompiler end
 	if not executable then return nil end
 	sandbox.limit()
 	if not sandbox.isSupported() then return nil end

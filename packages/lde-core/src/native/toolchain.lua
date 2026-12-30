@@ -43,6 +43,16 @@ function toolchain.getCCCommand()
 	return toolchain.getCCBin() .. (flag and " " .. flag or "")
 end
 
+--- The resource compiler which belongs to the C compiler, on Windows. CMake only looks for one in PATH, and what it finds
+--- there may be for another architecture.
+---@return string?
+function toolchain.getResourceCompiler()
+	if jit.os ~= "Windows" then return nil end
+	const file = path.join(path.dirname(toolchain.getCCBin()), "windres.exe")
+	-- A backslash is the start of an escape sequence for CMake.
+	return fs.exists(file) and (file:gsub("\\", "/")) or nil
+end
+
 ---@return string
 function toolchain.getMakeBin()
 	if jit.os ~= "Windows" then return "make" end
