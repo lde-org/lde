@@ -9,6 +9,7 @@ const builder = require("lde-core.native.builder")
 const compile = require("lde-core.compile")
 const errors = require("lde-core.base.error")
 const project = require("tests.lib.project")
+const subsystem = require("lde-core.compile.subsystem")
 
 const IS_WINDOWS = jit.os == "Windows"
 
@@ -137,11 +138,46 @@ test.it("says what is wrong before it builds anything", function()
 		test.falsy(isDone)
 		test.includes(errors.message(err), message)
 	end
+	const unknown = project.create("unknown", { windows = { subsystem = "gui" } }, { ["build.lua"] = "error('it was built')" })
+	const isBuilt, problem = pcall(compile, unknown)
+	test.falsy(isBuilt)
+	test.includes(errors.message(problem), 'is "console" or "windows", not "gui"')
 	fs.delete(path.join(dir, "build.lua"))
 	const lost = project.create("lost", { bin = "gone.lua" })
 	const isDone, err = pcall(compile, lost)
 	test.falsy(isDone)
 	test.includes(errors.message(err), "no entry module 'lost.gone'")
+end)
+
+test.it("only a program for Windows is linked for a subsystem", function()
+	const windows, linux = assert(sea.getTarget("windows-x86-64")), assert(sea.getTarget("linux-x86-64"))
+	const plain = project.create("plain", {})
+	const windowed = project.create("windowed", { windows = { subsystem = "windows" } })
+	test.falsy(subsystem.getFlag(plain, windows))
+	test.falsy(subsystem.getFlag(windowed, linux))
+	test.equal(subsystem.getFlag(windowed, windows), "-Wl,--subsystem,windows")
+end)
+
+--- What Windows reads in an executable: 2 for a program with windows, 3 for one with a console.
+---@param file string
+---@return integer
+local function readSubsystem(file)
+	const content = assert(fs.read(file))
+	const low, high = content:byte(0x3c + 1, 0x3c + 2)
+	const header = low + high * 256
+	test.equal(content:sub(header + 1, header + 4), "PE\0\0")
+	return (content:byte(header + 0x5c + 1))
+end
+
+test.skipIf(not IS_WINDOWS)("a program says whether it needs a console, and runs either way", function()
+	for wanted, number in pairs({ windows = 2, console = 3 }) do
+		const package = project.create("with-" .. wanted, { windows = { subsystem = wanted } }, { ["src/init.lua"] = "print('it runs')" })
+		const executable = compile(package)
+		test.equal(readSubsystem(executable), number)
+		test.equal(run(executable), "it runs\n")
+	end
+	const plain = project.create("without", {})
+	test.equal(readSubsystem(compile(plain)), 3)
 end)
 
 --- Loads a library which was made of `source`.

@@ -288,6 +288,19 @@
 			"required": ["bundleId", "displayName"],
 			"additionalProperties": false
 		},
+		"windows": {
+			"type": "object",
+			"description": "Windows executable made by `lde compile`",
+			"properties": {
+				"subsystem": {
+					"type": "string",
+					"enum": ["console", "windows"],
+					"default": "console",
+					"description": "`windows` is for a program with windows of its own: no console is opened for it, and what it prints is not seen"
+				}
+			},
+			"additionalProperties": false
+		},
 		"web": {
 			"type": "object",
 			"description": "Page made by `lde compile --target web`",

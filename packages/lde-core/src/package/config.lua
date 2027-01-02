@@ -17,6 +17,7 @@
 ---@field android lde.AndroidConfig?
 ---@field ios lde.IosConfig?
 ---@field web lde.webapp.Config?
+---@field windows lde.WindowsConfig?
 
 ---@class lde.AndroidConfig
 ---@field package string?
@@ -29,6 +30,9 @@
 ---@field dex string? # File
 ---@field services sea.AndroidService[]?
 ---@field providers sea.AndroidProvider[]?
+
+---@class lde.WindowsConfig
+---@field subsystem "console"|"windows"? # Default: "console"
 
 ---@class lde.IosConfig
 ---@field bundleId string?

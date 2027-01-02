@@ -48,6 +48,8 @@ lde compile --target windows-x86-64
 
 C code of your dependencies, also that of rocks, is compiled for Windows with it as well.
 
+A program with windows of its own should not open a console: see [`windows`](/docs/general/misc/manifest-reference#windows) in `lde.json`.
+
 The packages of your system may do, too. If you see `cannot find -lgcc` or `-lgcc_eh`, its MinGW is not complete: on Fedora, `mingw64-gcc` is missing.
 
 ## Android APK

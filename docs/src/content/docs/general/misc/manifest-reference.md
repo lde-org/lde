@@ -430,3 +430,23 @@ Dependencies whose [build scripts](/docs/package-manager/features/build-scripts#
 	"trusted": ["json", "curl-sys", "rocks:lpeg"]
 }
 ```
+
+### `windows`
+
+How [`lde compile`](/docs/bundler/getting-started/introduction) makes an executable for Windows. Windows opens a console for a program, unless its `subsystem` is `windows`:
+
+```json
+{
+	"windows": { "subsystem": "windows" }
+}
+```
+
+| Value     | Meaning                                                                       |
+| --------- | ----------------------------------------------------------------------------- |
+| `console` | The default, for a program which is used in a terminal                        |
+| `windows` | For a program with windows of its own. What it prints is not seen in a terminal |
+
+> [!NOTE]
+> A program without a console gets a new one for each console program it starts with `os.execute` or `io.popen`. The `process` package starts them without.
+
+It does not change `lde run`, where the program runs inside of lde.

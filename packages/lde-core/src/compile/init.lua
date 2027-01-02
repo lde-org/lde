@@ -7,6 +7,7 @@ const builder = require("lde-core.native.builder")
 const compiler = require("lde-core.native.compiler")
 const errors = require("lde-core.base.error")
 const install = require("lde-core.install")
+const subsystem = require("lde-core.compile.subsystem")
 const timings = require("lde-core.base.timings")
 
 ---@class lde.compile.Options
@@ -33,6 +34,7 @@ const KINDS = { ---@type table<string, string>
 ---@return string
 local function produce(package, target, options)
 	-- Before the dependencies are built, which takes long.
+	subsystem.check(package)
 	if target then
 		const canBuild, err = builder.get():checkTarget(target)
 		if not canBuild then errors.raise(err) end
